@@ -111,9 +111,19 @@ async function answer(d, spoken = false){
   tell(`<strong>You</strong> ${d==="yes"?"enabled the demo investigation hold.":"left the demo investigation hold off."}`);decision();
   if (spoken) globalThis.OrkestraClarification?.receipt(d);
   if(d==="yes"){lit("questioner","You said yes",true);wire("questioner","worker");$("st-worker").textContent="Ready, with the rule"}else{lit("questioner","You said no");appear("worker");$("st-worker").textContent="Ready, hold off"}}
-function toWork(){if($("workBtn"))return go("work");$("workBody").innerHTML=`<div class="banner ${answerState==="yes"?"yes":"no"}" style="margin-top:0">${answerState==="yes"?"Open investigations pause demo payments for review.":"The investigation hold is off. Approved claims may be paid during an investigation."}</div>
-  <p class="sublabel">${preview?"Preview uses a fixed approval check. It attempts payment for approved claims and returns the rest.":"The demo worker uses the confirmed steps as context to pay or return claims. It cannot run other workflows."}</p>
-  <div class="actions" style="margin-top:14px"><button class="primary" id="screenBtn" onclick="watchScreen()">Watch Orkestra do the next claim on screen</button><button id="workBtn" onclick="work()">Let Orkestra work the rest of the queue</button><button onclick="copyAgent()">Compare with a basic replay bot</button><a class="btn" href="${deskURL}/log" target="_blank" rel="noopener">Open the payment system's list</a></div>
+function toWork(){
+  if($("workBtn")||(S.approval&&$("screenBtn")))return go("work");
+  const recording=S.approval;
+  const controls=recording?`
+    <p>Run one fictional claim at a time. The worker uses the claim named in your steps, or the first waiting claim if none is named.</p>
+    <details id="workPlan"><summary>Review the approved steps</summary>
+      <ol class="steps">${recording.approved_steps.map(text=>`<li>${esc(text)}</li>`).join("")}</ol>
+    </details>
+    <div class="actions"><button class="primary" id="screenBtn" onclick="watchScreen()">Run approved steps for one claim</button>`:`
+    <p class="sublabel">${preview?"Preview uses a fixed approval check. It attempts payment for approved claims and returns the rest.":"The demo worker uses the confirmed steps as context to pay or return claims. It cannot run other workflows."}</p>
+    <div class="actions" style="margin-top:14px"><button class="primary" id="screenBtn" onclick="watchScreen()">Watch Orkestra do the next claim on screen</button><button id="workBtn" onclick="work()">Let Orkestra work the rest of the queue</button><button onclick="copyAgent()">Compare with a basic replay bot</button>`;
+  $("workBody").innerHTML=`<div class="banner ${answerState==="yes"?"yes":"no"}" style="margin-top:0">${answerState==="yes"?"Open investigations pause demo payments for review.":"The investigation hold is off. Approved claims may be paid during an investigation."}</div>
+  ${controls}<a class="btn" href="${deskURL}/log" target="_blank" rel="noopener">Open the payment system's list</a></div>
   <div id="screenBox"></div><div id="workNote" role="alert"></div><div id="workTotals"></div><div id="copyResult"></div><div id="heldBox"></div><div id="workResult"></div>
   <details id="auditBox" ontoggle="if(this.open)audit()"><summary>Audit trail: every decision, who made it and on what evidence</summary><div style="margin:10px 0"><a class="btn" href="/api/audit?fmt=csv" style="padding:6px 14px;font-size:14px">Download as a spreadsheet file</a></div><div class="auditScroll" role="region" aria-label="Audit entries" tabindex="0"><table class="fit"><thead><tr><th>When</th><th>Stage</th><th>Who</th><th>What</th></tr></thead><tbody id="auditRows"></tbody></table></div></details>`;go("work")}
 async function audit(){
@@ -134,9 +144,10 @@ async function audit(){
 }
 async function watchScreen(){
   const b=$("screenBtn"), queue=$("workBtn"), current=run;
-  if(b.disabled || queue.disabled) return;
+  if(b.disabled || queue?.disabled) return;
   const active=()=>run===current && b.isConnected;
-  b.disabled=queue.disabled=true;
+  b.disabled=true;
+  if(queue)queue.disabled=true;
   $("workNote").textContent="";
   try {
     await playScreen(b, active);
@@ -150,14 +161,23 @@ async function watchScreen(){
         : "Could not confirm the browser result. Check the payment log before retrying.";
     }
   } finally {
-    b.disabled=queue.disabled=false;
+    b.disabled=Boolean(b.finished);
+    if(queue)queue.disabled=false;
   }
 }
+function showWorkMismatch(){
+  $("workPlan").open=true;
+  $("workNote").innerHTML=`Check the approved claim, steps and payment log before retrying.
+    If the recording needs a correction, <button id="newWalkthrough">Teach again</button>`;
+  $("newWalkthrough").onclick=teachAgain;
+}
+
 async function playScreen(b, active){
   // A lost poll does not stop the server thread. Resume its frames on retry.
   const r=b.pendingScreen ?? await post("/api/work/screen",{run});
   if(!active()) return;
   if(!r.ok){
+    if(S.approval)showWorkMismatch();
     $("screenBox").innerHTML=`<div class="note warn">${esc(r.error)}</div>`;
     status(false,"Browser did not start");
     return;
@@ -165,7 +185,7 @@ async function playScreen(b, active){
   b.pendingScreen=r;
   appear("worker");lit("worker","Working in the browser");status(true,"Browser agent working");
   $("screenBox").innerHTML=`<div class="bwin"><div class="bbar"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i><span>Harbourline payment system, operated by Orkestra</span><span class="chip" id="scChip">Working on ${r.claim}</span></div>
-    <div class="bbody"><div class="bshot"><img id="scImg" alt="The payment system as the agent sees it"></div><div class="bside"><div class="sidelabel" style="padding:0 0 8px">What the agent is doing</div><ol class="story" id="scLog" style="max-height:340px"></ol></div></div></div><div id="scResult"></div>`;
+    <div class="bbody"><div class="bshot"><img id="scImg" alt="The payment system as the agent sees it"></div><div class="bside"><div class="sidelabel" style="padding:0 0 8px">What the agent is doing</div><ol class="story${S.approval?" approvedLog":""}" id="scLog" style="max-height:340px"></ol></div></div></div><div id="scResult"></div>`;
   let n=0,i=0;
   while(active()){
     const f=await getJSON(`/api/work/screen/${r.run}?since=${n}`);
@@ -175,7 +195,17 @@ async function playScreen(b, active){
       throw new Error("Browser status unknown");
     }
     for(const x of f.frames){n++;if(x.img)$("scImg").src=x.img;
-      if(x.kind==="act"||x.kind==="look"){const li=document.createElement("li");li.className="new";$("scLog").querySelectorAll("li.new").forEach(l=>l.classList.remove("new"));li.innerHTML=`<span class="n">${++i}</span><div><p>${esc(x.caption)}</p><div class="sub"></div></div>`;$("scLog").appendChild(li);$("scLog").scrollTop=1e6;globalThis.deskMotion?.enter(li,0,-5,200)}
+      if(x.kind==="act"||x.kind==="look"){
+        const li=document.createElement("li");
+        li.className="new";
+        $("scLog").querySelectorAll("li.new").forEach(l=>l.classList.remove("new"));
+        // Recorded captions already contain the approved step number. Setup is unnumbered.
+        const number=S.approval?"":`<span class="n">${++i}</span>`;
+        li.innerHTML=`${number}<div><p>${esc(x.caption)}</p><div class="sub"></div></div>`;
+        $("scLog").appendChild(li);
+        $("scLog").scrollTop=1e6;
+        globalThis.deskMotion?.enter(li,0,-5,200);
+      }
       if(x.kind==="why"){const l=$("scLog").lastElementChild;if(l)l.querySelector(".sub").textContent=x.caption}
       await new Promise(z=>setTimeout(z,x.img?650:150));
       if(!active()) return;
@@ -189,7 +219,14 @@ async function playScreen(b, active){
       const handled = !f.error && ["paid","held","sent back"].includes(st);
       lit("worker",handled ? `Handled ${r.claim} on screen` : "Check the payment log",handled);
       status(false,handled ? "Browser agent finished" : "Browser agent stopped");
-      b.textContent=handled ? "Watch it do the next claim" : "Retry from the queue";
+      const last=res?.actions?.at(-1);
+      if(S.approval&&handled&&last?.index===S.approval.approved_steps.length-1&&last.did===S.approval.approved_steps[last.index]){
+        b.finished=true;
+        b.textContent="Approved steps complete";
+      }else if(S.approval){
+        b.textContent=handled?"Run next approved claim":"Retry this claim";
+        if(!handled)showWorkMismatch();
+      }else b.textContent=handled?"Watch it do the next claim":"Retry from the queue";
       await refreshWork().catch(()=>{
         if(active()) $("workNote").textContent="Totals unavailable. Check the payment log.";
       });
@@ -218,6 +255,7 @@ async function processClaims(todo, current, progress) {
 }
 
 async function work(){
+  if(S.approval)return;
   const button=$("workBtn"), screen=$("screenBtn"), current=run;
   if(button.disabled || screen.disabled) return;
   button.disabled=screen.disabled=true;
@@ -321,7 +359,7 @@ async function refreshWork(log) {
   if(run!==current) return;
   const summary=renderWork(log);
   if($("auditBox").open) await audit();
-  await copyAgent().catch(()=>{$("copyResult").textContent="Comparison unavailable."});
+  if(!S.approval)await copyAgent().catch(()=>{$("copyResult").textContent="Comparison unavailable."});
   return summary;
 }
 

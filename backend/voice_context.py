@@ -33,4 +33,5 @@ def narration(entries, question, *, preview, live):
 
 
 # Even a corrupted local question must never become free-form model instructions.
-LIVE_SCRIPTS = frozenset(_script(_LIVE, caution) for caution in ("", _EXTRA, _MISSED, _UNCERTAIN))
+VOICE_SCRIPTS = frozenset(_script(intro, caution) for intro in (_LIVE, _SCRIPTED)
+                          for caution in ("", _EXTRA, _MISSED, _UNCERTAIN))
