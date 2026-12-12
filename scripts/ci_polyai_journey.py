@@ -92,7 +92,7 @@ def rehearse(browser, client, runtime, case, approve):
         assert runtime.flow["answer"] is None and not gates
         name = "Approve the rule" if approve else "Keep the job as taught"
         page.get_by_role("button", name=name).click()
-        expect(page.get_by_role("button", name="Put it to work")).to_be_visible()
+        expect(page.locator("#storyAsk").get_by_role("button", name="Put it to work")).to_be_visible()
         assert gates == [approve] and not errors
         assert len(calls) == int(case in {"queued", "timeout"})
         if calls:
