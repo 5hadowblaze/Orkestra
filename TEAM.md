@@ -21,11 +21,13 @@ Check the top bar before presenting. Green **Live AI confirmed** means a vision 
 | TuringDB | Linked history, scoring and draft tests | Confirm the insurer graph and actual run events. Preview uses simulated events. |
 | Modal | Host app, browser, sample documents and payment service | Check your own deployment and desk URL. Local rehearsal works without Modal. |
 | fal | Transcribe narrated video uploads | Check `learned.transcribed_by`. Local Whisper can take over. Live recording uses the browser. |
-| Firecrawl | Retrieve an HTTPS handbook | Inspect the written event's `via` field and verified quotes. A direct read is a different retrieval path. |
+| Firecrawl | Search for UK regulations on request or retrieve an external HTTPS handbook | Check the provider activity for each search and page read. For a handbook, compare the written event’s `via` field with the verified quotes. The private handbook uses the bundled copy. |
 | PolyAI | Optional call to explain the current question | [Configure a consenting team phone](README.md#optional-polyai-question-call) and verify the agent and credits first. The presenter confirms one request. A queued call is unverified until answered. Use the on-screen buttons to decide. Browser speech is separate. |
 | Brox and VASA PANO | Optional product feedback and design references | Use during development if helpful. Keep both out of the critical demo path. |
 
 The live demo uses Gemini 3.1 Flash-Lite directly with `GEMINI_API_KEY`. Five detective seats share one model. In a live rehearsal, verify that the Watcher reads the fictional frames, detective replies arrive within the 12-second round and the worker explains its decision. A configured key alone proves none of these. If quota or access blocks a run, use the offline preview and identify it as simulated.
+
+The [activity feed](orkestra/activity.py) at `GET /api/activity` shows recent attempts and outcomes separately from the animated board. The audit includes the same summaries. A successful page read confirms retrieval only. Check the displayed passage and its exceptions before presenting it. Regulations are advisory and do not change the payment rule. Each Check keeps up to 48 events from its walkthrough and lookups plus 128 current run events. A new walkthrough replaces both when accepted.
 
 ## Four hours from the actual team kickoff
 

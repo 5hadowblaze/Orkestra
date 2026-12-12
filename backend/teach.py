@@ -8,6 +8,7 @@ import urllib.request
 from pathlib import Path
 
 from fastapi import APIRouter
+from orkestra import activity
 
 from .check import lock as run_lock
 from .runtime import ROOT, board, flow, _key
@@ -68,7 +69,7 @@ def _begin_walkthrough():
         if board["running"]:
             return None
         flow["pending_walkthrough"] = secrets.token_hex(12)
-        return flow["pending_walkthrough"]
+        return activity.prepare(flow["pending_walkthrough"])
 
 
 def _publish(learned, token, origin):
@@ -86,6 +87,7 @@ def _publish(learned, token, origin):
         if board["running"] or flow.get("pending_walkthrough") != token:
             return {"ok": False, "error": _STALE}
         flow.update(learned=learned, confirmed=False, question=None, answer=None, pending_walkthrough=None)
+        activity.publish(token)
     return {"ok": True, "learned": learned}
 
 
@@ -100,9 +102,17 @@ def api_recording(body: dict):
                                       "Use the saved recording for now."}
     if len(frames) > 14:
         frames = [frames[round(i * (len(frames) - 1) / 13)] for i in range(14)]
-    token = _begin_walkthrough()
-    if not token:
+    pending = _begin_walkthrough()
+    if not pending:
         return {"ok": False, "error": _BUSY}
+    try:
+        with activity.bind(pending):
+            return _analyse(body, frames, pending.walkthrough_id)
+    finally:
+        activity.discard(pending.walkthrough_id)
+
+
+def _analyse(body, frames, token):
     try:
         from orkestra.watcher import TRANSCRIPT_LIMIT, watch
         with tempfile.TemporaryDirectory(prefix="recording-") as folder:
@@ -146,12 +156,15 @@ def api_recording(body: dict):
 
 @router.post("/api/saved-recording")
 def api_saved_recording():
-    token = _begin_walkthrough()
-    if not token:
+    pending = _begin_walkthrough()
+    if not pending:
         return {"ok": False, "error": _BUSY}
-    learned = json.loads((ROOT / "procedures" / "learned_pay_claim.json").read_text())
-    learned["source"] = "the saved sample walkthrough"
-    return _publish(learned, token, "sample")
+    try:
+        learned = json.loads((ROOT / "procedures" / "learned_pay_claim.json").read_text())
+        learned["source"] = "the saved sample walkthrough"
+        return _publish(learned, pending.walkthrough_id, "sample")
+    finally:
+        activity.discard(pending.walkthrough_id)
 
 
 @router.post("/api/confirm-steps")
@@ -168,6 +181,7 @@ def api_confirm_steps(body: dict):
             return {"ok": False, "error": _STALE}
         if not steps or not learned:
             return {"ok": False, "error": "There are no steps to approve yet."}
+        activity.discard(flow.get("pending_walkthrough"))
         flow.update(learned={**learned, "steps": steps}, confirmed=True, question=None, answer=None,
                     pending_walkthrough=None)
     return {"ok": True, "steps": steps}
