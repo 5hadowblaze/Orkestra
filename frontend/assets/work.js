@@ -3,10 +3,18 @@ function decision(){const b=S.bt||{};
   const missed=S.bt?Number(b.flagged)-Number(b.stopped):null;
   const coverage=missed===null?"Backtest totals unavailable.":
     `The rule would have caught ${b.stopped} of ${b.flagged} flagged payments and missed ${missed}.`;
-  const stress=S.roundWon
-    ? `<strong class="bad">Unresolved failures</strong> · ${S.roundWon} ${S.roundWon===1?"attacker":"attackers"} found errors.${S.failedExample?"<br>"+esc(S.failedExample):""}`
-    : S.roundCases ? `The rule passed ${S.roundCases} ${S.roundCases===1?"case":"cases"} in the last round.`
-    : S.repaired ? "The revised rule has not been stress-tested again." : "No stress test completed.";
+  const unresolved=S.unresolved??S.roundWon;
+  let stress="No stress test completed.";
+  if(unresolved){
+    stress=`<strong class="bad">Unresolved failures</strong> · ${unresolved} ${unresolved===1?"attacker":"attackers"} found errors.`;
+    if(S.roundWon&&S.failedExample)stress+="<br>"+esc(S.failedExample);
+  }else if(S.duelVerified){
+    stress="Stress test verified. No unresolved failures.";
+  }else if(S.repaired){
+    stress="The repair remains unverified. Earlier failures may still apply.";
+  }else if(S.roundCases){
+    stress=`The last round tested ${S.roundCases} ${S.roundCases===1?"case":"cases"}. Full stress test unverified.`;
+  }
   const why=`<div class="why"><b>Why I am asking</b>
     <p><span>${preview?"Sample walkthrough":"Confirmed walkthrough"}</span>${esc(learned?.rules_said?.[0]||"No spoken rule was recorded.")}${never.length?` The walkthrough skipped ${esc(never.join(" or "))}.`:""}</p>
     <p><span>${preview?"Simulated payment history":"Payment history"}</span>${S.amount?`Flagged payments totalled $${Math.round(S.amount).toLocaleString()}. `:""}${coverage}</p>

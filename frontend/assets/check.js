@@ -93,15 +93,15 @@ function apply(e){
     const li=tell(`<strong>Attackers against the rule</strong>, round ${S.duel}${S.duel>1?", after the repair":""}`,"");
     li.querySelector(".sub").innerHTML=`<div class="duel">${[1,2,3,4,5].map(i=>`<div class="drow" id="du-${S.duel}-${i}"><i></i><span>Attacker ${i} is designing a case</span><b></b></div>`).join("")}</div><div style="margin-top:6px">Planted on a safe copy. Your real records are untouched.</div>`}
   const de=e.agent==="conductor"&&e.text.match(/^Duel round (\d+): (\d+) of/);
-  if(de){lit("conductor",+de[2]?"Sent the rule back to the fixer":"The rule survived");if(+de[2])wire("conductor","fixer");
-    tell(+de[2]?`<strong>Conductor</strong> sent the rule back to the fixer: ${de[2]} of 5 attackers beat it.`:`<strong>Conductor</strong> closed the duel: no attacker could beat the rule this round.`)}
+  if(de){lit("conductor",+de[2]?"Sent the rule back to the fixer":"Finished this round");if(+de[2])wire("conductor","fixer");
+    tell(+de[2]?`<strong>Conductor</strong> sent the rule back to the fixer after ${de[2]} ${+de[2]===1?"attacker":"attackers"} found errors.`:
+      `<strong>Conductor</strong> recorded no failures in the ${S.roundCases} cases tested this round.`)}
   const at=+(e.agent.match(/^attacker (\d)/)||[])[1];
   if(at&&e.kind!=="attack"){pip("attackers",at-1,"out");const row=$(`du-${S.duel}-${at}`);if(row){row.className="drow none";row.querySelector("span").textContent=`Attacker ${at} had no case this round`}}
   if(e.kind==="attack"&&at){appear("attackers");pip("attackers",at-1,e.won?"won":"best");
     S.roundCases+=e.cases||1;
     // The event describes one example per attacker, even if it tried several cases.
-    const verdict=e.text.match(/: (the rule held a good record|the rule let it through) \(\d+ case\(s\) planted on a safe copy\)$/)?.[1];
-    const outcome=!e.won?"Rule held":verdict==="the rule held a good record"?"False hold":verdict?"Missed hold":"Rule failed";
+    const outcome=!e.won?"Rule held":e.should_hold===false?"False hold":e.should_hold===true?"Missed hold":"Rule failed";
     if(e.won){
       S.roundWon++;
       if(S.roundWon===1)S.failedExample=[outcome,e.story].filter(Boolean).join(" — ");
@@ -131,7 +131,11 @@ function apply(e){
     if (b) tell(`<strong>Scoring code</strong> checked the final rule. It would have held <strong>${b.stopped} of ${b.flagged}</strong> flagged records and <strong>${b.wrong}</strong> of <strong>${b.normal}</strong> normal ones.`);
     else tell("<strong>Backtest totals unavailable.</strong>",esc(e.text));
   }
-  if(e.kind==="question"){S.question=e.text;S.plain=e.plain;S.ifYes=e.if_yes;S.ifNo=e.if_no;lit("questioner","Waiting for your answer");wire("conductor","questioner");wire("questioner","expert");
+  if(e.kind==="question"){
+    // A new round need not have replayed the earlier failures. Only the backend knows.
+    S.unresolved=Number.isInteger(e.attacker_wins)&&e.attacker_wins>=0?e.attacker_wins:null;
+    S.duelVerified=e.duel_verified===true&&S.unresolved===0;
+    S.question=e.text;S.plain=e.plain;S.ifYes=e.if_yes;S.ifNo=e.if_no;lit("questioner","Waiting for your answer");wire("conductor","questioner");wire("questioner","expert");
     tell(`<strong>Questioner</strong> is asking you whether to switch the rule on.`);decision()}
 }
 // Match orchestra.balance and its tie-break, including across rounds.
@@ -152,7 +156,7 @@ function recordScore(guess,e){
   }
   for(const p of $("pips-detectives").children)if(p.classList.contains("best"))p.className="ok";
   if(best.d)pip("detectives",best.d-1,"best");
-  if(S.roundLi)S.roundLi.querySelector(".sub").innerHTML=`${leader} leads with “${esc(cap(best.why))}”. It catches <strong>${best.stopped} of ${S.flagged}</strong> flagged records and wrongly holds <strong>${best.wrong.toLocaleString()}</strong> normal ones.`;
+  if(S.roundLi)S.roundLi.querySelector(".sub").innerHTML=`${leader} leads with “${esc(cap(best.why).replace(/\.$/,""))}”. It catches <strong>${best.stopped} of ${S.flagged}</strong> flagged records and wrongly holds <strong>${best.wrong.toLocaleString()}</strong> normal ones.`;
 }
 function guesses(){
   $("guessRows").innerHTML=S.rows.map(g=>{

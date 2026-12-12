@@ -25,8 +25,8 @@ function page(preview = false) {
   };
   context.resetRun();
   function emit(agent, kind, text, data) {context.apply({agent, kind, text, t:0.1, ...data})}
-  function ask() {
-    emit("questioner","question","Approve?",{plain:"Approve?"});
+  function ask(evidence = {}) {
+    emit("questioner","question","Approve?",{plain:"Approve?",...evidence});
     return nodes.storyAsk.innerHTML;
   }
   return {emit, ask, story, nodes};
@@ -75,10 +75,23 @@ test("the decision distinguishes unresolved attacks, a repair and a new test", (
   assert.match(ask(),/Unresolved failures.*2 attackers.*Missing &lt;end> date/);
   emit("fixer","rule","Repaired the rule: handle blank dates.",{repaired:true,code:"updated"});
   assert.doesNotMatch(ask(),/Unresolved failures|Missing/);
-  assert.match(ask(),/has not been stress-tested again/);
+  assert.match(ask(),/repair remains unverified/);
   emit("conductor","decision","Duel round 2: 5 attackers design cases to beat the rule.");
   emit("attacker 1","attack","Passed",{won:false,cases:3});
-  assert.match(ask(),/passed 3 cases in the last round/);
+  assert.match(ask(),/repair remains unverified/);
+  assert.match(ask({duel_verified:false,attacker_wins:1}),/Unresolved failures.*1 attacker found errors/);
+  assert.match(ask({duel_verified:true,attacker_wins:0}),/Stress test verified. No unresolved failures/);
+});
+
+test("a partial round or incomplete question cannot certify the final rule", () => {
+  const {emit, ask} = page();
+  emit("conductor","decision","Duel round 1: 5 attackers design cases to beat the rule.");
+  emit("attacker 1","attack","Passed",{won:false,cases:2});
+  emit("conductor","decision","Duel round 1: 0 of 5 attackers beat the rule.");
+  for(const fields of [{},{duel_verified:true},{attacker_wins:0},
+    {duel_verified:false,attacker_wins:0},{duel_verified:"true",attacker_wins:0}]){
+    assert.match(ask(fields),/tested 2 cases. Full stress test unverified/);
+  }
 });
 
 function rankedPage() {
@@ -130,14 +143,12 @@ test("a winning combination supersedes single guesses and zero catches never lea
 });
 
 test("attack examples distinguish false holds from missed holds", () => {
-  for (const [verdict, label] of [
-    ["the rule held a good record","False hold"],
-    ["the rule let it through","Missed hold"]
+  for (const [should_hold, label] of [
+    [false,"False hold"], [true,"Missed hold"], [undefined,"Rule failed"]
   ]) {
     const {emit, ask} = page();
-    emit("attacker 1","attack",`Dates overlap: ${verdict} (2 case(s) planted on a safe copy)`,
-      {won:true,cases:2,story:"Dates overlap"});
-    assert.ok(ask().includes(label + " — Dates overlap"));
+    emit("attacker 1","attack","New wording",{won:true,cases:2,story:"Dates overlap",should_hold});
+    assert.ok(ask({duel_verified:false,attacker_wins:1}).includes(label + " — Dates overlap"));
   }
 });
 
