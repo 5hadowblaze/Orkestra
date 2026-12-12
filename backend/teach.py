@@ -2,13 +2,15 @@
 import base64
 import json
 import os
+import secrets
 import tempfile
 import urllib.request
 from pathlib import Path
 
 from fastapi import APIRouter
 
-from .runtime import ROOT, flow, _key
+from .check import lock as run_lock
+from .runtime import ROOT, board, flow, _key
 
 router = APIRouter(tags=["teach"])
 
@@ -50,55 +52,109 @@ def transcribe(wav_b64: str) -> tuple[str, str | None]:
         return "", None
 
 
+_BUSY = "A check is running. Wait for it to finish before changing the walkthrough."
+_STALE = "The walkthrough changed. Load the current walkthrough and try again."
+
+
+def _steps(values) -> list[str]:
+    if not isinstance(values, list) or not all(isinstance(s, str) for s in values):
+        return []
+    return [s.strip() for s in values if s.strip()]
+
+
+def _begin_walkthrough():
+    # A slow Watcher response cannot replace a newer recording, confirmation or run.
+    with run_lock:
+        if board["running"]:
+            return None
+        flow["pending_walkthrough"] = secrets.token_hex(12)
+        return flow["pending_walkthrough"]
+
+
+def _publish(learned, token):
+    steps = _steps(learned.get("steps"))
+    if not steps:
+        return {"ok": False, "error": "No usable steps were found. Try again or use the saved recording."}
+    learned["steps"] = steps
+    learned["walkthrough_id"] = token
+    if not isinstance(learned.get("job"), str):
+        learned["job"] = "the job"
+    for key in ("rules_said", "visible_but_never_opened"):
+        learned[key] = _steps(learned.get(key))
+    with run_lock:
+        if board["running"] or flow.get("pending_walkthrough") != token:
+            return {"ok": False, "error": _STALE}
+        flow.update(learned=learned, confirmed=False, question=None, answer=None, pending_walkthrough=None)
+    return {"ok": True, "learned": learned}
+
+
 @router.post("/api/recording")
 def api_recording(body: dict):
     """Frames from the browser's screen recording (JPEG data URLs). The watcher turns them into steps."""
-    frames = [f for f in body.get("frames", []) if isinstance(f, str) and f.startswith("data:image/jpeg;base64,")][:14]
-    if not frames:
+    frames = body.get("frames")
+    if not isinstance(frames, list) or not frames:
         return {"ok": False, "error": "No frames arrived. Record again, or use the saved recording."}
     if not _key():
         return {"ok": False, "error": "Live vision is not configured on this server. "
                                       "Use the saved recording for now."}
-    folder = Path(tempfile.mkdtemp(prefix="recording-"))
-    for i, f in enumerate(frames):
-        (folder / f"frame_{i:02d}.jpg").write_bytes(base64.b64decode(f.split(",", 1)[1]))
+    frames = frames[:14]
+    token = _begin_walkthrough()
+    if not token:
+        return {"ok": False, "error": _BUSY}
     try:
         from orkestra.watcher import watch
-        narration = str(body.get("narration") or "")[:3000]
-        provider = "supplied transcript" if narration.strip() else None
-        if not narration.strip() and body.get("audio"):
-            narration, provider = transcribe(str(body["audio"]))
-            narration = narration[:3000]
-            if not narration.strip():
-                provider = None
-        learned = watch(str(folder), narration=narration)
-        learned["narration"] = narration
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": f"The watcher could not read the recording ({str(exc)[:120]}). Use the saved recording."}
+        with tempfile.TemporaryDirectory(prefix="recording-") as folder:
+            for i, frame in enumerate(frames):
+                if not isinstance(frame, str) or not frame.startswith("data:image/jpeg;base64,"):
+                    raise ValueError("Invalid frame")
+                data = base64.b64decode(frame.split(",", 1)[1], validate=True)
+                if not data.startswith(b"\xff\xd8") or not data.endswith(b"\xff\xd9"):
+                    raise ValueError("Incomplete JPEG")
+                (Path(folder) / f"frame_{i:02d}.jpg").write_bytes(data)
+            narration = str(body.get("narration") or "")[:3000]
+            provider = "supplied transcript" if narration.strip() else None
+            if not narration.strip() and body.get("audio"):
+                narration, provider = transcribe(str(body["audio"]))
+                narration = narration[:3000]
+                if not narration.strip():
+                    provider = None
+            learned = watch(folder, narration=narration)
+            learned["narration"] = narration
+    except Exception:  # noqa: BLE001
+        return {"ok": False, "error": "The watcher could not read the recording. Try again or use the saved recording."}
     learned["source"] = f"your recording, {len(frames)} screens" + (" and what you said" if narration.strip() else "")
     learned["transcribed_by"] = provider
     if provider and provider != "supplied transcript":
         learned["source"] += f" (voice turned into text by {provider})"
-    flow.update(learned=learned, confirmed=False, question=None, answer=None)
-    return {"ok": True, "learned": learned}
+    return _publish(learned, token)
 
 
 @router.post("/api/saved-recording")
 def api_saved_recording():
+    token = _begin_walkthrough()
+    if not token:
+        return {"ok": False, "error": _BUSY}
     learned = json.loads((ROOT / "procedures" / "learned_pay_claim.json").read_text())
     learned["source"] = "a recording saved earlier"
-    flow.update(learned=learned, confirmed=False, question=None, answer=None)
-    return {"ok": True, "learned": learned}
+    return _publish(learned, token)
 
 
 @router.post("/api/confirm-steps")
 def api_confirm_steps(body: dict):
     """The expert approves (and may correct) the steps before any agent builds on them."""
-    steps = [str(s).strip() for s in body.get("steps", []) if str(s).strip()][:20]
-    if not flow["learned"] and isinstance(body.get("learned"), dict):
-        flow["learned"] = body["learned"]            # the server restarted since the recording: take it back from the page
-    if not steps or not flow["learned"]:
-        return {"ok": False, "error": "There are no steps to approve yet."}
-    flow["learned"]["steps"] = steps
-    flow.update(confirmed=True, question=None, answer=None)
+    steps = _steps(body.get("steps"))
+    supplied = body.get("learned")
+    with run_lock:
+        if board["running"]:
+            return {"ok": False, "error": _BUSY}
+        learned = flow.get("learned")
+        if isinstance(supplied, dict):
+            if learned and supplied.get("walkthrough_id") != learned.get("walkthrough_id"):
+                return {"ok": False, "error": _STALE}
+            if not learned:  # Recover the walkthrough from the page after a server restart.
+                learned = supplied
+        if not steps or not learned:
+            return {"ok": False, "error": "There are no steps to approve yet."}
+        flow.update(learned={**learned, "steps": steps}, confirmed=True, question=None, answer=None,
+                    pending_walkthrough=None)
     return {"ok": True, "steps": steps}
