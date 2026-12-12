@@ -267,3 +267,13 @@ test("technical summaries keep a recording separate from the fixed baseline",()=
   assert.match(text,/Your recording.*Harbourline.*Baseline assumption.*investigation hold/);
   assert.doesNotMatch(text,/inventory|as taught|company/i);
 });
+
+test("demo navigation and tracker identify fictional records and possible integrations",()=>{
+  const read=name=>fs.readFileSync(path.join(__dirname,"../../frontend",name),"utf8");
+  const bar=read("assets/next.js"), shell=read("index.html"), tracker=read("assets/workspace.js");
+  assert.match(bar,/Harbourline’s fixed set of fictional claims/);
+  assert.match(shell,/data-page="claims".*Fictional Harbourline claims/);
+  assert.match(read("workspace.html"),/Logos show possible integrations/);
+  assert.match(tracker,/eventSummary\(e,/);
+  assert.doesNotMatch(bar+shell+tracker,/company[’']s (own records|history)|on real records|Hosted on|Does the job once approved/i);
+});

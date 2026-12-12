@@ -55,8 +55,8 @@ async function startRun({scripted=false}={}){
 
 // The event stream also serves the general-purpose agents. Keep the original
 // text for event matching, but describe what this claims demo actually tested.
-function eventSummary(e){
-  if(e.kind==="steps")return `${walkthroughSource().label} · ${e.steps.length} confirmed steps.`;
+function eventSummary(e,source){
+  if(e.kind==="steps")return `${source??walkthroughSource().label} · ${e.steps.length} confirmed steps.`;
   if(e.kind==="selftest")return "Baseline assumption · all flagged payments go through without the hold.";
   if(e.kind==="question")return "Asked whether to enable Harbourline’s investigation hold.";
   if(e.kind==="decision"){
