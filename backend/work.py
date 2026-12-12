@@ -180,8 +180,6 @@ def api_work_screen(body: dict):
     """The browser agent handles the next claim by clicking through the payment system. Pictures are kept for the page to show."""
     if not can_work(body):
         return {"ok": False, "error": "Answer the current run’s question before starting work."}
-    if board.get("approval_id"):
-        return {"ok": False, "error": "Recorded steps require the ordered browser worker."}
     if not _key():
         return {"ok": False, "error": "Configure Gemini or a custom model before running the browser agent."}
     with run_lock:
@@ -192,10 +190,25 @@ def api_work_screen(body: dict):
         waiting = [c["claim"] for c in runtime.desk("/api/queue") if c["status"] == "in queue"]
         if not waiting:
             return {"ok": False, "error": "Nothing is left in the queue."}
-        claim = body.get("claim", waiting[0])
-        if claim not in waiting:
-            return {"ok": False, "error": "This claim is not waiting in the queue."}
         learned = flow["learned"] or {}
+        actions = None
+        if board.get("approval_id"):
+            from orkestra import replay
+            if board["next_batch"] >= len(board["batches"]):
+                return {"ok": False, "error": "All approved claim actions are complete. Review the payment log."}
+            actions = board["batches"][board["next_batch"]]
+            try:
+                claim = replay.assigned_claim(learned["steps"], actions, waiting)
+            except replay.Stopped as exc:
+                return {"ok": False, "error": str(exc)}
+            if body.get("claim", claim) != claim or board.get("assigned_claim") not in (None, claim):
+                return {"ok": False, "error": "Only the approved claim can run. Check the payment log."}
+            # Pin even an unnamed queue row across a timeout or lost receipt.
+            board["assigned_claim"] = claim
+        else:
+            claim = body.get("claim", waiting[0])
+            if claim not in waiting:
+                return {"ok": False, "error": "This claim is not waiting in the queue."}
         rid = uuid.uuid4().hex
         run = screens[rid] = {"parent": body["run"], "frames": [], "done": False, "claim": claim,
                               "result": None, "error": None}
@@ -215,21 +228,36 @@ def api_work_screen(body: dict):
                     if not can_work(body):
                         raise screen.Stopped("The run changed. Check the current queue.")
                     try:
-                        if runtime.desk(f"/api/claim/{claim}")["status"] != "in queue":
+                        view = runtime.desk(f"/api/claim/{claim}")
+                        if view["status"] != "in queue":
                             raise screen.Stopped("Another worker handled this claim. Check the payment log.")
+                        if actions:
+                            paying = any(row["action"] == "pay" for row in actions)
+                            expected = ("approved",) if paying else ("denied", "under review")
+                            if view["claim"] != claim or view["decision"]["decision"] not in expected:
+                                raise screen.Stopped("The current claim decision does not support this action.")
+                            if runtime.desk("/api/summary")["gate"] is not (flow["answer"]["decision"] == "yes"):
+                                raise screen.Stopped("The payment gate changed. Check the desk before continuing.")
                         click()
                         entry = next(e for e in runtime.desk("/api/log")
                                      if e["claim"] == claim and e["by"] == operator)
+                        if actions:
+                            outcomes = ("paid", "held") if paying else ("sent back",)
+                            if entry["result"] not in outcomes:
+                                raise screen.Stopped("Unexpected desk receipt. Review the payment log.")
+                            board["next_batch"] += 1
+                            board["assigned_claim"] = None
                     except screen.Stopped:
                         raise
                     except Exception:
                         raise screen.Stopped("Could not confirm submission. Check the payment log before retrying.") from None
 
-            model = LiveModel(role="WORKER")
+            # Recorded instructions already have an exact mapping. No model may invent extra clicks.
+            model = None if actions else LiveModel(role="WORKER")
             out = screen.run(DESK_URL, claim, learned, model,
                              lambda img, caption, kind: run["frames"].append({"img": img, "caption": caption, "kind": kind}),
                              http_credentials=runtime.desk_credentials(DESK_URL) if runtime.PRIVATE else None,
-                             operator=operator, submit=submit, active=lambda: can_work(body))
+                             operator=operator, submit=submit, active=lambda: can_work(body), approved_actions=actions)
             if not can_work(body):
                 raise screen.Stopped("The run changed. Check the current queue.")
             if entry is None:

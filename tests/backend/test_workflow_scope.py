@@ -76,7 +76,7 @@ def test_approval_starts_only_one_live_investigation(review, approval, origin, m
     assert investigation.call_args.args[0]["steps"] == request["approved_steps"]
     assert investigation.call_args.args[1] is True
     planner.assert_called_once_with(check.flow["learned"])
-    assert check.board["actions"] == planner.return_value["actions"]
+    assert check.board["batches"] == [planner.return_value["actions"]]
     assert not work.can_work({"run": 8})
     check.board["running"] = False
     check.flow.update(question={}, answer={"decision": "yes"})

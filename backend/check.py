@@ -133,7 +133,7 @@ def api_run(body: dict | None = None):
         body = body or {}
         if "walkthrough_id" in body and body["walkthrough_id"] != learned.get("walkthrough_id"):
             return {"ok": False, "error": "The walkthrough changed. Review the current steps before starting."}
-        approval, actions = None, None
+        approval, batches = None, None
         if learned.get("origin") == "sample":
             if "adapter" in body or "approval_id" in body or "approved_steps" in body:
                 return {"ok": False, "error": "Use the saved sample without a recording adapter."}
@@ -154,7 +154,11 @@ def api_run(body: dict | None = None):
             plan = harbourline_plan(learned)
             if not plan["eligible"] or not plan["actions"]:
                 return {"ok": False, "error": plan["reason"] or "Review the unsupported Harbourline steps."}
-            actions = plan["actions"]
+            from orkestra import replay
+            try:
+                batches = replay.batches(learned["steps"], plan["actions"])
+            except replay.Stopped as exc:
+                return {"ok": False, "error": str(exc)}
         if board["running"]:
             return {"ok": False, "error": "A run is already going."}
         live = bool(_key()) and not body.get("scripted")
@@ -165,7 +169,7 @@ def api_run(body: dict | None = None):
                      "job": job[0].upper() + job[1:], "company": "insurance_claims", "record": "ClaimPayment",
                      "date": "issued_date", "steps": list(learned["steps"])}
         board.update(run=board["run"] + 1, entries=[], running=True,
-                     approval_id=approval, actions=actions, reset_error=None)
+                     approval_id=approval, batches=batches, next_batch=0, assigned_claim=None, reset_error=None)
         scope = activity.begin_run(learned.get("walkthrough_id"), board["run"])
         flow.update(question=None, answer=None, pending_walkthrough=None)
     try:
