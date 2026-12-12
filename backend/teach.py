@@ -121,6 +121,9 @@ def api_recording(body: dict):
                 narration = narration.strip()
                 if not narration:
                     provider = None
+            if not narration.strip() and str(body.get("heard") or "").strip():
+                # A live recording also carries the browser's own listening. Use it only when the sound gave nothing.
+                narration, provider = str(body["heard"])[:3000], "the browser"
             learned = watch(folder, narration=narration)
             learned["narration"] = narration[:TRANSCRIPT_LIMIT]
     except Exception:  # noqa: BLE001

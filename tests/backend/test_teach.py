@@ -241,3 +241,17 @@ def test_check_freezes_approved_steps_and_reteach_clears_decision(teach_api, mon
     assert teach_api.api_saved_recording()["ok"]
     assert check.flow["answer"] is check.flow["question"] is None
     assert not check.api_run()["ok"]
+
+
+def test_live_recording_sound_goes_to_fal_and_the_browser_text_is_only_the_spare(teach_api, monkeypatch):
+    from orkestra import watcher
+    monkeypatch.setattr(watcher, "watch", lambda *a, **kw: {"steps": ["Open the claim"]})
+    live = {"frames": [FRAME], "narration": "", "audio": "stub", "heard": "what the browser heard"}
+    monkeypatch.setattr(teach_api, "_fal", lambda audio: "What fal heard")
+    result = teach_api.api_recording(dict(live))["learned"]
+    assert result["transcribed_by"] == "fal" and result["narration"] == "What fal heard"
+    monkeypatch.setattr(teach_api, "transcribe", lambda audio: ("", None))
+    result = teach_api.api_recording(dict(live))["learned"]
+    assert result["transcribed_by"] == "the browser" and result["narration"] == "what the browser heard"
+    result = teach_api.api_recording({"frames": [FRAME], "audio": "stub"})["learned"]
+    assert result["transcribed_by"] is None and result["narration"] == ""
