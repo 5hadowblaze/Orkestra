@@ -89,6 +89,21 @@ def test_late_thread_and_retry_stay_on_original_run(events, monkeypatch):
                             ["attacker 5", "model", "Gemini", 2, False, "succeeded"]]
 
 
+def test_late_worker_fallback_stays_with_its_model_request(events, monkeypatch):
+    newer = activity.Feed()
+    monkeypatch.setattr(activity, "_check", events)
+
+    def delayed(*args, **kwargs):
+        monkeypatch.setattr(activity, "_check", newer)
+        raise TimeoutError
+
+    monkeypatch.setattr(model.LiveModel, "complete", delayed)
+    with activity.bind(None):
+        assert claim_worker.decide({}, {}, "fixture")["action"] == "send_back"
+    assert not newer.rows
+    assert [e["status"] for e in events.rows] == ["failed", "failed", "fallback"]
+
+
 def test_vision_counts_only_direct_calls_and_marks_unusable_results(events, monkeypatch, tmp_path):
     replies(monkeypatch, {"steps": ["private"]}, {"steps": ["..."]}, TimeoutError("private"),
             {"outcome": "sent_back"}, {"outcome": "unknown"}, "invalid")

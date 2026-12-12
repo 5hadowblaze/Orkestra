@@ -11,8 +11,13 @@ WORKER = ("You are a worker doing a job exactly as an expert taught you. You are
 
 def decide(view: dict, learned: dict, key: str | None) -> dict:
     """The worker agent reads the claim's screens and decides as the expert would. Unavailable or ambiguous decisions go to a person."""
+    scope = activity.capture()
+
+    def review():
+        activity.start("worker", "review", "Local", fallback=True, scope=scope).finish("fallback")
+
     if not key:
-        activity.start("worker", "model", "Local").finish("skipped")
+        activity.start("worker", "model", "Local", scope=scope).finish("skipped")
         return {"action": "send_back", "reason": "No worker model available. Human review required."}
     try:
         from orkestra.model import LiveModel
@@ -21,9 +26,9 @@ def decide(view: dict, learned: dict, key: str | None) -> dict:
                                "this_case": view})
         action = str(out.get("action", "")).strip().lower()
         if action not in {"pay", "send_back"}:
-            activity.start("worker", "review", "Local", fallback=True).finish("fallback")
+            review()
             action = "send_back"
         return {"action": action, "reason": str(out.get("reason", ""))[:160]}
     except Exception:  # noqa: BLE001  an unsure worker never pays: it hands the case to a person
-        activity.start("worker", "review", "Local", fallback=True).finish("fallback")
+        review()
         return {"action": "send_back", "reason": "The worker could not decide, so a person should look."}
