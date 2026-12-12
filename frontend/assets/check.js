@@ -240,9 +240,11 @@ function offerRetry(){
 }
 async function poll(){
   if(!watching)return;
-  const offset=seen;
+  const offset=seen, requestedRun=run;
   try{
     const r=await getJSON("/api/board?since="+offset);
+    // Another tab can start a new check or answer while this call is open.
+    if(requestedRun===run && (r.run!==run || r.answer)) globalThis.OrkestraClarification?.close();
     if(!watching||r.run!==run||offset!==seen)return;
     updateRunMode(r);
     if(r.entries.length){Q.push(...r.entries);seen+=r.entries.length}

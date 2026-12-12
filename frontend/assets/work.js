@@ -35,20 +35,32 @@ function decision(){const b=S.bt||{};
   // Answering redraws the question. Only the receipt is new.
   if(answerState) globalThis.deskMotion?.enter($("storyAsk").querySelector(".banner"));
   else globalThis.deskMotion?.enter($("storyAsk"),0,12,280);
-  if (!answerState && typeof preview !== "undefined" && !preview) offerCall(run);
+  if (!answerState && S.question) offerCall(run);
 }
 
-async function offerCall(currentRun) {
+async function offerCall(currentRun, readAloud = false) {
   const box = $("phoneOption");
-  const fallback = "PolyAI calling is unavailable. You can still decide on screen.";
+  const local = typeof preview !== "undefined" && preview;
+  const fallback = local ? "" : "PolyAI calling is unavailable. You can still decide on screen.";
   try {
     const q = await getJSON("/api/question");
     if (run !== currentRun || answerState || !box.isConnected) return;
-    if (q.run === currentRun && q.waiting && q.audio_token) {
+    const waiting = q.run === currentRun && q.waiting === true;
+    if (waiting && q.question && globalThis.OrkestraClarification && q.question === S.question) {
+      status(false, "Waiting for your answer");
+      const question = $("storyAsk").querySelector("h2").textContent;
+      const isCurrent = () => run === currentRun && !answerState && !S.answering && S.question === q.question &&
+        $("p-check").classList.contains("on") && $("storyAsk").querySelector("h2")?.textContent === question;
+      globalThis.OrkestraClarification.show({run: currentRun, question, isCurrent, answer, readAloud});
+    } else if (readAloud) {
+      $("voiceBtn").textContent = "Question unavailable. Choose on screen.";
+    }
+    if (readAloud) return;
+    if (waiting && !local && q.audio_token) {
       offerPolyAudio(box, currentRun, q.audio_token);
       return;
     }
-    if (q.run !== currentRun || !q.waiting || !q.call_token) {
+    if (!waiting || !q.call_token || local) {
       box.textContent = fallback;
       return;
     }
@@ -56,6 +68,7 @@ async function offerCall(currentRun) {
     button.textContent = "Call the team phone with PolyAI";
     button.onclick = async () => {
       if (button.disabled || run !== currentRun || answerState || !box.isConnected) return;
+      globalThis.OrkestraClarification?.close();
       if (!window.confirm("Place one real call to the configured team phone? Confirm the recipient has agreed. This sends the question to PolyAI and may use credits. You will still decide on screen.")) return;
       button.disabled = true;
       button.textContent = "Requesting call…";
@@ -68,6 +81,10 @@ async function offerCall(currentRun) {
     };
     box.appendChild(button);
   } catch {
+    if (readAloud) {
+      if (run === currentRun && box.isConnected) $("voiceBtn").textContent = "Read the question on screen";
+      return;
+    }
     box.textContent = fallback;
   }
 }
@@ -79,6 +96,7 @@ function offerPolyAudio(box, currentRun, token) {
     if (button.disabled || !active()) return;
     if (!window.confirm("Send the fictional hold rule and backtest counts to PolyAI for one spoken explanation? This uses credits. No microphone or phone call.")) return;
     button.disabled = true;
+    globalThis.OrkestraClarification?.close();
     box.textContent = "PolyAI is preparing the explanation…";
     try {
       const response = await fetch("/api/question/audio", {
@@ -110,27 +128,18 @@ function offerPolyAudio(box, currentRun, token) {
   box.appendChild(button);
 }
 
-function askAloud(){const b=$("voiceBtn"),SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!window.speechSynthesis||!SR){b.textContent="This browser cannot talk";return}
-  const h=document.querySelector("#storyAsk h2"),bt=S.bt||{};
-  const u=new SpeechSynthesisUtterance(`${h?h.textContent:"Should I change how I do this job?"} On ${preview?"simulated":"fictional Harbourline"} records it would have held ${bt.stopped} of the ${bt.flagged} flagged ones, and ${bt.wrong} good ones. Say yes to approve, or no to leave the demo hold off.`);
-  u.lang="en-GB";b.textContent="Speaking";b.disabled=true;
-  u.onend=()=>{const r=new SR();r.lang="en-GB";r.interimResults=false;b.textContent="Listening for yes or no";
-    r.onresult=e=>{
-      const t=e.results[0][0].transcript.trim().toLowerCase().replace(/[.!?]$/, "");
-      if (["yes", "approve"].includes(t)) answer("yes");
-      else if (["no", "keep"].includes(t)) answer("no");
-      else {b.disabled=false;b.textContent="Please choose on screen or say yes or no."}
-    };
-    r.onerror=()=>{b.disabled=false;b.textContent="Did not hear you. Ask again"};r.onend=()=>{if(b.textContent==="Listening for yes or no"){b.disabled=false;b.textContent="Did not hear you. Ask again"}};
-    try{r.start()}catch(x){b.disabled=false}};
-  speechSynthesis.cancel();speechSynthesis.speak(u)}
+// Replay the current question locally. Speech alone never submits an answer.
+function askAloud(){
+  $("phoneOption")?.querySelector?.("audio")?.pause();
+  if (!answerState && !S.answering) offerCall(run, true);
+}
 
 async function answer(d){
   if(answerState || S.answering) return;
   const current = run;
   S.answering = true;
   $("phoneOption")?.querySelector?.("audio")?.pause();
+  globalThis.OrkestraClarification?.close();
   const buttons = $("storyAsk").querySelectorAll("button");
   buttons.forEach(button => button.disabled = true);
   try {

@@ -79,6 +79,8 @@ def test_recording_review(browser):
             return route.fulfill(path=ROOT / url.path.lstrip("/"))
         if url.path == "/api/status":
             return route.fulfill(json={"model": "live"})
+        if url.path == "/api/activity":
+            return route.fulfill(json={"run": 0, "walkthrough_id": None, "entries": []})
         requests.append(url.path)
         if url.path == "/api/recording":
             pending.append(route)
