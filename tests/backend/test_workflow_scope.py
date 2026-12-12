@@ -155,3 +155,57 @@ def test_sample_does_not_override_an_invalid_selection(review):
     for adapter in ("inventory", None, ""):
         assert not check.api_run({"adapter": adapter})["ok"]
     check.runtime.desk.assert_not_called()
+
+
+@pytest.mark.parametrize("origin,choice", [("upload", "yes"), ("recording", "no")])
+def test_recognised_analysis_uses_saved_steps_once_without_approval(review, monkeypatch, origin, choice):
+    check, teach, work = review
+    monkeypatch.setattr(check, "PREVIEW", False)
+    monkeypatch.setattr(check, "threading", Mock())
+    monkeypatch.setattr(check, "_run_orchestra", Mock())
+    check.flow["learned"].update(origin=origin, target="harbourline_claims", steps=["An ambiguous action"])
+    request = {"walkthrough_id": "inventory", "saved_sample": True}
+    result = check.api_run(request)
+    sample = result["sample"]
+    assert sample["origin"] == "sample" and sample["steps"] == check.runtime.saved_walkthrough()["steps"]
+    assert not check.flow["confirmed"] and not check.board["approval_id"]
+    assert not teach.api_confirm_steps({"steps": ["A late edit"]})["ok"]
+    check.threading.Thread.assert_called_once()
+    check.threading.Thread.call_args.kwargs["target"]()
+    assert check._run_orchestra.call_args.args[0]["steps"] == sample["steps"]
+    assert result["model"] == "scripted" and check.api_run(request) == result
+    assert not work.can_work({"run": 8})
+    check.board["running"] = False
+    check.flow["question"] = {"job": "Claims", "spoken": "Hold?", "if_yes": "Hold"}
+    assert work.api_question(Mock())["waiting"]
+    assert not work.can_work({"run": 8})
+    check.runtime.desk.assert_called_once_with("/api/reset", {})
+    check.runtime.desk.return_value = {"gate": choice == "yes"}
+    assert work.api_answer({"run": 8, "decision": choice})["ok"]
+    assert check.api_run(request) == result and work.can_work({"run": 8})
+    assert check.runtime.desk.call_count == 2
+    check.runtime.desk.assert_called_with("/api/gate", {"on": choice == "yes"})
+
+
+def test_saved_start_rejects_stale_unmatched_pending_and_replayed_resets(review, monkeypatch):
+    check, _, _ = review
+    monkeypatch.setattr(check, "PREVIEW", False)
+    request = {"walkthrough_id": "inventory", "saved_sample": True}
+    check.flow["learned"]["origin"] = "upload"
+    assert not check.api_run(request)["ok"]
+    check.flow["learned"]["target"] = "harbourline_claims"
+    assert not check.api_run(dict(request, walkthrough_id="old"))["ok"]
+    assert not check.api_run(dict(request, approved_steps=["Pay"]))["ok"]
+    check.flow["pending_walkthrough"] = "new"
+    assert not check.api_run(request)["ok"]
+    check.flow["pending_walkthrough"] = None
+    check.runtime.desk.assert_not_called()
+
+    def failed_reset(*args):
+        assert check.api_run(request) == {"ok": False, "pending": True}
+        return {"ok": False}
+
+    check.runtime.desk.side_effect = failed_reset
+    assert not check.api_run(request)["ok"]
+    assert not check.api_run(request)["ok"]
+    check.runtime.desk.assert_called_once_with("/api/reset", {})
