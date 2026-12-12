@@ -18,7 +18,8 @@ def current_run(body: dict) -> bool:
 
 
 def can_work(body: dict) -> bool:
-    return current_run(body) and flow["answer"] is not None
+    return (current_run(body) and flow["answer"] is not None
+            and (not board.get("approval_id") or board["approval_id"] == flow.get("approval_id")))
 
 
 @router.get("/api/question")
@@ -84,6 +85,8 @@ def api_work_pay(body: dict):
     """The worker handles one claim: reads it as the clerk would, decides as taught, then acts through the payment system's own gate."""
     if not can_work(body):
         return {"ok": False, "error": "Answer the current run’s question before starting work."}
+    if board.get("approval_id"):
+        return {"ok": False, "error": "Use the browser worker to follow the approved recording one claim at a time."}
     key = None if PREVIEW else _key()
     if not PREVIEW and not key:
         return {"ok": False, "error": "Live worker unavailable. Configure Gemini or a custom model. The queue is unchanged."}
@@ -177,6 +180,8 @@ def api_work_screen(body: dict):
     """The browser agent handles the next claim by clicking through the payment system. Pictures are kept for the page to show."""
     if not can_work(body):
         return {"ok": False, "error": "Answer the current run’s question before starting work."}
+    if board.get("approval_id"):
+        return {"ok": False, "error": "Recorded steps require the ordered browser worker."}
     if not _key():
         return {"ok": False, "error": "Configure Gemini or a custom model before running the browser agent."}
     with run_lock:

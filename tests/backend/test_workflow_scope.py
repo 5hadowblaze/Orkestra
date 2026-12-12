@@ -1,6 +1,6 @@
 """Run boundary for confirmed workflows. No graph, providers or payment server."""
 from copy import deepcopy
-from threading import Thread
+import sys
 from unittest.mock import Mock
 
 import pytest
@@ -44,28 +44,79 @@ def test_confirmation_alone_never_starts_claims_work(review, origin):
     check.runtime.desk.assert_not_called()
 
 
+@pytest.fixture
+def approval(review, monkeypatch):
+    check, _, _ = review
+    steps = ["Open the next claim.", "Check Decision.", "Send back to claims team."]
+    check.flow.update(confirmed=True, approval_id="current")
+    check.flow["learned"].update(origin="recording", job="Check a claim",
+                                 system="Harbourline Mutual", steps=steps)
+    actions = [{"index": i, "action": a} for i, a in enumerate(("open_claim", "decision", "send_back"))]
+    planner = Mock(return_value={"eligible": True, "actions": actions, "reason": ""})
+    monkeypatch.setitem(sys.modules, "orkestra.planner", Mock(harbourline_plan=planner))
+    monkeypatch.setattr(check, "PREVIEW", False)
+    check._key.return_value = "fixture"
+    monkeypatch.setattr(check, "threading", Mock())
+    return {"adapter": "harbourline_claims", "walkthrough_id": "inventory",
+            "approval_id": "current", "approved_steps": steps.copy()}, planner
+
+
 @pytest.mark.parametrize("origin", ["recording", "upload"])
-def test_explicit_demo_selection_runs_only_for_this_request(review, monkeypatch, origin):
-    check, teach, work = review
-    teach.flow["learned"]["origin"] = origin
-    steps = ["Open warehouse stock list", "Recount low stock"]
-    request = {"adapter": "harbourline_claims", "walkthrough_id": "inventory"}
-    assert not check.api_run(request)["ok"]
-    assert teach.api_confirm_steps({"steps": steps})["ok"]
-
-    class InlineThread(Thread):
-        # Complete the simulated run before checking the decision state.
-        start = Thread.run
-
-    monkeypatch.setattr(check, "threading", Mock(Thread=InlineThread))
+def test_approval_starts_only_one_live_investigation(review, approval, origin, monkeypatch):
+    check, _, work = review
+    request, planner = approval
+    check.flow["learned"]["origin"] = origin
+    investigation = Mock()
+    monkeypatch.setattr(check, "_run_orchestra", investigation)
     result = check.api_run(request)
-    assert result["ok"] and result["run"] == 8
-    assert check.board["entries"][0]["steps"] == steps
-    assert check.flow["question"] and not work.can_work({"run": 8})
+    assert result == {"ok": True, "run": 8, "model": "live"}
+    assert check.api_run(request) == result
+    check.threading.Thread.assert_called_once()
+    check.threading.Thread.call_args.kwargs["target"]()
+    assert investigation.call_args.args[0]["steps"] == request["approved_steps"]
+    assert investigation.call_args.args[1] is True
+    planner.assert_called_once_with(check.flow["learned"])
+    assert check.board["actions"] == planner.return_value["actions"]
+    assert not work.can_work({"run": 8})
+    check.board["running"] = False
+    check.flow.update(question={}, answer={"decision": "yes"})
     before = deepcopy((check.board, check.flow))
-    assert not check.api_run()["ok"]
+    assert check.api_run(request) == result
     assert (check.board, check.flow) == before
+    assert not work.api_work_pay({"run": 8, "claim": "CM000869"})["ok"]
     check.runtime.desk.assert_called_once_with("/api/reset", {})
+
+
+def test_only_matching_live_approval_can_reset(review, approval, monkeypatch):
+    check, _, _ = review
+    request, planner = approval
+    before = deepcopy((check.board, check.flow))
+    for field in request:
+        assert not check.api_run({k: v for k, v in request.items() if k != field})["ok"]
+        assert not check.api_run({**request, field: "stale"})["ok"]
+    assert not check.api_run(dict(request, approved_steps=request["approved_steps"][::-1]))["ok"]
+    planner.assert_not_called()
+    assert not check.api_run(dict(request, scripted=True))["ok"]
+    check._key.return_value = None
+    assert not check.api_run(request)["ok"]
+    check._key.return_value = "fixture"
+    monkeypatch.setattr(check, "PREVIEW", True)
+    assert not check.api_run(request)["ok"]
+    monkeypatch.setattr(check, "PREVIEW", False)
+    planner.return_value = {"eligible": False, "actions": [], "reason": "Unsupported step"}
+    assert check.api_run(request) == {"ok": False, "error": "Unsupported step"}
+    assert (check.board, check.flow) == before
+    check.runtime.desk.assert_not_called()
+
+
+def test_uncertain_reset_does_not_repeat_or_start_agents(review, approval):
+    check, _, _ = review
+    request, _ = approval
+    check.runtime.desk.side_effect = TimeoutError
+    first = check.api_run(request)
+    assert not first["ok"] and first == check.api_run(request)
+    check.runtime.desk.assert_called_once_with("/api/reset", {})
+    check.threading.Thread.assert_not_called()
 
 
 def test_sample_does_not_override_an_invalid_selection(review):
