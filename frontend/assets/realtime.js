@@ -33,7 +33,7 @@
     const controller = new AbortController();
     let peer, events, stream, player, remote, timer, replyTimer;
     let stopped = false, listening = false, asked = false, connected = false;
-    let questionShown = false, committed = false;
+    let questionShown = false, commitSent = false, replyId = null;
 
     function stop() {
       if (stopped) return;
@@ -69,10 +69,10 @@
     // WebRTC sends silence while muted. Discard it before the reply and explicitly
     // commit one turn for transcription, without generating a second model response.
     function finishReply() {
-      if (stopped || committed) return;
+      if (stopped || commitSent) return;
       try {
         stream.getAudioTracks()[0].enabled = false;
-        committed = true;
+        commitSent = true;
         events.send(JSON.stringify({type: "input_audio_buffer.commit"}));
         onStatus?.("Checking your reply…");
       } catch {
@@ -102,8 +102,14 @@
             replyTimer = setTimeout(finishReply, 5000);
             onStatus?.("Listening for 5 seconds. Say yes or no.");
             break;
+          case "input_audio_buffer.committed":
+            // Only the first acknowledged input after our commit can provide a choice.
+            if (commitSent && !replyId && typeof event.item_id === "string" && event.item_id.trim()) {
+              replyId = event.item_id;
+            }
+            break;
           case "conversation.item.input_audio_transcription.completed": {
-            if (!committed) return;
+            if (!replyId || event.item_id !== replyId) return;
             const text = event.transcript.trim();
             const choice = /^(yes|no)[.!]?$/i.exec(text);
             stop();
@@ -119,6 +125,8 @@
             break;
           }
           case "conversation.item.input_audio_transcription.failed":
+            if (replyId && event.item_id === replyId) fail();
+            break;
           case "error":
             fail();
         }
