@@ -4,7 +4,6 @@
   const approval = document.getElementById("approval");
   const outcome = story.querySelector(".outcome");
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
-  const replay = document.getElementById("replayStory");
 
   function showAction() {
     const yes = approval.checked;
@@ -27,30 +26,36 @@
   tasks.addEventListener("input", estimate);
   estimate();
 
-  // Both illustrations stop off screen, including when the desk opens.
-  function playback(view, button, label, update) {
-    let visible = false;
-    let paused = false;
-    function sync() {
-      button.classList.toggle("paused", paused);
-      button.setAttribute("aria-label", (paused ? "Play " : "Pause ") + label);
-      update(visible && !document.hidden && !paused && !motion.matches);
+  // A single pause control covers the page, including the demo cards.
+  const welcome = document.getElementById("welcome");
+  const button = document.getElementById("pauseHero");
+  const views = new Map();
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      views.get(entry.target).visible = entry.intersectionRatio >= .15;
     }
-    button.addEventListener("click", () => {
-      paused = !paused;
-      sync();
-    });
-    new IntersectionObserver(([entry]) => {
-      visible = entry.intersectionRatio >= .15;
-      sync();
-    }, {threshold: .15}).observe(view);
-    motion.addEventListener("change", sync);
-    document.addEventListener("visibilitychange", sync);
-    return () => {
-      paused = false;
-      sync();
-    };
+    sync();
+  }, {threshold:.15});
+  function playback(view, update) {
+    views.set(view, {visible:false, update});
+    observer.observe(view);
   }
+  function sync() {
+    const running = !document.hidden && !motion.matches && !welcome.classList.contains("paused");
+    for (const view of views.values()) {
+      const active = view.visible && running;
+      if (active !== view.active || motion.matches) view.update(active);
+      view.active = active;
+    }
+  }
+  button.addEventListener("click", () => {
+    const paused = welcome.classList.toggle("paused");
+    button.classList.toggle("paused", paused);
+    button.setAttribute("aria-label", (paused ? "Play" : "Pause") + " page animations");
+    sync();
+  });
+  motion.addEventListener("change", sync);
+  document.addEventListener("visibilitychange", sync);
 
   const stage = document.getElementById("heroStage");
   const wires = document.getElementById("heroWires");
@@ -108,7 +113,7 @@
     document.getElementById("heroChip").textContent = status;
   }
   draw();
-  playback(stage, document.getElementById("pauseHero"), "sample workflow", running => {
+  playback(stage, running => {
     clearInterval(timer);
     stage.parentElement.classList.toggle("paused", !running);
     if (motion.matches) {
@@ -206,11 +211,23 @@
     if (running && !animations.length) buildStory();
     animations.forEach(animation => running ? animation.play() : animation.pause());
   }
-  const resume = playback(story, document.getElementById("pauseStory"), "onboarding animation", updateStory);
-  replay.addEventListener("click", () => {
-    animations.forEach(animation => animation.currentTime = 0);
-    resume();
-  });
+  playback(story, updateStory);
+
+  const counter = welcome.querySelector("[data-timer]");
+  let seconds = 0;
+  let clock;
+  for (const art of welcome.querySelectorAll(".hc .art")) {
+    playback(art, running => {
+      art.classList.toggle("visible", running);
+      if (!art.contains(counter)) return;
+      clearInterval(clock);
+      if (running) clock = setInterval(() => {
+        seconds = (seconds + 1) % 60;
+        counter.textContent = "00:" + String(seconds).padStart(2, "0");
+      }, 1000);
+    });
+  }
+
   let width = story.clientWidth;
   new ResizeObserver(() => {
     if (width === story.clientWidth) return;

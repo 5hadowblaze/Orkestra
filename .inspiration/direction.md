@@ -7,7 +7,7 @@ Show how teams can teach work in existing systems. Use employee onboarding as an
 One approval question turns a tangle of tabs into a clear handoff. [tabs-finance-solution-comparison-design]
 
 ## Anti-goals
-Keep the original Conductor in the hero. Avoid a separate agent directory, a gallery of process cards, long step lists and unverified savings claims. [cycle-ai-automation-feature-design]
+Keep the original Conductor in the hero. Avoid a separate agent directory, long step lists and unverified savings claims. [cycle-ai-automation-feature-design]
 
 ## Type system
 Use local Inter for headlines, body and controls. Sentence case. Display 88/47px at 1440/390, 1.04 leading, tight tracking. Body 20/17px, 1.45 leading. UI 12–17px. [flow-editing-feature-design]
@@ -19,13 +19,13 @@ Reuse paper #fafaf9, white panels, ink #111111, muted #505966 and blue #2456e6. 
 Keep the original left-aligned headline and partner marks beside the Conductor. Link two views across a flexible gap within 1120px and 5vw gutters. Stack at 900px. [tabs-finance-solution-comparison-design]
 
 ## Sections
-Compact navigation, original hero with partner credits, one onboarding example and a voluntary time estimate. Keep workspace navigation in the app. [chargeflow-savings-calculator-design]
+Compact navigation, original hero with partner credits, one onboarding example, a voluntary time estimate and the original seven demo cards with short captions. Keep workspace navigation in the app. [chargeflow-savings-calculator-design]
 
 ## Imagery and graphics
 Overlap fictional portal, chat and file fragments. Use the existing cloud texture and conductor. Draw the other UI locally with HTML and SVG. [cycle-ai-automation-feature-design]
 
 ## Motion
-Advance the Conductor every 2.3 seconds. In a separate 9.5-second loop, gather the input windows at the mark and trace the three output paths in sequence. Keep the approval switch stationary. Both illustrations pause off screen and have independent pause controls. Reduced motion shows the completed workflow. [cycle-ai-automation-feature-design]
+Advance the Conductor every 2.3 seconds. In a separate 9.5-second loop, gather the input windows at the mark and trace the three output paths in sequence. Keep the approval switch stationary. The Conductor pause control covers the whole page. Off-screen illustrations pause automatically. Reduced motion shows the completed workflow. [cycle-ai-automation-feature-design]
 
 ## Signature detail
 The spoken rule becomes a switch. Changing approval changes the next action for the same request. [flow-editing-feature-design]

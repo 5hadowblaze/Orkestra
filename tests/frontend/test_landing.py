@@ -34,9 +34,9 @@ def test_landing_approval_and_estimate(browser):
     page = open_story(browser, "reduce")
     requests = []
     page.on("request", lambda request: requests.append(request.url))
-    assert page.locator("#replayStory").is_hidden()
+    assert page.locator("#how button").count() == 0
     assert page.locator("#pauseHero").is_hidden()
-    assert page.locator("#pauseStory").is_hidden()
+    assert page.locator(".hc").count() == 7
     pw.expect(page.locator("#heroWires .hot")).to_have_count(5)
     approval = page.get_by_role("switch", name="Manager approval")
     for width in (1440, 901, 820, 390, 320):
@@ -58,22 +58,23 @@ def test_landing_approval_and_estimate(browser):
     page.close()
 
 
-def test_replay_preserves_decision_and_can_be_interrupted(browser):
+def test_illustrations_follow_visibility_and_preserve_decision(browser):
     page = open_story(browser, "no-preference")
+    page.set_default_timeout(4000)
     assert page.locator("#heroStage .oseat").count() == 10
     assert page.locator("#heroWires line").count() == 16
-    page.get_by_role("button", name="Pause sample workflow").click()
+    page.get_by_role("button", name="Pause page animations").click()
     pw.expect(page.locator("#heroRows")).to_have_class("body orch paused")
-    page.get_by_role("button", name="Play sample workflow").click()
+    page.get_by_role("button", name="Play page animations").click()
     page.locator('a[href="#how"]').click()
     page.locator("#approval").check()
-    portal = page.locator(".portal")
     for _ in range(2):
-        page.locator("#replayStory").click()
         page.wait_for_function("document.querySelector('.portal').getAnimations()[0]?.playState === 'running'")
-        assert portal.evaluate("el => el.getAnimations().length") == 1
-        page.get_by_role("button", name="Pause onboarding animation").click()
-        assert portal.evaluate("el => el.getAnimations()[0].playState") == "paused"
+        assert page.locator(".portal").evaluate("el => el.getAnimations().length") == 1
+        page.locator(".hc").first.scroll_into_view_if_needed()
+        page.wait_for_function("document.querySelector('.portal').getAnimations()[0].playState === 'paused'")
+        page.wait_for_function("getComputedStyle(document.querySelector('.mscr .cur')).animationPlayState === 'running'")
+        page.locator(".walkthrough").scroll_into_view_if_needed()
     assert "Set up access" in page.locator(".outcome").inner_text()
     page.emulate_media(reduced_motion="reduce")
     page.wait_for_function("!document.querySelector('.portal').getAnimations().length")

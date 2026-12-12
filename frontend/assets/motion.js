@@ -47,6 +47,18 @@ globalThis.deskMotion = (() => {
     }
   }
 
+  if (!reduced.matches && "IntersectionObserver" in window) {
+    const cards = new IntersectionObserver(entries => {
+      let delay = 0;
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        cards.unobserve(entry.target);
+        enter(entry.target, delay, 18, 360);
+        delay = Math.min(delay + 50, 100);
+      }
+    });
+    document.querySelectorAll("#welcome .how h2, #welcome .hc").forEach(card => cards.observe(card));
+  }
   // Optional workspace pages replace whole groups. Compare semantic values
   // inside each group so unchanged neighbours stay still after a refresh.
   if ("MutationObserver" in window) {
