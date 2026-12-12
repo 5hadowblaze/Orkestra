@@ -1,4 +1,5 @@
 """Approved recordings use only indexed actions against the isolated, fictional payment desk."""
+from copy import deepcopy
 from threading import Thread
 from unittest.mock import Mock
 
@@ -8,7 +9,7 @@ from orkestra import replay, screen, watcher
 
 
 def rows(*names):
-    return [{"index": i, "action": name} for i, name in enumerate(names)]
+    return [{"index": i, "action": name, "expected": {}} for i, name in enumerate(names)]
 
 
 PAY = ["Open the payment queue", "Open claim CM008679", "Check Bank account", "Review the Decision tab",
@@ -16,15 +17,19 @@ PAY = ["Open the payment queue", "Open claim CM008679", "Check Bank account", "R
 ACTIONS = rows("queue", "open_claim", "bank", "decision", "reference", "confirm", "pay")
 
 
+ACTIONS[1]["expected"] = {"claim": "CM008679"}
+ACTIONS[4]["expected"] = {"reference": "claim_id"}
+
+
 def test_claim_and_reference_are_pinned_to_the_approved_selection():
-    assert replay.assigned_claim(PAY, ACTIONS, ["CM000869", "CM008679"]) == "CM008679"
+    assert replay.assigned_claim(ACTIONS, ["CM000869", "CM008679"]) == "CM008679"
     with pytest.raises(screen.Stopped):
-        replay.assigned_claim(PAY, ACTIONS, ["CM000869"])
-    for reference in ("Enter CM000869 as the payment reference", "Enter payment reference"):
-        steps = PAY.copy()
-        steps[4] = reference
+        replay.assigned_claim(ACTIONS, ["CM000869"])
+    for reference in ("CM000869", None):
+        actions = deepcopy(ACTIONS)
+        actions[4]["expected"] = {"reference": reference}
         with pytest.raises(screen.Stopped):
-            replay.assigned_claim(steps, ACTIONS, ["CM008679"])
+            replay.assigned_claim(actions, ["CM008679"])
     for actions in (ACTIONS[::-1], ACTIONS[:-1], rows("open_claim", "open_claim", "pay")):
         with pytest.raises(screen.Stopped):
             replay.batches(PAY[:len(actions)], actions)
@@ -42,7 +47,7 @@ def worker(monkeypatch):
     monkeypatch.setattr(payments, "state", {"gate": True, "log": []})
     monkeypatch.setattr(work, "flow", dict(question={}, confirmed=True, answer={"decision": "yes"},
                                          approval_id="a", learned={"steps": PAY, "origin": "upload"}))
-    monkeypatch.setattr(work, "board", dict(run=5, running=False, approval_id="a", batches=[ACTIONS], next_batch=0))
+    monkeypatch.setattr(work, "board", dict(run=5, running=False, approval_id="a", batches=[deepcopy(ACTIONS)], next_batch=0))
     monkeypatch.setattr(work, "_key", lambda: "fixture")
     monkeypatch.setattr(work, "screens", {})
     monkeypatch.setattr(watcher, "look", lambda *_: {"outcome": "held"})
@@ -64,12 +69,14 @@ def test_recorded_browser_cannot_substitute_claim_or_repeat_payment(worker, monk
     if mode == "paid":
         work.flow["answer"]["decision"] = "no"
     if mode == "denied":
+        work.board["batches"][0][1]["expected"] = {"claim": "CM005538"}
         work.flow["learned"]["steps"] = [s.replace("CM008679", "CM005538") for s in PAY]
     if mode == "lost":
+        work.board["batches"][0][1]["expected"] = {}
         work.flow["learned"]["steps"] = [s.replace("claim CM008679", "a claim") for s in PAY]
 
     def browser(base, claim, learned, model, frame, *, approved_actions, submit, operator, **kwargs):
-        assert approved_actions == ACTIONS and model is None
+        assert approved_actions == work.board["batches"][0] and model is None
         def click():
             payments.pay(claim, operator, reference=claim)
             if mode == "lost":
@@ -125,6 +132,8 @@ def test_real_browser_executes_the_selected_order_and_checks_the_desk(worker, de
     steps = PAY + ["Return to the payment queue", "Open claim CM005538", "Check Decision",
                    "Click Send back to claims team"]
     actions = rows(*(r["action"] for r in ACTIONS), "queue", "open_claim", "decision", "send_back")
+    actions[:len(ACTIONS)] = deepcopy(ACTIONS)
+    actions[8]["expected"] = {"claim": "CM005538"}
     work.board["batches"] = replay.batches(steps, actions)
     work.flow["learned"]["steps"] = steps
     with pw.sync_playwright() as playwright:
@@ -139,7 +148,7 @@ def test_real_browser_executes_the_selected_order_and_checks_the_desk(worker, de
                    else route.abort())
         for batch, outcome in zip(work.board["batches"], ["held", "sent back"], strict=True):
             page.goto(origin + "/")
-            claim = replay.assigned_claim(steps, batch, [row["claim"] for row in payments.api_queue()])
+            claim = replay.assigned_claim(batch, [row["claim"] for row in payments.api_queue()])
             result = replay.execute(page, origin, claim, steps, batch, lambda *_: None, lambda click: click(), lambda: True)
             assert [a["index"] for a in result["actions"]] == [a["index"] for a in batch]
             assert payments.api_log()[-1]["result"] == outcome
@@ -150,3 +159,18 @@ def test_real_browser_executes_the_selected_order_and_checks_the_desk(worker, de
             replay.execute(page, origin, "CM002575", PAY, ACTIONS, lambda *_: None, lambda click: click(), lambda: True)
         assert len(payments.api_log()) == 2
         browser.close()
+
+
+@pytest.mark.parametrize("field, other", [
+    ("amount", 0.01), ("holder", "Wrong holder"), ("account", "BANK-00000"),
+    ("reference", "CM000869"), ("decision", "denied"), ("claim", "CM000869"),
+])
+def test_final_submit_checks_approved_values_against_fresh_desk_data(worker, field, other):
+    _, payments = worker
+    view = payments.api_claim("CM008679")
+    assert replay.verify_claim(view, "CM008679", ACTIONS)
+    actions = deepcopy(ACTIONS)
+    actions[2]["expected"] = {field: other}
+    with pytest.raises(screen.Stopped):
+        replay.verify_claim(view, "CM008679", actions)
+    assert payments.api_log() == []

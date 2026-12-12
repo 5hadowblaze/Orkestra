@@ -141,22 +141,27 @@ def api_run(body: dict | None = None):
             # Only the current server-owned selection can authorise a recording run.
             approval = flow.get("approval_id")
             if (learned.get("origin") not in ("recording", "upload")
-                    or body.get("adapter") != CLAIMS_ADAPTER
+                    or learned.get("target") != CLAIMS_ADAPTER or body.get("adapter") != CLAIMS_ADAPTER
+                    or flow.get("pending_walkthrough")
                     or not learned.get("walkthrough_id") or body.get("walkthrough_id") != learned["walkthrough_id"]
                     or not approval or body.get("approval_id") != approval
                     or body.get("approved_steps") != learned.get("steps")):
                 return {"ok": False, "error": "Review and approve the current Harbourline steps before running."}
             if board.get("approval_id") == approval:
+                if board.get("reset_pending"):
+                    return {"ok": False, "pending": True, "error": "The desk reset is pending. Retry this approval shortly."}
                 if board.get("reset_error"):
                     return {"ok": False, "error": board["reset_error"]}
                 return {"ok": True, "run": board["run"], "model": "live"}
-            from orkestra.planner import harbourline_plan
+            from orkestra.planner import harbourline_constraints, harbourline_plan
             plan = harbourline_plan(learned)
             if not plan["eligible"] or not plan["actions"]:
                 return {"ok": False, "error": plan["reason"] or "Review the unsupported Harbourline steps."}
             from orkestra import replay
             try:
-                batches = replay.batches(learned["steps"], plan["actions"])
+                actions = [{**action, "expected": harbourline_constraints(learned["steps"][action["index"]])}
+                           for action in plan["actions"]]
+                batches = replay.batches(learned["steps"], actions)
             except replay.Stopped as exc:
                 return {"ok": False, "error": str(exc)}
         if board["running"]:
@@ -169,7 +174,8 @@ def api_run(body: dict | None = None):
                      "job": job[0].upper() + job[1:], "company": "insurance_claims", "record": "ClaimPayment",
                      "date": "issued_date", "steps": list(learned["steps"])}
         board.update(run=board["run"] + 1, entries=[], running=True,
-                     approval_id=approval, batches=batches, next_batch=0, assigned_claim=None, reset_error=None)
+                     approval_id=approval, batches=batches, next_batch=0, assigned_claim=None,
+                     reset_pending=True, reset_error=None)
         scope = activity.begin_run(learned.get("walkthrough_id"), board["run"])
         flow.update(question=None, answer=None, pending_walkthrough=None)
     try:
@@ -179,8 +185,11 @@ def api_run(body: dict | None = None):
         error = ("The desk reset was not confirmed. Check the desk and review a new walkthrough."
                  if approval else "The demo desk could not reset. Check its URL and retry.")
         with lock:
-            board.update(running=False, reset_error=error)
+            board.update(running=False, reset_pending=False, reset_error=error)
         return {"ok": False, "error": error}
+    with lock:
+        board["reset_pending"] = False
+
     def investigate():
         with activity.bind(scope):
             _run_orchestra(procedure, live)

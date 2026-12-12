@@ -1,6 +1,8 @@
 """Run boundary for confirmed workflows. No graph, providers or payment server."""
-from copy import deepcopy
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from threading import Event
 from unittest.mock import Mock
 
 import pytest
@@ -50,10 +52,10 @@ def approval(review, monkeypatch):
     steps = ["Open the next claim.", "Check Decision.", "Send back to claims team."]
     check.flow.update(confirmed=True, approval_id="current")
     check.flow["learned"].update(origin="recording", job="Check a claim",
-                                 system="Harbourline Mutual", steps=steps)
+                                 system="Harbourline Mutual", target="harbourline_claims", steps=steps)
     actions = [{"index": i, "action": a} for i, a in enumerate(("open_claim", "decision", "send_back"))]
     planner = Mock(return_value={"eligible": True, "actions": actions, "reason": ""})
-    monkeypatch.setitem(sys.modules, "orkestra.planner", Mock(harbourline_plan=planner))
+    monkeypatch.setitem(sys.modules, "orkestra.planner", Mock(harbourline_plan=planner, harbourline_constraints=lambda _: {}))
     monkeypatch.setattr(check, "PREVIEW", False)
     check._key.return_value = "fixture"
     monkeypatch.setattr(check, "threading", Mock())
@@ -76,7 +78,7 @@ def test_approval_starts_only_one_live_investigation(review, approval, origin, m
     assert investigation.call_args.args[0]["steps"] == request["approved_steps"]
     assert investigation.call_args.args[1] is True
     planner.assert_called_once_with(check.flow["learned"])
-    assert check.board["batches"] == [planner.return_value["actions"]]
+    assert check.board["batches"] == [[dict(row, expected={}) for row in planner.return_value["actions"]]]
     assert not work.can_work({"run": 8})
     check.board["running"] = False
     check.flow.update(question={}, answer={"decision": "yes"})
@@ -112,8 +114,23 @@ def test_only_matching_live_approval_can_reset(review, approval, monkeypatch):
 def test_uncertain_reset_does_not_repeat_or_start_agents(review, approval):
     check, _, _ = review
     request, _ = approval
-    check.runtime.desk.side_effect = TimeoutError
-    first = check.api_run(request)
+    started, release = Event(), Event()
+
+    def delayed_reset(*args):
+        started.set()
+        assert release.wait(3)
+        raise TimeoutError
+
+    check.runtime.desk.side_effect = delayed_reset
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(check.api_run, request)
+        assert started.wait(3)
+        try:
+            duplicate = check.api_run(request)
+            assert not duplicate["ok"] and duplicate["pending"] and "model" not in duplicate
+        finally:
+            release.set()
+        first = future.result()
     assert not first["ok"] and first == check.api_run(request)
     check.runtime.desk.assert_called_once_with("/api/reset", {})
     check.threading.Thread.assert_not_called()

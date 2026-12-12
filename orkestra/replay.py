@@ -1,5 +1,4 @@
 """Execute the planner's ordered Harbourline actions, one authorised claim per Work start."""
-import re
 import time
 
 from .screen import Stopped, _shot
@@ -31,18 +30,35 @@ def batches(steps, actions):
     return result
 
 
-def assigned_claim(steps, actions, waiting):
+def assigned_claim(actions, waiting):
     opening = next(row for row in actions if row["action"] == "open_claim")
-    named = re.search(r"\bCM[0-9]{6}\b", steps[opening["index"]], re.I)
-    claim = named[0].upper() if named else waiting[0]
+    claim = opening["expected"].get("claim") or waiting[0]
     if claim not in waiting:
         raise Stopped("The approved claim is not waiting. Check the payment log.")
     for row in actions:
-        if row["action"] == "reference":
-            text = steps[row["index"]]
-            if not re.search(r"\b(?:claim (?:number|id)|" + re.escape(claim) + r")\b", text, re.I):
-                raise Stopped(f"Step {row['index'] + 1} must specify this claim number as the reference.")
+        if row["action"] == "reference" and row["expected"].get("reference") not in ("claim_id", claim):
+            raise Stopped(f"Step {row['index'] + 1} must specify this claim number as the reference.")
     return claim
+
+
+def verify_claim(view, claim, actions):
+    """Recheck the authoritative current values under the run lock just before submission."""
+    decision = view["decision"]
+    paying = any(row["action"] == "pay" for row in actions)
+    allowed = ("approved",) if paying else ("denied", "under review")
+    if view["claim"] != claim or decision["decision"] not in allowed:
+        raise Stopped("The current claim decision does not support this action.")
+    bank = view["bank_account"]
+    values = {"claim": claim, "decision": decision["decision"], "amount": decision["amount_approved"],
+              "holder": bank["account_holder"], "account": bank["account"], "reference": claim,
+              "reason": "Claim was denied" if decision["decision"] == "denied" else "No decision yet"}
+    for row in actions:
+        for key, expected in row["expected"].items():
+            if key == "reference" and expected == "claim_id":
+                continue
+            if key not in values or values[key] != expected:
+                raise Stopped(f"Step {row['index'] + 1} differs from the current desk record. Review the claim.")
+    return paying
 
 
 def execute(page, base, claim, steps, actions, on_frame, submit, active):
@@ -60,7 +76,7 @@ def execute(page, base, claim, steps, actions, on_frame, submit, active):
 
     for row in actions:
         index, action = row["index"], row["action"]
-        text = steps[index]
+        text, expected = steps[index], row["expected"]
         require(active(), "The run changed. Check the payment log.")
         if action == "queue":
             if page.url != base + "/":
@@ -82,15 +98,18 @@ def execute(page, base, claim, steps, actions, on_frame, submit, active):
                         "The desk did not open the expected tab.")
                 if action == "decision":
                     decision = page.locator("#decision").inner_text().lower().removesuffix(" with adjustment")
-                    expected = re.search(r"\bis (approved|denied|under review)\b", text, re.I)
-                    require(not expected or expected[1].lower() == decision, "The decision differs from the approved step.")
+                    require(expected.get("decision", decision) == decision, "The decision differs from the approved step.")
                     if decision == "approved":
-                        require(page.locator("#approved-amount").inner_text() == page.locator("#amount").input_value(),
+                        amount = page.locator("#approved-amount").inner_text()
+                        require(amount == page.locator("#amount").input_value()
+                                and ("amount" not in expected or amount == f"${expected['amount']:,.2f}"),
                                 "The payment amount differs from the approval.")
                 if action == "bank":
-                    bank = bool(page.locator("#account").inner_text().strip() and
-                                page.locator("#account-holder").inner_text().strip())
-                    require(bank, "The account details are incomplete.")
+                    account = page.locator("#account").inner_text().strip()
+                    holder = page.locator("#account-holder").inner_text().strip()
+                    bank = bool(account and holder and expected.get("account", account) == account
+                                and expected.get("holder", holder) == holder)
+                    require(bank, "The account details are incomplete or differ from the approved step.")
             elif action == "reference":
                 page.locator("#reference").fill(claim)
                 reference = page.locator("#reference").input_value()
@@ -109,6 +128,7 @@ def execute(page, base, claim, steps, actions, on_frame, submit, active):
                 else:
                     require(decision in ("denied", "under review"), "The claim is not denied or pending.")
                     reason = "Claim was denied" if decision == "denied" else "No decision yet"
+                    require(expected.get("reason", reason) == reason, "The return reason differs from the decision.")
                     page.locator("#reason").select_option(label=reason)
                 button = page.locator("#issue-payment" if paying else "#send-back")
                 form = button.locator("xpath=ancestor::form")

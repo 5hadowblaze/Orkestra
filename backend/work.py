@@ -198,7 +198,7 @@ def api_work_screen(body: dict):
                 return {"ok": False, "error": "All approved claim actions are complete. Review the payment log."}
             actions = board["batches"][board["next_batch"]]
             try:
-                claim = replay.assigned_claim(learned["steps"], actions, waiting)
+                claim = replay.assigned_claim(actions, waiting)
             except replay.Stopped as exc:
                 return {"ok": False, "error": str(exc)}
             if body.get("claim", claim) != claim or board.get("assigned_claim") not in (None, claim):
@@ -232,10 +232,7 @@ def api_work_screen(body: dict):
                         if view["status"] != "in queue":
                             raise screen.Stopped("Another worker handled this claim. Check the payment log.")
                         if actions:
-                            paying = any(row["action"] == "pay" for row in actions)
-                            expected = ("approved",) if paying else ("denied", "under review")
-                            if view["claim"] != claim or view["decision"]["decision"] not in expected:
-                                raise screen.Stopped("The current claim decision does not support this action.")
+                            paying = replay.verify_claim(view, claim, actions)
                             if runtime.desk("/api/summary")["gate"] is not (flow["answer"]["decision"] == "yes"):
                                 raise screen.Stopped("The payment gate changed. Check the desk before continuing.")
                         click()
