@@ -1,18 +1,19 @@
 """Approval, worker actions, payment decisions and audit."""
 import threading
-import time
+import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Request
 
 from . import polyai, runtime
+from .check import lock as run_lock
 from .runtime import PREVIEW, DESK_URL, board, flow, _key
 
 router = APIRouter(tags=["work"])
 
 def current_run(body: dict) -> bool:
     return (flow["confirmed"] and flow["question"] is not None and not board["running"]
-            and body.get("run") == board["run"])
+            and type(body.get("run")) is int and body["run"] == board["run"])
 
 
 def can_work(body: dict) -> bool:
@@ -38,7 +39,6 @@ def call_expert(body: dict, request: Request):
     with _call_lock:
         q = flow["question"]
         if (not getattr(request.state, "demo_authenticated", False) or not polyai.configured()
-                or type(body.get("run")) is not int
                 or not q or not current_run(body) or flow["answer"] is not None
                 or body.get("consent") is not True or not q.get("call_token")
                 or body.get("call_token") != q["call_token"]
@@ -53,18 +53,23 @@ def call_expert(body: dict, request: Request):
 @router.post("/api/answer")
 def api_answer(body: dict):
     """The expert's decision. Only a clear yes switches the rule on in the payment system."""
-    if not current_run(body) or flow["answer"] is not None:
-        return {"ok": False, "error": "There is no unanswered question for this run."}
-    said = str(body.get("decision", "")).strip().lower()
-    decision = said if said in ("yes", "no") else None
-    if decision is None:
+    decision = str(body.get("decision", "")).strip().lower()
+    if decision not in ("yes", "no"):
         return {"ok": False, "error": "decision must be yes or no"}
-    try:
-        on = runtime.desk("/api/gate", {"on": decision == "yes"})["gate"]
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": f"The payment system did not answer, so nothing was changed ({str(exc)[:80]})."}
-    flow["answer"] = {"decision": decision, "by": body.get("by", "expert"), "at": datetime.now(timezone.utc).strftime("%H:%M:%S")}
-    return {"ok": True, "decision": decision, "rule_on": on}
+    # Serialise the gate write with other answers and the start of a new run.
+    with run_lock:
+        if not current_run(body) or flow["answer"] is not None:
+            return {"ok": False, "error": "There is no unanswered question for this run."}
+        enable = decision == "yes"
+        try:
+            on = runtime.desk("/api/gate", {"on": enable})["gate"]
+        except Exception:
+            return {"ok": False, "error": "The payment desk did not confirm the rule. Retry before starting work."}
+        if on is not enable or not current_run(body):
+            return {"ok": False, "error": "The rule could not be confirmed for this run. Work remains paused."}
+        flow["answer"] = {"decision": decision, "by": body.get("by", "expert"),
+                          "at": datetime.now(timezone.utc).strftime("%H:%M:%S")}
+        return {"ok": True, "decision": decision, "rule_on": on}
 
 
 @router.get("/api/work/queue")
@@ -82,16 +87,22 @@ def api_work_pay(body: dict):
         return {"ok": False, "error": "Live worker unavailable. Configure Gemini or a custom model. The queue is unchanged."}
     claim = body["claim"]
     view = runtime.desk(f"/api/claim/{claim}")
+    if view["status"] != "in queue":
+        return {"ok": False, "error": "This claim has already been handled. Check the payment log."}
     if PREVIEW:
         from backend.preview import decide
         d = decide(view)
     else:
         from orkestra.claim_worker import decide
         d = decide(view, flow["learned"] or {}, key)
-    if d["action"] == "send_back":
-        r = runtime.desk("/api/send-back", {"claim": claim, "by": "Orkestra worker", "reason": d["reason"]})
-    else:
-        r = runtime.desk("/api/pay", {"claim": claim, "by": "Orkestra worker", "method": "Bank transfer", "reference": f"{claim} settlement"})
+    # The model call can outlive this run. Recheck before committing any action.
+    with run_lock:
+        if not can_work(body):
+            return {"ok": False, "error": "The run changed. Check the current queue."}
+        if d["action"] == "pay":
+            r = runtime.desk("/api/pay", {"claim": claim, "by": "Orkestra worker", "method": "Bank transfer", "reference": f"{claim} settlement"})
+        else:
+            r = runtime.desk("/api/send-back", {"claim": claim, "by": "Orkestra worker", "reason": d["reason"]})
     return {**r, "worker_reason": d["reason"]}
 
 
@@ -108,8 +119,9 @@ def _audit() -> list[dict]:
         for e in runtime.desk("/api/log"):
             rows.append({"when": e["at"], "stage": "Doing the job", "who": e["by"],
                          "what": f"{e['claim']} ({e['payee']}, ${e['amount']:,.2f}): {e['result']}" + (f". {e['reason']}" if e["reason"] else "")})
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception:
+        rows.append({"when": "", "stage": "Doing the job", "who": "Payment desk",
+                     "what": "Incomplete audit. The payment log is unavailable."})
     return rows
 
 
@@ -143,35 +155,74 @@ def api_work_screen(body: dict):
         return {"ok": False, "error": "Answer the current run’s question before starting work."}
     if not _key():
         return {"ok": False, "error": "Configure Gemini or a custom model before running the browser agent."}
-    claim = body.get("claim") or next((c["claim"] for c in runtime.desk("/api/queue") if c["status"] == "in queue"), None)
-    if not claim:
-        return {"ok": False, "error": "Nothing is left in the queue."}
-    learned = flow["learned"] or body.get("learned") or {}
-    rid = f"s{int(time.time() * 1000)}"
-    run = screens[rid] = {"frames": [], "done": False, "claim": claim, "result": None, "error": None}
+    with run_lock:
+        if not can_work(body):
+            return {"ok": False, "error": "The run changed. Check the current queue."}
+        if any(s["parent"] == body["run"] and not s["done"] for s in screens.values()):
+            return {"ok": False, "error": "The browser is still working. Check the payment log before retrying."}
+        waiting = [c["claim"] for c in runtime.desk("/api/queue") if c["status"] == "in queue"]
+        if not waiting:
+            return {"ok": False, "error": "Nothing is left in the queue."}
+        claim = body.get("claim", waiting[0])
+        if claim not in waiting:
+            return {"ok": False, "error": "This claim is not waiting in the queue."}
+        learned = flow["learned"] or {}
+        rid = uuid.uuid4().hex
+        run = screens[rid] = {"parent": body["run"], "frames": [], "done": False, "claim": claim,
+                              "result": None, "error": None}
 
     def go():
         try:
             from orkestra import screen
             from orkestra.model import LiveModel
+            operator = "Orkestra browser agent"
+            entry = None
+
+            def submit(click):
+                # Never lock during model deliberation. Serialise the final form submission
+                # and its receipt with ordinary work and the start of a new desk run.
+                nonlocal entry
+                with run_lock:
+                    if not can_work(body):
+                        raise screen.Stopped("The run changed. Check the current queue.")
+                    try:
+                        if runtime.desk(f"/api/claim/{claim}")["status"] != "in queue":
+                            raise screen.Stopped("Another worker handled this claim. Check the payment log.")
+                        click()
+                        entry = next(e for e in runtime.desk("/api/log")
+                                     if e["claim"] == claim and e["by"] == operator)
+                    except screen.Stopped:
+                        raise
+                    except Exception:
+                        raise screen.Stopped("Could not confirm submission. Check the payment log before retrying.") from None
+
             model = LiveModel(role="WORKER")
             out = screen.run(DESK_URL, claim, learned, model,
                              lambda img, caption, kind: run["frames"].append({"img": img, "caption": caption, "kind": kind}),
                              http_credentials=runtime.desk_credentials(DESK_URL) if runtime.PRIVATE else None,
-                             finished=lambda: any(c["claim"] == claim and c["status"] != "in queue" for c in runtime.desk("/api/queue")))
-            status = next((c["status"] for c in runtime.desk("/api/queue") if c["claim"] == claim), "in queue")
-            entry = next((e for e in reversed(runtime.desk("/api/log")) if e["claim"] == claim), {}) if status != "in queue" else {}
+                             operator=operator, submit=submit, active=lambda: can_work(body))
+            if not can_work(body):
+                raise screen.Stopped("The run changed. Check the current queue.")
+            if entry is None:
+                if runtime.desk(f"/api/claim/{claim}")["status"] != "in queue":
+                    raise screen.Stopped("Another worker handled this claim. Check the payment log.")
+                run["result"] = {**out, "status": "in queue", "reason": ""}
+                return
+            status = entry["result"]
             run["result"] = {**out, "status": status, "reason": entry.get("reason", "")}
             try:        # a second agent looks at the final picture, and code compares what it read with the payment system
                 from orkestra.watcher import look
                 last = next(f["img"] for f in reversed(run["frames"]) if f["img"])
                 seen = look(last, claim)
                 run["sight"] = {**seen, "agrees": seen["outcome"] == status}
-            except Exception as exc:  # noqa: BLE001
-                run["sight"] = {"error": str(exc)[:100]}
-        except Exception as exc:  # noqa: BLE001
-            run["error"] = str(exc)[:200]
-        run["done"] = True
+            except Exception:
+                run["sight"] = {"error": "Visual check unavailable."}
+        except screen.Stopped as exc:
+            run["error"] = str(exc)
+        except Exception:
+            run["error"] = "Browser unavailable. Check the payment log before retrying."
+        finally:
+            run["done"] = True
 
     threading.Thread(target=go, daemon=True).start()
     return {"ok": True, "run": rid, "claim": claim}
@@ -180,17 +231,18 @@ def api_work_screen(body: dict):
 @router.get("/api/work/screen/{rid}")
 def api_work_screen_frames(rid: str, since: int = 0):
     run = screens.get(rid)
-    if not run:
-        return {"ok": False, "error": "No such run."}
+    if not run or not can_work({"run": run["parent"]}):
+        return {"ok": False, "error": "No such active run."}
     return {"ok": True, "frames": run["frames"][since:], "done": run["done"], "result": run["result"], "sight": run.get("sight"), "error": run["error"], "claim": run["claim"]}
 
 
 @router.post("/api/work/held")
 def api_work_held(body: dict):
     """The person's own decision on a held payment, passed to the payment system."""
-    if not can_work(body):
-        return {"ok": False, "error": "Answer the current run’s question before starting work."}
-    return runtime.desk("/api/held-decision", {"claim": body["claim"], "decision": body.get("decision"), "by": "You, in Orkestra"})
+    with run_lock:
+        if not can_work(body):
+            return {"ok": False, "error": "Answer the current run’s question before starting work."}
+        return runtime.desk("/api/held-decision", {"claim": body["claim"], "decision": body.get("decision"), "by": "You, in Orkestra"})
 
 
 @router.get("/api/work/summary")

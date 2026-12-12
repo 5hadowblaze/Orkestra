@@ -1,7 +1,6 @@
 """The reader: reads the company's written rules from a web page and checks them against a proposed rule.
 
-The page is fetched with Firecrawl, which returns it as clean text. A model picks out passages; code then keeps
-only the quotes that appear word for word in the page, so the reader cannot invent a rule that is not written down.
+A model selects passages. Code checks whole sentences and supplies the source text and section headings.
 """
 from __future__ import annotations
 
@@ -17,7 +16,7 @@ ROLE = (
     "(1) passages that already require the same thing as the proposed rule; (2) passages that limit it or pull the "
     "other way, such as deadlines for when a payment must be made. Reply as JSON: {\"same\": [up to 2 items], "
     "\"limits\": [up to 2 items]}. Each item is {\"quote\": a sentence copied exactly from the document, word for "
-    "word, \"heading\": the heading or name it sits under, \"why\": one short plain sentence}. If nothing fits, "
+    "word including any exceptions, \"why\": one short plain sentence}. If nothing fits, "
     "use an empty list. Never paraphrase a quote.")
 
 
@@ -35,8 +34,12 @@ def secret(name: str) -> str | None:
 
 
 def _plain_text(raw: str) -> str:
-    raw = re.sub(r"(?s)<(script|style).*?</\1>", " ", raw)
-    return html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "\n", raw)))
+    raw = re.sub(r"(?is)<(script|style).*?</\1>", " ", raw)
+    # Keep section and paragraph boundaries for the same checks as scraped Markdown.
+    raw = re.sub(r"\s+", " ", raw)
+    raw = re.sub(r"(?i)<h[1-6]\b[^>]*>", "\n\n## ", raw)
+    raw = re.sub(r"(?i)</(?:h[1-6]|li|p|div|title)>", "\n\n", raw)
+    return html.unescape(re.sub(r"<[^>]+>", " ", raw)).strip()
 
 
 def fetch(url: str) -> tuple[str, str]:
@@ -44,11 +47,11 @@ def fetch(url: str) -> tuple[str, str]:
     # Use the same bundled handbook as the private docs site. Do not send
     # its URL or credentials to a scraper, even when Firecrawl is configured.
     if os.getenv("ORKESTRA_PRIVATE") == "1":
+        from backend.modal_hosts import DESK, DOCS, modal_workspace
         desk = os.environ["DESK_URL"].rstrip("/")
-        suffix = "--harbourline-payments.modal.run"
-        docs = desk.removesuffix(suffix) + "--harbourline-docs.modal.run"
+        workspace = modal_workspace(desk, DESK)
         target = urllib.parse.urlsplit(url)
-        if desk.endswith(suffix) and target.hostname == urllib.parse.urlsplit(docs).hostname:
+        if workspace and modal_workspace(f"https://{target.hostname}", DOCS) == workspace:
             if target.path.rstrip("/") not in {"", "/d/claims-and-payments-handbook"}:
                 raise ValueError("Use the private claims and payments handbook link.")
             from backend.docs import handbook
@@ -74,19 +77,41 @@ def fetch(url: str) -> tuple[str, str]:
 
 
 def _flat(text: str) -> str:
-    return re.sub(r"[\s*_#|>\\-]+", " ", text).strip().lower()
+    return " ".join(text.replace("**", "").replace("__", "").split())
+
+
+def _passages(text: str) -> dict[str, tuple[str, str]]:
+    """Index whole sentences. A soft line break can precede an exception."""
+    passages = {}
+    heading = ""
+    # Blank lines, list items and headings start new blocks.
+    boundary = r"\n[ \t\r]*\n|^[ \t]*(?:[-*+]|\d+\.)[ \t]+|(?=^[ \t]*#{1,6}[ \t])"
+    for block in re.split(boundary, text, flags=re.MULTILINE):
+        block = block.strip()
+        if re.match(r"^#{1,6}[ \t]", block):
+            title, _, block = block.partition("\n")
+            heading = _flat(title.lstrip("#"))
+        for sentence in re.split(r"(?<=[.!?])\s+", _flat(block)):
+            if len(sentence) <= 12:
+                continue
+            key = sentence.casefold()
+            # A repeated sentence alone cannot identify which section was quoted.
+            ambiguous = key in passages and passages[key][1] != heading
+            passages[key] = (sentence, "" if ambiguous else heading)
+    return passages
 
 
 def read(url: str, rule: str, model) -> dict:
     text, via = fetch(url)
     reply = model.ask("reader", ROLE, {"seat": 0, "proposed_rule": rule, "document": text[:24000]})
-    page = _flat(text)
+    passages = _passages(text)
     out = {"via": via, "url": url, "chars": len(text), "same": [], "limits": [], "dropped": 0}
     for kind in ("same", "limits"):
         for item in (reply.get(kind) or [])[:2]:
-            quote = str((item or {}).get("quote", "")).strip()
-            if len(quote) > 12 and _flat(quote) in page:
-                out[kind].append({"quote": quote[:260], "heading": str(item.get("heading", ""))[:90], "why": str(item.get("why", ""))[:140]})
+            match = passages.get(_flat(str(item.get("quote", ""))).casefold()) if isinstance(item, dict) else None
+            if match:
+                quote, heading = match
+                out[kind].append({"quote": quote, "heading": heading, "why": str(item.get("why", ""))[:140]})
             else:
                 out["dropped"] += 1
     return out

@@ -67,10 +67,63 @@ def test_status_requires_matching_model_mode(environment, expected, reported):
         deploy.check_access(client, "orkestra", secrets.token_urlsafe(), expected_model=expected)
 
 
+def graph_status(state, **overrides):
+    return httpx.Response(200, json={"desk": os.environ["DESK_URL"], "model": "live",
+                                     "db": state, **overrides})
+
+
+def test_offline_access_check_does_not_wait_for_graph(environment):
+    os.environ["DESK_URL"] = "https://desk.invalid"
+    client = Mock()
+    client.get.side_effect = [httpx.Response(401), graph_status("starting")]
+    with patch.object(deploy, "time") as clock:
+        deploy.check_access(client, "orkestra", secrets.token_urlsafe(), expected_model="live")
+    clock.sleep.assert_not_called()
+    assert client.get.call_count == 2
+
+
+@pytest.mark.parametrize("failure", ["failed", "unknown", "model", "desk", "auth"])
+def test_graph_poll_rechecks_configuration_and_fails_closed(environment, failure):
+    os.environ["DESK_URL"] = "https://desk.invalid"
+    client = Mock()
+    last = {"model": graph_status("ready", model="scripted"),
+            "desk": graph_status("ready", desk="https://changed.invalid"),
+            "auth": httpx.Response(401)}.get(failure, graph_status(failure, note="private diagnostic"))
+    client.get.side_effect = [httpx.Response(401), graph_status("starting"), last]
+    with patch.object(deploy, "time") as clock, pytest.raises(SystemExit) as error:
+        clock.monotonic.return_value = 0
+        deploy.check_access(client, "orkestra", secrets.token_urlsafe(),
+                            expected_model="live", wait_for_graph=True)
+    assert "private diagnostic" not in str(error.value)
+    clock.sleep.assert_called_once_with(deploy.GRAPH_POLL_INTERVAL)
+    assert client.get.call_count == 3
+
+
+def test_graph_poll_stops_at_deadline(environment):
+    os.environ["DESK_URL"] = "https://desk.invalid"
+    client = Mock()
+    client.get.side_effect = [httpx.Response(401), graph_status("starting"), graph_status("starting")]
+    with patch.object(deploy, "time") as clock, patch.object(deploy, "GRAPH_TIMEOUT", 7):
+        clock.monotonic.return_value = 0
+
+        def advance(seconds):
+            clock.monotonic.return_value += seconds
+
+        clock.sleep.side_effect = advance
+        with pytest.raises(SystemExit, match="Timed out"):
+            deploy.check_access(client, "orkestra", secrets.token_urlsafe(),
+                                expected_model="live", wait_for_graph=True)
+        assert clock.sleep.call_args_list == [call(5), call(2)]
+        assert client.get.call_args.kwargs["timeout"] == 2
+
+
 @pytest.mark.parametrize("url", [
     None, "http://team--orkestra.modal.run", "https://team--orkestra.modal.run.invalid",
     "https://team--orkestra.modal.run@elsewhere.invalid", "https://team--orkestra.modal.run/app",
     "https://other--orkestra.modal.run", "https://team--orkestra-dev.modal.run",
+    "https://other--orkestra.us-east.modal.run", "https://team--orkestra.us-east.modal.run.invalid",
+    "https://team--orkestra.invalid.modal.run", "https://team--orkestra.us-east.modal.run@other.invalid",
+    "https://team--orkestra.us-east.modal.run//", "https://team--orkestra.us-east.modal.run?test",
 ])
 def test_reject_unexpected_origins(url):
     with pytest.raises(SystemExit):
@@ -115,8 +168,10 @@ def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly,
     assert keys["GEMINI_API_KEY"] == gemini_key
     assert not set(keys).intersection(os.environ)
     assert not keys["FIRECRAWL_API_KEY"] and not keys["FAL_KEY"]
-    desk = "https://team--harbourline-payments.modal.run"
+    domain = "us-east.modal.run" if existing else "modal.run"
+    desk = f"https://team--harbourline-payments.{domain}"
     calls = []
+    graph_states = iter(["starting", "ready"])
 
     def load(module):
         _, function, label = next(item for item in deploy.SERVICES if item[0] == module)
@@ -124,16 +179,17 @@ def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly,
             assert os.environ["DESK_URL"] == desk
         service = Mock()
         service.app.deploy.side_effect = lambda **kwargs: calls.append(label)
-        getattr(service, function).get_web_url.return_value = f"https://team--{label}.modal.run/"
+        getattr(service, function).get_web_url.return_value = f"https://team--{label}.{domain}/"
         return service
 
     def respond(request):
-        assert request.method == "GET" and request.url.host == f"team--{calls[-1]}.modal.run"
+        assert request.method == "GET" and request.url.host == f"team--{calls[-1]}.{domain}"
         if "authorization" not in request.headers:
             return httpx.Response(401)
         assert request.headers["authorization"] == "Bearer " + keys["DEMO_PASSWORD"]
-        return httpx.Response(200, json={"desk": desk, "model": "live" if with_model else "scripted",
-                                         "db": "starting"})
+        if calls[-1] == "orkestra":
+            return graph_status(next(graph_states), desk=desk, model="live" if with_model else "scripted")
+        return httpx.Response(200)
 
     client = httpx.Client
 
@@ -141,8 +197,11 @@ def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly,
         assert kwargs["trust_env"] is False and kwargs["follow_redirects"] is False
         return client(transport=httpx.MockTransport(respond), **kwargs)
 
-    with patch.object(deploy, "import_module", load), patch.object(httpx, "Client", offline):
+    with (patch.object(deploy, "import_module", load), patch.object(httpx, "Client", offline),
+          patch.object(deploy, "time") as clock):
+        clock.monotonic.return_value = 0
         deploy.publish(modal, keys)
+        clock.sleep.assert_called_once_with(deploy.GRAPH_POLL_INTERVAL)
     assert calls == [deploy.DESK, deploy.DOCS, "orkestra"]
     auth = {"DEMO_PASSWORD": keys["DEMO_PASSWORD"]}
     assert modal.Secret.objects.create.call_args_list == [

@@ -277,7 +277,7 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
         while calm < 1 and duel["rounds"] < 3:
             duel["rounds"] += 1
             say("conductor", "decision", f"Duel round {duel['rounds']}: {SEATS} attackers design cases to beat the rule.")
-            jobs = {i: pool.submit(model.ask, "attacker", attack.ROLE,
+            jobs = {i: pool.submit(model.ask, "attacker", attack.role(top),
                                    {"round": duel["rounds"], "seat": i, "rule": f"Hold the {plain(record)} when {top.spoken()}",
                                     "tried_so_far": tried_cases[-20:]}) for i in range(SEATS)}
             wait(list(jobs.values()), timeout=ROUND_SECONDS + 2)
@@ -287,7 +287,7 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
                     say(f"attacker {i + 1}", "late", "Too slow: no attack this round.")
                     continue
                 try:
-                    mine = attack.clean_cases(fut.result())
+                    mine = attack.clean_cases(fut.result(), top)
                 except Exception as exc:  # noqa: BLE001
                     say(f"attacker {i + 1}", "rejected", f"Attack rejected: {exc}")
                     continue
@@ -322,7 +322,7 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
             for _ in range(2):          # the fixer gets a second try if its first answer cannot be used
                 try:
                     pick = model.ask("fixer", attack.REPAIR_ROLE, {"seat": 0, "rule": f"Hold the {plain(record)} when {top.spoken()}",
-                                                                   "beaten_by": beaten, "menu": attack.REPAIRS})
+                                                                   "beaten_by": beaten, "menu": attack.menu(top)})
                     fixed = attack.repair(rule, top, [str(x) for x in (pick.get("repairs") or [])])
                 except Exception:  # noqa: BLE001
                     fixed = None
@@ -338,7 +338,7 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
             rule = fixed
             duel["repairs"] += 1
             duel["attacker_wins"] -= wins       # those wins were answered by the repair
-            say("fixer", "rule", f"Repaired the rule: {attack.REPAIRS['blank_end_is_open']}. {str(pick.get('why', '')).strip()}",
+            say("fixer", "rule", f"Repaired the rule: {attack.applied(fixed)}. {str(pick.get('why', '')).strip()}",
                 code=rule.code, repaired=True)
     else:
         say("conductor", "decision", "No duel: " + ("attackers cannot yet design cases for this kind of rule."
