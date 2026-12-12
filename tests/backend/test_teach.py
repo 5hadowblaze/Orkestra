@@ -338,3 +338,87 @@ def test_legacy_confirmation_drops_unmapped_timing_and_sample_has_none(teach_api
     assert teach_api.flow["learned"]["step_details"] == [{"text": "Edited"}]
     sample = teach_api.api_saved_recording()["learned"]
     assert sample["step_details"] == [{"text": step} for step in sample["steps"]]
+
+
+@pytest.mark.parametrize("origin", ["recording", "upload"])
+def test_desk_approval_tracks_exact_selection_and_retries_without_reset(teach_api, monkeypatch, origin):
+    from unittest.mock import Mock
+    from backend import runtime
+
+    desk = Mock(side_effect=AssertionError("Teach must never change the payment desk"))
+    monkeypatch.setattr(runtime, "desk", desk)
+    planner = Mock()
+    planner.harbourline_target.return_value = True
+    planner.harbourline_plan.return_value = {"eligible": False, "actions": [], "reason": "First open a claim."}
+    monkeypatch.setattr(teach_api, "planner", planner)
+    fake_vision(monkeypatch, {"system": "Harbourline Payments", "steps": ["Open", "Skip me", "Review"],
+                              "step_frame_indices": [0, 1, 2]})
+    published = teach_api.api_recording({"frames": [FRAME] * 3, "origin": origin,
+                                         "frame_timestamps_ms": [0, 340, 660]})
+    learned = published["learned"]
+    assert published["target"] == learned["target"] == "harbourline_claims"
+    token = learned["walkthrough_id"]
+    payload = {"learned": {"walkthrough_id": token}, "steps": ["Review details"], "step_indices": [2],
+               "approval_id": "forged", "execution": {"supported": True}}
+    assert not teach_api.api_confirm_steps({"steps": ["Wrong review"]})["ok"]
+    mismatch = teach_api.api_confirm_steps(payload)
+    assert mismatch["ok"] and mismatch["walkthrough_id"] == token
+    assert mismatch["execution"] == {"supported": False, "adapter": None, "reason": "First open a claim."}
+    assert mismatch == teach_api.api_confirm_steps(payload)
+    assert "Skip me" not in repr(teach_api.flow)
+
+    # The editor can re-select an omitted action and keep its original recording time.
+    planner.harbourline_plan.return_value = {"eligible": True, "actions": [{"index": 0, "action": "open"},
+                                                                         {"index": 1, "action": "review"}],
+                                            "reason": ""}
+    payload.update(steps=["Open claim", "Review details"], step_indices=[0, 2])
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        replies = list(pool.map(teach_api.api_confirm_steps, [payload] * 8))
+    result = replies[0]
+    assert all(reply == result for reply in replies)
+    assert result["approval_id"] == teach_api.flow["approval_id"]
+    assert result["approval_id"] not in ("forged", mismatch["approval_id"], None)
+    assert result["execution"] == {"supported": True, "adapter": "harbourline_claims", "reason": ""}
+    assert result["step_details"] == [{"text": "Open claim", "timestamp_ms": 0},
+                                      {"text": "Review details", "timestamp_ms": 660}]
+    assert planner.harbourline_plan.call_args.args[0] == teach_api.flow["learned"]
+    assert teach_api.flow["learned"]["steps"] == payload["steps"]
+    assert teach_api.flow["review_frames"] is None
+    teach_api.board["running"] = True
+    assert teach_api.api_confirm_steps(payload) == result
+    teach_api.board["running"] = False
+    teach_api.flow.update(question={"spoken": "Hold?"}, answer={"decision": "no"})
+    assert teach_api.api_confirm_steps(payload) == result
+    assert not teach_api.api_confirm_steps(dict(payload, steps=["Changed", "Review details"]))["ok"]
+    assert teach_api.flow["question"] == {"spoken": "Hold?"}
+    assert teach_api.flow["answer"] == {"decision": "no"}
+    sample = teach_api.api_saved_recording()["learned"]
+    assert "target" not in sample and teach_api.flow["approval_id"] is None
+    assert not teach_api.api_confirm_steps(payload)["ok"]
+    assert "execution" not in teach_api.api_confirm_steps({"steps": sample["steps"]})
+    planner.harbourline_target.assert_called_once()
+    desk.assert_not_called()
+
+
+def test_editor_cannot_turn_unknown_target_into_a_desk_or_overtake_new_upload(teach_api, monkeypatch):
+    from unittest.mock import Mock
+
+    planner = Mock()
+    planner.harbourline_target.return_value = False
+    monkeypatch.setattr(teach_api, "planner", planner)
+    fake_vision(monkeypatch, {"system": "Warehouse", "steps": ["Open stock"], "target": "harbourline_claims"})
+    learned = teach_api.api_recording({"frames": [FRAME], "target": "harbourline_claims"})["learned"]
+    assert learned["target"] is None
+    request = {"learned": dict(learned, system="Harbourline Payments", target="harbourline_claims"),
+               "steps": ["Open Harbourline Payments"], "step_indices": [0]}
+    pending = teach_api._begin_walkthrough()
+    try:
+        assert not teach_api.api_confirm_steps(request)["ok"]
+        assert teach_api.flow["pending_walkthrough"] == pending.walkthrough_id
+    finally:
+        teach_api._finish_walkthrough(pending.walkthrough_id)
+    result = teach_api.api_confirm_steps(request)
+    assert result["ok"] and not result["execution"]["supported"]
+    assert result["execution"]["adapter"] is None and result["execution"]["reason"]
+    assert teach_api.flow["learned"]["system"] == "Warehouse"
+    planner.harbourline_plan.assert_not_called()

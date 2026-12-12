@@ -11,9 +11,16 @@ from pathlib import Path
 from fastapi import APIRouter
 from orkestra import activity
 
-from .check import lock as run_lock
+from .check import CLAIMS_ADAPTER, lock as run_lock
 from .runtime import ROOT, board, flow, _key
 from orkestra.watcher import frame_offsets, usable_steps as _steps
+
+try:
+    import orkestra.planner as planner
+except ModuleNotFoundError as exc:
+    if exc.name != "orkestra.planner":
+        raise
+    planner = None
 
 router = APIRouter(tags=["teach"])
 
@@ -76,6 +83,13 @@ def _begin_walkthrough():
         return activity.prepare(flow["pending_walkthrough"])
 
 
+def _finish_walkthrough(token):
+    with run_lock:
+        if flow.get("pending_walkthrough") == token:
+            flow["pending_walkthrough"] = None
+        activity.discard(token)
+
+
 def _publish(learned, token, origin):
     steps = _steps(learned.get("steps"))
     if not steps:
@@ -89,13 +103,19 @@ def _publish(learned, token, origin):
         learned["job"] = "the job"
     for key in ("rules_said", "visible_but_never_opened", "decision_inputs"):
         learned[key] = _steps(learned.get(key))
+    if origin in ("recording", "upload"):
+        # Freeze target recognition before any user edits. A typed step cannot identify the desk.
+        learned["target"] = CLAIMS_ADAPTER if planner and planner.harbourline_target(learned) else None
     with run_lock:
         if board["running"] or flow.get("pending_walkthrough") != token:
             return {"ok": False, "error": _STALE}
         flow.update(learned=learned, step_indices=list(range(len(steps))), confirmed=False,
-                    question=None, answer=None, pending_walkthrough=None)
+                    approval_id=None, review_frames=None, question=None, answer=None, pending_walkthrough=None)
         activity.publish(token)
-    return {"ok": True, "learned": deepcopy(learned)}
+    result = {"ok": True, "learned": deepcopy(learned)}
+    if origin in ("recording", "upload"):
+        result["target"] = learned["target"]
+    return result
 
 
 @router.post("/api/recording")
@@ -120,7 +140,7 @@ def api_recording(body: dict):
         with activity.bind(pending):
             return _analyse(body, frames, pending.walkthrough_id, offsets)
     finally:
-        activity.discard(pending.walkthrough_id)
+        _finish_walkthrough(pending.walkthrough_id)
 
 
 def _analyse(body, frames, token, offsets):
@@ -176,15 +196,14 @@ def api_saved_recording():
         learned["source"] = "the saved sample walkthrough"
         return _publish(learned, pending.walkthrough_id, "sample")
     finally:
-        activity.discard(pending.walkthrough_id)
+        _finish_walkthrough(pending.walkthrough_id)
 
 
-def _confirmed_details(learned, steps, indices, prior):
+def _confirmed_details(steps, indices, evidence):
     """Original indices survive retries. Manual rows have no associated frame."""
     if not isinstance(indices, list) or len(indices) != len(steps):
         return None
-    evidence = dict(zip(prior, learned.get("step_details", [])))
-    available = set(prior)
+    available = set(evidence)
     details = []
     for index, text in zip(indices, steps):
         row = {"text": text}
@@ -192,10 +211,19 @@ def _confirmed_details(learned, steps, indices, prior):
             if type(index) is not int or index not in available:
                 return None
             available.remove(index)
-            if "timestamp_ms" in evidence.get(index, {}):
-                row["timestamp_ms"] = evidence[index]["timestamp_ms"]
+            if evidence[index] is not None:
+                row["timestamp_ms"] = evidence[index]
         details.append(row)
     return details
+
+
+def _execution(approved):
+    if not planner or approved.get("target") != CLAIMS_ADAPTER:
+        return {"supported": False, "adapter": None,
+                "reason": "Only a recognised Harbourline Payments recording can run on this desk."}
+    plan = planner.harbourline_plan(approved)
+    supported = plan["eligible"] is True
+    return {"supported": supported, "adapter": CLAIMS_ADAPTER if supported else None, "reason": plan["reason"]}
 
 
 @router.post("/api/confirm-steps")
@@ -204,25 +232,45 @@ def api_confirm_steps(body: dict):
     steps = _steps(body.get("steps"))
     supplied = body.get("learned")
     with run_lock:
-        if board["running"]:
-            return {"ok": False, "error": _BUSY}
         learned = flow.get("learned")
         # Never reconstruct origin or observations from client data after a restart.
         if isinstance(supplied, dict) and (not learned or supplied.get("walkthrough_id") != learned.get("walkthrough_id")):
             return {"ok": False, "error": _STALE}
         if not steps or not learned:
             return {"ok": False, "error": "There are no steps to approve yet."}
+        recorded = learned.get("origin") in ("recording", "upload")
+        if flow.get("pending_walkthrough") or (recorded and "target" in learned and not isinstance(supplied, dict)):
+            return {"ok": False, "error": _STALE}
         prior = flow.get("step_indices", list(range(len(learned["steps"]))))
         if "step_indices" in body:
             indices = body["step_indices"]
         else:
             # Older clients cannot identify an edited, removed or reordered row.
             indices = prior if steps == learned["steps"] else [None] * len(steps)
-        details = _confirmed_details(learned, steps, indices, prior)
+        evidence = flow.get("review_frames")
+        if evidence is None:
+            rows = learned.get("step_details", [{}] * len(prior))
+            evidence = {i: row.get("timestamp_ms") for i, row in zip(prior, rows) if i is not None}
+        details = _confirmed_details(steps, indices, evidence)
         if details is None or ("step_indices" in body and len(body["steps"]) != len(steps)):
             return {"ok": False, "error": "The selected steps do not match this walkthrough."}
-        activity.discard(flow.get("pending_walkthrough"))
-        flow.update(learned={**learned, "steps": steps, "step_details": details},
-                    step_indices=indices.copy(), confirmed=True, question=None, answer=None,
-                    pending_walkthrough=None)
-    return {"ok": True, "steps": steps.copy(), "step_details": deepcopy(details)}
+        approved = {**learned, "steps": steps, "step_details": details}
+        result = {"ok": True, "steps": steps.copy(), "step_details": deepcopy(details)}
+        editable = False
+        if recorded:
+            retry = flow.get("approval_id") and steps == learned["steps"] and indices == prior
+            if not retry and (flow.get("question") is not None or flow.get("answer") is not None):
+                return {"ok": False, "error": _STALE}
+            execution = _execution(approved)
+            result.update(walkthrough_id=learned["walkthrough_id"], execution=execution,
+                          approval_id=flow["approval_id"] if retry else secrets.token_hex(16))
+            if retry:
+                return result
+            editable = learned.get("target") == CLAIMS_ADAPTER and not execution["supported"]
+        if board["running"]:
+            return {"ok": False, "error": _BUSY}
+        # Keep only source offsets for a correctable plan. Never retain omitted actions.
+        flow.update(learned=approved, step_indices=indices.copy(), confirmed=True,
+                    approval_id=result.get("approval_id"), review_frames=evidence if editable else None,
+                    question=None, answer=None)
+    return result
