@@ -152,3 +152,20 @@ test("no verified match leaves policy open and retains any verified limits", () 
   assert.match(html,/No matching passage was verified/);
   assert.match(html,/Escalate within one day/);
 });
+
+test("preview identifies the sample, one simulated proposal and simulated payments", () => {
+  const {emit, story, ask, nodes} = page(true);
+  emit("watcher","steps","Loaded the sample job.",{steps:["Check", "Pay"]});
+  emit("conductor","decision","Before doing the job, check historical cases.");
+  emit("explorer","history","Simulated history of 100 payments.",{total:100,flagged:4,amount:1200});
+  emit("conductor","decision","Round 1: look for a common cause.");
+  emit("detective 1","guess","An investigation was open.");
+  emit("code","score","Four flagged records caught.",{by:"detective 1",stopped:4,missed:0,wrongly_blocked:0});
+  emit("fixer","rule","Hold the payment when an investigation is open.",{code:"preview"});
+  emit("code","backtest","Preview only.",{stopped:4,flagged:4,wrongly_blocked:0,normal:96});
+  const html = ask();
+  assert.match(story.join(" "),/sample walkthrough.*100 simulated records.*one simulated detective/);
+  assert.match(html,/Simulated payment history/);
+  assert.match(nodes.guessRows.innerHTML,/Detective 1.*Chosen/);
+  assert.doesNotMatch(story.join(" ") + html,/your recording|five detectives|company's systems|real records|you never opened/i);
+});

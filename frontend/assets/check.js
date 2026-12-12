@@ -1,5 +1,6 @@
 /* ---------- 3. the agents ---------- */
 function build(){const map=$("map");map.querySelectorAll(".node").forEach(n=>n.remove());
+  if(preview)$("guessRows").closest(".panel").querySelector("p").textContent="This preview shows one simulated proposal and its score on simulated payments.";
   for(const [k,[x,y,name,role,cls,n]] of Object.entries(NODES)){const d=document.createElement("div");d.className="node hid "+(cls||"");d.id="n-"+k;d.style.left=x+"%";d.style.top=y+"%";
     d.innerHTML=`<b>${name}</b><small>${role}</small>`+(n?`<div class="pips" id="pips-${k}">${"<i></i>".repeat(n)}</div>`:"")+`<div class="st" id="st-${k}"></div>`;map.appendChild(d)}
   $("wires").innerHTML=""}
@@ -50,12 +51,14 @@ function apply(e){
   const d=+(e.agent.match(/^detective (\d)/)||[])[1];
   if(e.kind==="error"){S.stopReason=e.text;lit("conductor","Stopped");tell(`<strong>Conductor</strong> stopped the run.`,esc(e.text))}
   if(e.kind==="steps"){lit("watcher",`Handed over ${e.steps.length} steps`,true);wire("expert","watcher");wire("watcher","conductor");
-    tell(`<strong>Watcher</strong> handed the conductor the ${e.steps.length} steps it learned from your recording.`)}
+    tell(`<strong>Watcher</strong> handed the conductor ${e.steps.length} confirmed steps from the ${preview?"sample ":""}walkthrough.`)}
   if(e.agent==="conductor"&&e.kind==="decision"){const r=e.text.match(/^Round (\d+)/);
     if(/^(No usable guess|No guess caught|Nothing was flagged)/.test(e.text))S.stopReason=e.text;
-    if(/^Before doing/.test(e.text)){lit("conductor","Test it on history first");wire("conductor","explorer");tell(`<strong>Conductor</strong> decided: before doing this job for real, test it on the company's past records.`)}
-    else if(r){S.round=+r[1];lit("conductor",`Asked the detectives, round ${r[1]}`);wire("conductor","detectives");for(let i=0;i<5;i++)pip("detectives",i,"think");$("st-detectives").textContent="Thinking";
-      S.roundLi=tell(`<strong>Conductor</strong> asked five detectives the same question: what do the ${S.flagged} flagged records have in common?`+(S.round>1?` This is round ${S.round}, and they can see each other's scores.`:""),"Waiting for their guesses.")}
+    if(/^Before doing/.test(e.text)){lit("conductor","Test it on history first");wire("conductor","explorer");tell(`<strong>Conductor</strong> asked for a check against ${preview?"simulated":"past"} payments.`)}
+    else if(r){S.round=+r[1];lit("conductor",`Looking for patterns, round ${r[1]}`);wire("conductor","detectives");
+      for(const p of $("pips-detectives").children)p.className="think";
+      $("st-detectives").textContent="Thinking";
+      S.roundLi=tell(`<strong>Conductor</strong> asked ${preview?"one simulated detective":"the detectives"} what the ${S.flagged} flagged records have in common.`,"Waiting for a proposal.")}
     else if(/^Next move/.test(e.text)){const stop=e.move==="stop";lit("conductor",stop?"Stopped the search":"Steering the next round");
       tell(`<strong>Conductor</strong> read the scores and decided: ${stop?"stop here and use the best guess":"go another round"}.`,esc(e.text.replace(/^Next move: [a-z ]+\. ?/,""))+(e.hint?` Its hint to the detectives: “${esc(e.hint)}”`:""))}
     else if(/^No better guess/.test(e.text)){lit("conductor","Stopped the search");tell(`<strong>Conductor</strong> stopped the search: no detective improved on the best guess for two rounds.`)}
@@ -63,7 +66,7 @@ function apply(e){
       lit("conductor","No stress test completed");
       tell("<strong>Conductor</strong> could not stress-test this version of the rule.",esc(e.text))}}
   if(e.kind==="history"){S.total=e.total;S.flagged=e.flagged;S.amount=e.amount;lit("explorer",`Found ${e.total.toLocaleString()}`,true);wire("explorer","records");
-    tell(`<strong>Explorer</strong> found ${e.total.toLocaleString()} past records in the company's systems. The company later flagged ${e.flagged} of them as a problem.`)}
+    tell(`<strong>Explorer</strong> found ${e.flagged} flagged payments among ${e.total.toLocaleString()} ${preview?"simulated":"past"} records.`)}
   if(e.kind==="selftest"){lit("scoring","Checked the job as taught");wire("scoring","records");
     tell(`<strong>Scoring code</strong> checked the job as you taught it: an agent that copies it would repeat all ${S.flagged} flagged records.`)}
   if(d&&e.kind==="guess"){appear("detectives");S.guesses[d]={d,round:S.round,why:e.why||e.text,condition:e.condition};pip("detectives",d-1,"ok")}
