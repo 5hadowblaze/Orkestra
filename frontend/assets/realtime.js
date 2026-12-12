@@ -31,14 +31,16 @@
     }
     busy = true;
     const controller = new AbortController();
-    let peer, events, stream, player, remote, timer;
+    let peer, events, stream, player, remote, timer, replyTimer;
     let stopped = false, listening = false, asked = false, connected = false;
+    let questionShown = false, commitSent = false, replyId = null;
 
     function stop() {
       if (stopped) return;
       stopped = true;
       busy = false;
       clearTimeout(timer);
+      clearTimeout(replyTimer);
       signal?.removeEventListener("abort", stop);
       window.removeEventListener("pagehide", stop);
       controller.abort();
@@ -58,6 +60,26 @@
       if (connected) onError?.(fallback);
     }
 
+    function showQuestion(text) {
+      if (questionShown || !text?.trim()) return;
+      questionShown = true;
+      onTranscript?.(text.trim(), "assistant");
+    }
+
+    // WebRTC sends silence while muted. Discard it before the reply and explicitly
+    // commit one turn for transcription, without generating a second model response.
+    function finishReply() {
+      if (stopped || commitSent) return;
+      try {
+        stream.getAudioTracks()[0].enabled = false;
+        commitSent = true;
+        events.send(JSON.stringify({type: "input_audio_buffer.commit"}));
+        onStatus?.("Checking your reply…");
+      } catch {
+        fail();
+      }
+    }
+
     function message({data}) {
       if (stopped) return;
       try {
@@ -70,19 +92,24 @@
             onStatus?.("Asking the question…");
             break;
           case "response.output_audio_transcript.done":
-            if (event.transcript) onTranscript?.(event.transcript, "assistant");
+            showQuestion(event.transcript);
             break;
           case "output_audio_buffer.stopped":
             if (!asked || listening) return;
             listening = true;
+            events.send(JSON.stringify({type: "input_audio_buffer.clear"}));
             stream.getAudioTracks()[0].enabled = true;
-            onStatus?.("Listening for yes or no…");
+            replyTimer = setTimeout(finishReply, 5000);
+            onStatus?.("Listening for 5 seconds. Say yes or no.");
             break;
-          case "input_audio_buffer.speech_stopped":
-            stream.getAudioTracks()[0].enabled = false;
+          case "input_audio_buffer.committed":
+            // Only the first acknowledged input after our commit can provide a choice.
+            if (commitSent && !replyId && typeof event.item_id === "string" && event.item_id.trim()) {
+              replyId = event.item_id;
+            }
             break;
           case "conversation.item.input_audio_transcription.completed": {
-            if (!listening) return;
+            if (!replyId || event.item_id !== replyId) return;
             const text = event.transcript.trim();
             const choice = /^(yes|no)[.!]?$/i.exec(text);
             stop();
@@ -91,10 +118,15 @@
             else onError?.("I didn’t catch a clear yes or no. Please choose on screen.");
             break;
           }
-          case "response.done":
-            if (event.response.status !== "completed") fail();
+          case "response.done": {
+            if (event.response.status !== "completed") return fail();
+            const answer = event.response.output?.find(item => item.type === "message" && item.role === "assistant");
+            showQuestion(answer?.content?.find(part => part.type === "output_audio")?.transcript);
             break;
+          }
           case "conversation.item.input_audio_transcription.failed":
+            if (replyId && event.item_id === replyId) fail();
+            break;
           case "error":
             fail();
         }

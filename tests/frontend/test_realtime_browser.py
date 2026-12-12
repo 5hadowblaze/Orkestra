@@ -36,7 +36,10 @@ window.RTCPeerConnection = class {
   }
   close(){this.closed=true}
 };
-const emit = (type, transcript) => channel.onmessage({data: JSON.stringify({type, transcript})});
+const emit = (type, transcript, item_id) => channel.onmessage({data: JSON.stringify({type, transcript, item_id})});
+const finalQuestion = () => channel.onmessage({data: JSON.stringify({type:"response.done", response:{
+  status:"completed", output:[{type:"message", role:"assistant", content:[{type:"output_audio", transcript:"Hold?"}]}]
+}})});
 const start = async () => {
   try {
     handle = await OrkestraVoice.start({
@@ -99,6 +102,7 @@ def voice(browser):
 @pytest.mark.parametrize("text,proposed", [("Yes.", ["yes"]), ("NO!", ["no"]), ("Yes, or maybe no", [])])
 def test_suggestion_only(voice, text, proposed):
     page, posts, _ = voice
+    page.clock.install()
     assert page.evaluate("OrkestraVoice.available()")
     assert page.evaluate("captures") == 0 and not posts
     page.click("button")
@@ -108,16 +112,55 @@ def test_suggestion_only(voice, text, proposed):
                      emit("response.output_audio_transcript.done", "Hold?")""")
     assert page.evaluate("channel.sent") == [{"type": "response.create"}]
     assert not page.evaluate("mic.enabled") and page.evaluate("choices") == []
-    page.evaluate('emit("output_audio_buffer.stopped")')
+    page.evaluate('finalQuestion(); emit("output_audio_buffer.stopped"); emit("output_audio_buffer.stopped")')
     assert page.evaluate("mic.enabled")
-    page.evaluate('emit("input_audio_buffer.speech_stopped")')
+    page.evaluate('emit("input_audio_buffer.committed", null, "old"); emit("conversation.item.input_audio_transcription.completed", "yes", "old")')
+    assert page.evaluate("choices") == []
+    page.clock.fast_forward(5100)
+    assert page.evaluate("channel.sent") == [{"type": "response.create"}, {"type": "input_audio_buffer.clear"},
+                                             {"type": "input_audio_buffer.commit"}]
     assert not page.evaluate("mic.enabled")
-    page.evaluate('text => emit("conversation.item.input_audio_transcription.completed", text)', text)
-    page.evaluate('emit("conversation.item.input_audio_transcription.completed", "yes"); handle.stop()')
+    page.evaluate("""emit("conversation.item.input_audio_transcription.completed", "yes", "old");
+                     emit("input_audio_buffer.committed", null, "reply");
+                     emit("input_audio_buffer.committed", null, "other");
+                     emit("conversation.item.input_audio_transcription.failed", null, "other");
+                     emit("conversation.item.input_audio_transcription.completed", "yes", "other");
+                     emit("conversation.item.input_audio_transcription.completed", "yes")""")
+    assert page.evaluate("!choices.length && !errors.length && !peer.closed")
+    page.evaluate('text => emit("conversation.item.input_audio_transcription.completed", text, "reply")', text)
+    page.evaluate('emit("conversation.item.input_audio_transcription.completed", "yes", "reply"); handle.stop()')
     assert page.evaluate("transcripts") == [["Hold?", "assistant"], [text, "user"]]
     assert page.evaluate("choices") == proposed and page.evaluate("!!errors.length") == (not proposed)
     assert page.evaluate("mic.ended && speaker.ended && channel.closed && peer.closed")
     assert len(posts) == 1
+
+
+def test_final_question_only_and_cancel_during_reply(voice):
+    page, _, _ = voice
+    page.clock.install()
+    page.click("button")
+    page.wait_for_function("!!handle")
+    page.evaluate('emit("session.created"); finalQuestion(); emit("output_audio_buffer.stopped")')
+    assert page.evaluate("transcripts") == [["Hold?", "assistant"]]
+    assert page.evaluate("mic.enabled")
+    page.evaluate("aborter.abort()")
+    page.clock.fast_forward(31000)
+    assert page.evaluate("channel.sent") == [{"type": "response.create"}, {"type": "input_audio_buffer.clear"}]
+    assert page.evaluate("mic.ended && speaker.ended && channel.closed && peer.closed")
+    assert page.evaluate("choices") == []
+
+
+def test_no_transcript_times_out_without_a_choice(voice):
+    page, _, _ = voice
+    page.clock.install()
+    page.click("button")
+    page.wait_for_function("!!handle")
+    page.evaluate('emit("session.created"); emit("output_audio_buffer.stopped")')
+    page.clock.fast_forward(5100)
+    page.clock.fast_forward(30000)
+    assert page.evaluate("channel.sent.filter(e=>e.type==='input_audio_buffer.commit').length") == 1
+    assert page.evaluate("errors.length === 1 && !mic.enabled && mic.ended && speaker.ended && peer.closed")
+    assert page.evaluate("choices") == []
 
 
 def test_no_capture_in_preview_disabled_or_stale(voice):
