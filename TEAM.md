@@ -26,11 +26,11 @@ Try editing a step, unchecking it and checking it again. Its wording and screens
 
 ### Rehearse the Questioner
 
-A waiting question shows one incoming call and a Slack-style preview. The chime and three short rings play locally after an earlier interaction. Nothing goes to Slack. **Mute sound** stops the cues and keeps pickup text-only. **Decline** or Escape dismisses the call without answering. **Show call** reopens the private app’s card silently.
+A waiting question shows a card and a Slack-style preview. Only an eligible OpenAI call plays the local chime and three short rings after an earlier interaction. Nothing goes to Slack. **Mute sound** stops the cues and keeps pickup text-only. **Decline** or Escape dismisses the call without answering. **Show call** reopens the private app’s card silently.
 
-On an eligible private call, **Pick up · Mic** starts OpenAI Realtime. Allow microphone access if the browser asks. Listen to the check, the risk and the proposed hold. When **Listening** appears, say only **yes** to enable the hold or **no** to leave it off. A verified answer applies immediately. A chime and receipt confirm the saved result. Start work separately.
+On an eligible private call, **Pick up · Mic** starts OpenAI Realtime. Allow microphone access if the browser asks. **OpenAI Realtime · Connected** appears once the session opens. Listen to the check, the risk and the proposed hold. When **Listening** appears, say only **yes** to enable the hold or **no** to leave it off. A verified answer applies immediately. A chime and receipt confirm the saved result. Start work separately.
 
-Preview, staging and scripted calls are simulated. **Pick up** shows the question as text. Choose on screen whenever voice is unavailable or unclear. If the card offers **Retry OpenAI mic**, check browser permission before trying again.
+Preview, staging and unavailable voice sessions show a silent **Text only** card. Select **Read question** to see the explanation. Choose on screen whenever voice is unavailable or unclear. If the card offers **Retry OpenAI mic**, check browser permission before trying again.
 
 ## Partner checks
 
