@@ -3,6 +3,7 @@ import re
 
 DESK = "harbourline-payments"
 DOCS = "harbourline-docs"
+POLY_DESK = "harbourline-poly-test"
 STAGING_DESK = "harbourline-payments-staging"
 STAGING_DOCS = "harbourline-docs-staging"
 STAGING_APP = "orkestra-staging"

@@ -221,3 +221,38 @@ def test_dialog_audio_transport(monkeypatch):
                    ({**delta, "delta": "not base64"}, done)):
         with pytest.raises(ValueError):
             turn(*events)
+
+
+def test_isolated_sample_uses_real_voice_handler_without_touching_run(demo, monkeypatch):
+    from fastapi import FastAPI
+    from backend import polyai_sample
+    from backend.demo_auth import private_demo, desk_credentials
+    from backend.server import web
+
+    _, config, calls, work = demo
+    monkeypatch.setenv("POLY_CALLS_ENABLED", "0")
+    monkeypatch.setenv("ORKESTRA_POLY_TEST_WORKSPACE", "test-team")
+    desk = "https://test-team--harbourline-poly-test.us-east.modal.run"
+    assert desk_credentials(desk)["origin"] == desk
+    for invalid in (desk.replace("test-team", "other"), desk.replace("poly-test", "payments")):
+        with pytest.raises(RuntimeError):
+            desk_credentials(invalid)
+    assert all(route.path != "/poly-test" for route in web.routes if hasattr(route, "path"))
+    sample = FastAPI()
+    sample.include_router(polyai_sample.router)
+    spoken = []
+    monkeypatch.setattr(polyai_sample, "_clip", None)
+    monkeypatch.setattr(polyai_sample, "_retry_at", 0)
+    monkeypatch.setattr(work.polyai_voice, "speak", lambda text: spoken.append(text) or b"example")
+    with TestClient(private_demo(sample), base_url="https://test.invalid") as client:
+        assert client.get("/poly-test").status_code == 401
+        client.headers["Authorization"] = "Bearer " + config["DEMO_PASSWORD"]
+        html = client.get("/poly-test").text
+        assert polyai_sample._token in html and config["POLY_API_KEY"] not in html
+        data = dict(run=1, consent=True, audio_token=polyai_sample._token)
+        for bad in ({"consent": 1}, {"run": True}, {"audio_token": "old"}, {"text": "custom"}):
+            assert client.post("/poly-test/audio", json={**data, **bad}).status_code == 409
+        for _ in range(2):
+            assert client.post("/poly-test/audio", json=data).content == b"example"
+    assert len(spoken) == 1 and "4 of 4" in spoken[0]
+    assert not calls and work.flow["question"]["call_token"] == "current"

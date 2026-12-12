@@ -137,3 +137,9 @@ GitHub skips ordinary PR events when a branch already conflicts. A scheduled sca
 The queue runs Python and Node tests against the combined files and waits for existing PR checks. For adjacent line replacements it can push a merge commit to the source branch preserving both edits. Fetch before continuing work. For competing edits, agree on the result with the other author, merge `origin/staging` into the PR branch and push the resolution. To retry after a check or review clears, choose **Actions → Merge team PR → Run workflow**, select `staging` and enter the PR number.
 
 The built-in Actions token merges the PR. Its push does not trigger the separate deployment workflow. No personal token or sponsor credentials are required.
+
+## Isolated PolyAI test deployment
+
+The branch-only entry point `deploy.modal_poly_test` serves the signed-in test app at `/app`, its own payment desk and a fixed example at `/poly-test`. The example requests real PolyAI speech for simulated counts. It reuses that clip while the container stays warm. It never starts a run or writes to the queue. The full app requests new audio for each confirmed live question. The normal demo and staging preview have no test route.
+
+Use this only with the team's existing Modal workspace, the Studio region and the private demo secrets already provisioned. Supply the matching HTTPS `DESK_URL` for `harbourline-poly-test` in that workspace. Deploy `python -m modal deploy -m deploy.modal_poly_test` from a reviewed checkout. Verify the app and desk reject anonymous reads and the configured desk matches the deployed test desk URL before starting a run. Phone calls are disabled on this deployment.

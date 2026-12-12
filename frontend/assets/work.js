@@ -88,9 +88,10 @@ async function offerCall(currentRun, readAloud = false) {
     box.textContent = fallback;
   }
 }
-function offerPolyAudio(box, currentRun, token) {
+function offerPolyAudio(box, currentRun, token, endpoint = "/api/question/audio") {
   const button = document.createElement("button");
   const active = () => box.isConnected && currentRun === run && !answerState && !S.answering;
+  button.className = "primary";
   button.textContent = "Hear the check with PolyAI";
   button.onclick = async () => {
     if (button.disabled || !active()) return;
@@ -99,7 +100,7 @@ function offerPolyAudio(box, currentRun, token) {
     globalThis.OrkestraClarification?.close();
     box.textContent = "PolyAI is preparing the explanation…";
     try {
-      const response = await fetch("/api/question/audio", {
+      const response = await fetch(endpoint, {
         method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({run: currentRun, audio_token: token, consent: true}),
         signal: AbortSignal.timeout(45000)

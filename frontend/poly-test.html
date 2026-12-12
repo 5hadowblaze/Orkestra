@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orkestra · PolyAI voice test</title>
+<link rel="stylesheet" href="/assets/styles.css">
+<link rel="stylesheet" href="/assets/work.css">
+<style>
+body {overflow:auto; padding:clamp(20px,6vw,80px) 22px}
+article {max-width:600px; margin:auto}
+header {display:flex; align-items:center; gap:12px; margin-bottom:clamp(42px,10vh,114px); font-size:18px}
+header span {color:#585858; font-size:14px}
+header img {width:25px; height:25px}
+h1 {font-size:clamp(30px,5vw,44px); line-height:1.13; letter-spacing:-.04em; margin:16px 0}
+p {font-size:17px; color:#464646}
+small {color:#595959; display:block; margin:14px 0; font-size:14px}
+#phoneOption {margin:26px 0 12px}
+footer {border-top:1px solid var(--line); padding-top:20px; margin-top:36px}
+footer a {color:var(--play); font-weight:550}
+</style>
+<article>
+<header><img src="/assets/logos/polyai.svg" alt=""><b>Orkestra</b><span>PolyAI voice test</span></header>
+<small>Harbourline Mutual · Fictional example</small>
+<h1>Pause an approved payment while an investigation is open?</h1>
+<p>With the proposed check, a person reviews the claim before payment. In this example, the check would have held all 4 flagged payments and none of the 96 others.</p>
+<div id="phoneOption" role="status"></div>
+<small>One spoken example, reused while the test app stays warm. No phone call, microphone or change to the queue.</small>
+<footer><a href="/app">Open the full test app →</a></footer>
+</article>
+<script src="/assets/work.js"></script>
+<script>
+const run=1, answerState=null, S={}, $=id=>document.getElementById(id);
+offerPolyAudio($("phoneOption"), run, "__TOKEN__", "/poly-test/audio");
+</script>
+</html>

@@ -7,7 +7,7 @@ import secrets
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import PlainTextResponse
 
-from .modal_hosts import DESK, STAGING_DESK, modal_workspace
+from .modal_hosts import DESK, POLY_DESK, STAGING_DESK, modal_workspace
 
 USER = "demo"
 
@@ -23,8 +23,10 @@ def password():
 def desk_credentials(origin):
     """Scope Chromium's HTTP challenge response to the configured Modal desk."""
     staging = os.getenv("ORKESTRA_STAGING_WORKSPACE")
-    owner = modal_workspace(origin, STAGING_DESK if staging is not None else DESK)
-    if not owner or (staging is not None and owner != staging):
+    test = os.getenv("ORKESTRA_POLY_TEST_WORKSPACE")
+    label = STAGING_DESK if staging is not None else POLY_DESK if test is not None else DESK
+    owner = modal_workspace(origin, label)
+    if not owner or any(identity is not None and identity != owner for identity in (staging, test)):
         raise RuntimeError("DESK_URL must be the team's HTTPS Modal desk origin.")
     return {"origin": origin, "username": USER, "password": password()}
 
