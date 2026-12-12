@@ -22,6 +22,7 @@ function go(p){
   reached.add(p);$("welcome").style.display="none";$("app").classList.add("on");
   document.querySelectorAll(".page").forEach(x=>x.classList.toggle("on",x.id==="p-"+p));
   document.querySelectorAll(".side a.nav").forEach(a=>{a.classList.toggle("on",a.dataset.page===p);a.classList.toggle("reached",reached.has(a.dataset.page));if(a.dataset.page===p&&!window.jobName)$("crumb").textContent=a.querySelector("span").firstChild.textContent});
+  globalThis.activityView?.navigate(p);
   if(changing) globalThis.deskMotion?.page(page);
   if(p==="check")requestAnimationFrame(wires)}
 document.querySelectorAll(".side a.nav").forEach(a=>a.onclick=()=>{if(reached.has(a.dataset.page))go(a.dataset.page)});
