@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from . import activity
 from .reader import _plain_text, secret
 
 SEARCH = "https://api.firecrawl.dev/v2/search"
@@ -83,13 +84,15 @@ def _post(client, endpoint, body):
 
 
 def _read(client, url):
-    page = _post(client, SCRAPE, {"url": url, "formats": ["html"],
-                                  "onlyMainContent": False, "maxAge": 0})
-    meta = page["metadata"]
-    if (meta["sourceURL"] != url or meta["url"] != url or meta["statusCode"] != 200
-            or meta.get("error") or not isinstance(page["html"], str)):
-        raise ValueError("Unverified page")
-    return " ".join(_plain_text(page["html"]).split())
+    source = {FCA: "fca", ACT: "legislation"}.get(url, "secondary")
+    with activity.start("reader", "scrape", "Firecrawl", source=source):
+        page = _post(client, SCRAPE, {"url": url, "formats": ["html"],
+                                      "onlyMainContent": False, "maxAge": 0})
+        meta = page["metadata"]
+        if (meta["sourceURL"] != url or meta["url"] != url or meta["statusCode"] != 200
+                or meta.get("error") or not isinstance(page["html"], str)):
+            raise ValueError("Unverified page")
+        return " ".join(_plain_text(page["html"]).split())
 
 
 def _sources(client, hits):
@@ -124,13 +127,15 @@ def discover():
     try:
         key = (secret("FIRECRAWL_API_KEY") or "").strip()
         if not key or key == "missing":
+            activity.start("reader", "search", "Firecrawl").finish("skipped")
             return {"status": "unavailable", "sources": []}
         with httpx.Client(timeout=8, follow_redirects=False, trust_env=False,
                           headers={"Authorization": "Bearer " + key}) as client:
-            hits = _post(client, SEARCH, {"query": QUERY, "limit": 8,
-                                          "sources": [{"type": "web"}], "country": "GB"})["web"]
-            if not isinstance(hits, list):
-                raise ValueError("Malformed search")
+            with activity.start("reader", "search", "Firecrawl"):
+                hits = _post(client, SEARCH, {"query": QUERY, "limit": 8,
+                                              "sources": [{"type": "web"}], "country": "GB"})["web"]
+                if not isinstance(hits, list):
+                    raise ValueError("Malformed search")
             sources = _sources(client, hits)
             return {"status": "found" if sources else "none", "sources": sources}
     except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError):
