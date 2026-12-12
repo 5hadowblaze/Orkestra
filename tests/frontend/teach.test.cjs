@@ -9,7 +9,7 @@ const source = fs.readFileSync(path.join(__dirname, "../../frontend/assets/teach
 function teach(post) {
   const elements = {};
   const $ = id => elements[id] ??= {
-    style:{},replaceChildren(){},focus(){},closest:()=>({classList:{toggle(){}}})
+    style:{},replaceChildren(){},remove(){},focus(){},closest:()=>({classList:{toggle(){}}})
   };
   const context = vm.createContext({
     $, post, window:{}, preview:false, configuredMode:"scripted",

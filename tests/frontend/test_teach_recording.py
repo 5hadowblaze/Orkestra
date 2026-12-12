@@ -62,7 +62,7 @@ def test_recording_review(browser):
     page = browser.new_page(service_workers="block", reduced_motion="reduce")
     page.set_default_timeout(5000)
     page.add_init_script(CAPTURE)
-    requests, errors, pending = [], [], []
+    requests, errors, pending, confirmations = [], [], [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
     html = (ROOT / "index.html").read_text().replace("__PREVIEW__", "0")
     for feature in ("teach", "check", "work", "workspace"):
@@ -85,7 +85,8 @@ def test_recording_review(browser):
         if url.path == "/api/recording":
             pending.append(route)
         elif url.path == "/api/confirm-steps":
-            route.fulfill(json={"ok": True, "steps": route.request.post_data_json["steps"]})
+            confirmations.append(route.request.post_data_json)
+            route.fulfill(json={"ok": True, "steps": confirmations[-1]["steps"]})
         else:
             route.abort()
 
@@ -142,6 +143,9 @@ def test_recording_review(browser):
         assert not pending
         route = analyse()
         body = route.request.post_data_json
+        times = body["frame_timestamps_ms"]
+        assert len(times) == len(body["frames"]) and times == sorted(set(times))
+        assert all(0 <= ms < page.eval_on_selector("#clipPlayer", "v=>v.duration*1000") for ms in times)
         assert body["frames"] and not body["narration"] and body["origin"] == "recording"
         assert page.evaluate("""async ([url,i])=>{
             const image=new Image(); image.src=url; await image.decode();
@@ -166,6 +170,7 @@ def test_recording_review(browser):
         route.fulfill(json={"ok": True, "learned": {"steps": [step], "job": "Review inventory", "origin": "recording"}})
         page.wait_for_selector("#stepList li")
         assert page.input_value("#stepList textarea") == step
+        assert "No matching timestamp" in page.inner_text(".stepFrame")
         assert page.evaluate("revoked.length") == index+1
         if not index:
             page.click("#againBtn")
@@ -219,13 +224,48 @@ def test_recording_review(browser):
     assert not page.locator("#stepList li").count()
     uploaded = analyse()
     assert uploaded.request.post_data_json["origin"] == "upload"
-    uploaded.fulfill(json={"ok": True, "learned": {"steps": ["Restock"], "origin": "upload"}})
+    ms = uploaded.request.post_data_json["frame_timestamps_ms"][0]
+    # Stub only the separately tested decoder. Use the actual uploaded sample JPEG.
+    page.evaluate("""jpeg=>{
+        const blob=new Blob([Uint8Array.from(atob(jpeg.split(",")[1]),c=>c.charCodeAt(0))],{type:"image/jpeg"});
+        window.captures=[];
+        window.OrkestraStepFrames={capture:async(file,time,{signal})=>{
+            captures.push([file===window.upload,time,signal.aborted]);
+            return blob;
+        }};
+    }""", uploaded.request.post_data_json["frames"][0])
+    uploaded.fulfill(json={"ok": True, "learned": {
+        "steps": ["Restock", "Exclude me", "Check stock"], "origin": "upload", "walkthrough_id": "upload1",
+        "step_details": [{"text": "Restock", "timestamp_ms": ms},
+                         {"text": "Mismatched", "timestamp_ms": ms},
+                         {"text": "Check stock", "timestamp_ms": ms + 10000}]}})
     page.wait_for_selector("#okBtn")
     assert "Your uploaded video" in page.inner_text(".stepOrigin")
+    page.wait_for_selector("#stepFrame0 img")
+    assert page.locator("#stepList img").count() == 1
+    assert page.evaluate("captures") == [[True, ms, False]]
+    assert page.eval_on_selector("#learnedBody", "el=>el.scrollWidth<=el.clientWidth")
+    page.fill("#stepText0", "Restock shelves")
+    for i in range(3):
+        page.uncheck(f"#include{i}")
+    assert page.is_disabled("#okBtn")
+    page.press("#include0", "Space")
+    assert page.input_value("#stepText0") == "Restock shelves"
+    page.check("#include2")
+    page.click("#later0")
+    page.click("#later1")
+    assert page.locator("#stepList li").nth(2).locator("img").count() == 1
+    page.click("#addStep")
+    assert page.is_disabled("#okBtn")
+    page.keyboard.type("Close the list")
     page.click("#okBtn")
     page.wait_for_selector("#useClaimsDemo")
     assert not page.is_checked("#useClaimsDemo") and page.is_disabled("#runBtn")
     assert "/api/saved-recording" not in requests and "/api/run" not in requests
+    assert confirmations[-1] == {"steps": ["Check stock", "Restock shelves", "Close the list"],
+                                 "step_indices": [2, 0, None], "learned": {"walkthrough_id": "upload1"}}
+    assert "Exclude me" not in page.inner_text("#stepList")
+    assert page.locator("#stepList img").count() == 1 and not page.locator("#addStep").count()
     assert page.evaluate("revoked.length") == 5
     page.click("#teachAnother")
     page.evaluate("""() => {
@@ -237,7 +277,7 @@ def test_recording_review(browser):
     page.wait_for_selector("#clipPlayer")
     page.click("#retakeClip")
     page.wait_for_selector("#doneBtn")
-    assert page.evaluate("revoked.length") == 6
+    assert page.evaluate("revoked.length") == 7
     page.evaluate("window.dispatchEvent(new Event('pagehide'))")
     assert page.evaluate("tracks.every(t=>t.readyState==='ended')")
     assert not errors

@@ -6,6 +6,7 @@ function note(html,warn){
 
 function clearWalkthrough(){
   walkthroughRevision++;
+  releaseStepFrames();
   // Don't let navigation revive the last walkthrough while this one is being reviewed.
   for(const page of ["learned","check","work"]){
     reached.delete(page);
@@ -16,6 +17,7 @@ function clearWalkthrough(){
   window.jobName="";
   $("crumb").textContent="Show the job";
   $("learnedBody").replaceChildren();
+  $("reviewInstructions").hidden=false;
   renderMode(configuredMode);
 }
 
@@ -191,7 +193,10 @@ $("upFile").onchange=e=>{
   e.target.value="";
   if(file&&!clip&&!preview)reviewClip(beginClip(),file);
 };
-window.addEventListener?.("pagehide",discardClip);
+window.addEventListener?.("pagehide",()=>{
+  discardClip();
+  releaseStepFrames();
+});
 
 // Sample a separate decoder so a seek in the player cannot change the evidence.
 async function readFrames(c){
@@ -310,8 +315,10 @@ async function loadWalkthrough(recording,owner){
   if(recording && (r.learned.origin==="sample" || (r.learned.origin && r.learned.origin!==recording.origin))){
     return note("The result did not match this clip. Please retry analysis.",true);
   }
+  const video=owner?.video;
   if(owner)discardClip();
   show(r.learned,recording ? recording.origin||"recording" : "sample");
+  if(video)loadStepFrames(video,recording.frame_timestamps_ms,r.learned);
 }
 
 function approvedActions(walkthrough,sample){
@@ -355,7 +362,7 @@ function show(l,origin){
   const never=l.visible_but_never_opened||[];
   window.jobName=cap(l.job||"The job");
   $("crumb").textContent=window.jobName;
-  $("learnedBody").innerHTML=`<p class="stepOrigin">${label} · ${sample?"Prewritten steps and narration":"Steps inferred from this clip"}</p>
+  $("learnedBody").innerHTML=`<p class="stepOrigin">${label} · ${sample?"Prewritten steps and narration · No video":"Steps inferred from this clip"}</p>
     <h2>${esc(window.jobName)}</h2>
     <div class="stepTools"><span id="stepCount" role="status"></span><button id="addStep">+ Add step</button></div>
     <ol class="steps" id="stepList"></ol>`
@@ -383,6 +390,67 @@ function show(l,origin){
 function teachAgain(){
   clearWalkthrough();
   go("teach");
+}
+
+// The review owns only local image URLs. Never keep media in learned or the confirmation.
+let stepFrames=null;
+function releaseStepFrames(){
+  if(!stepFrames)return;
+  stepFrames.cancel.abort();
+  for(const url of stepFrames.urls.values())URL.revokeObjectURL(url);
+  for(const index of stepFrames.times.keys()){
+    const slot=$("stepFrame"+index);
+    if(slot)slot.textContent="Screenshot unavailable";
+  }
+  stepFrames=null;
+}
+
+function displayFrame(slot,url,ms){
+  const time=Math.floor(ms/60000)+":"+((ms%60000)/1000).toFixed(3).padStart(6,"0");
+  const image=document.createElement("img");
+  image.alt="Walkthrough at "+time;
+  image.src=url;
+  const caption=document.createElement("span");
+  caption.textContent=time;
+  slot.replaceChildren(image,caption);
+}
+
+async function loadStepFrames(video,offsets,l){
+  const details=l.step_details;
+  if(!Array.isArray(details)||details.length!==l.steps.length||!Array.isArray(offsets))return;
+  const times=new Map();
+  details.forEach((detail,i)=>{
+    const ms=detail?.timestamp_ms;
+    if(detail?.text===l.steps[i]&&Number.isSafeInteger(ms)&&ms>=0&&offsets.includes(ms)){
+      times.set(i,ms);
+      $("stepFrame"+i).textContent="Loading screenshot…";
+    }
+  });
+  if(!times.size)return;
+  const state=stepFrames={times,urls:new Map(),loading:true,cancel:new AbortController()};
+  const {signal}=state.cancel;
+  try{
+    if(!window.OrkestraStepFrames)await import("/assets/step-frames.js");
+    if(signal.aborted)return;
+    await Promise.all([...times].map(async ([index,ms])=>{
+      const image=await window.OrkestraStepFrames.capture(video,ms,{signal}).catch(()=>null);
+      if(signal.aborted)return;
+      const slot=$("stepFrame"+index);
+      if(!slot)return; // Excluded during capture.
+      if(!image)return;
+      const url=URL.createObjectURL(image);
+      state.urls.set(index,url);
+      displayFrame(slot,url,ms);
+    }));
+  }catch{
+    // A decoder or asset failure must never block editing and approval.
+  }finally{
+    state.loading=false;
+    if(!signal.aborted)for(const index of times.keys()){
+      const slot=$("stepFrame"+index);
+      if(slot&&!state.urls.has(index))slot.textContent="Screenshot unavailable";
+    }
+  }
 }
 
 function reviewSteps(l,sample){
@@ -418,8 +486,18 @@ function reviewSteps(l,sample){
           <button id="earlier${i}" aria-label="Move step ${i+1} earlier" title="Move earlier" ${i===0?"disabled":""}>↑</button>
           <button id="later${i}" aria-label="Move step ${i+1} later" title="Move later" ${i===cards.length-1?"disabled":""}>↓</button>`}
         </div>
+        ${sample?"":card.index===null?`<div class="stepFrame">Added by you · No screenshot</div>`:
+          `<div class="stepFrame" id="stepFrame${card.index}">${stepFrames?.times.has(card.index)?(stepFrames.loading?"Loading screenshot…":"Screenshot unavailable"):"No matching timestamp"}</div>`}
         ${confirmed?`<p>${esc(card.text)}</p>`:`<textarea id="stepText${i}" aria-label="Step ${i+1} description" rows="3" placeholder="Describe this step"></textarea>`}
       </li>`).join("");
+    if(stepFrames)for(const [index,url] of stepFrames.urls){
+      const slot=$("stepFrame"+index);
+      if(slot)displayFrame(slot,url,stepFrames.times.get(index));
+      else{
+        URL.revokeObjectURL(url);
+        stepFrames.urls.delete(index);
+      }
+    }
     if(!confirmed)cards.forEach((card,i)=>{
       const field=$("stepText"+i),box=$("include"+i);
       field.value=card.text;
@@ -456,12 +534,17 @@ function reviewSteps(l,sample){
       $("runNote").innerHTML=`<div class="note warn">${esc(r?.error||"Could not confirm the steps. Check your connection and try again.")}</div>`;
       return;
     }
-    confirmed=add.hidden=true;
+    confirmed=true;
+    add.remove();
+    $("reviewInstructions").hidden=true;
     cards=picked;
     cards.forEach((card,i)=>card.text=steps[i]);
     render();
     l.steps=steps;
-    delete l.step_details;
+    l.step_details=cards.map(({text,index})=>{
+      const ms=stepFrames?.times.get(index);
+      return ms===undefined?{text}:{text,timestamp_ms:ms};
+    });
     approvedActions(l,sample);
   };
   render();

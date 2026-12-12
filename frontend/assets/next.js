@@ -33,8 +33,8 @@
     const c=p?current(p):null,buttons=c?(c.buttons||[]).filter(usable).slice(0,2):[];
     const show=!!c&&(c.jump?usable(c.group.querySelector("button")||c.group):buttons.length>0)&&!inView(c.group);
     const next=show?[p,c.hint,c.jump?c.label:buttons.map(b=>b.textContent+"|"+b.className).join(";")].join("~"):"";
-    if(next===sig)return;
     if(show)bar.style.left=Math.max(0,main.getBoundingClientRect().left)+"px";
+    if(next===sig)return;
     sig=next;bar.hidden=!show;document.body.classList.toggle("has-next",show);
     if(!show)return;
     const nav=document.querySelector(`.side a.nav[data-page="${p}"] span`);

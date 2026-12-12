@@ -4,7 +4,7 @@ Three teammates can use several coding assistants in parallel. Read [AGENTS.md](
 
 ## What to demonstrate
 
-1. **Teach.** Show a clerk processing a fictional claim. The Watcher extracts steps and spoken rules from the walkthrough. Correct and approve the steps. Supply the team's handbook link.
+1. **Teach.** Show a clerk processing a fictional claim. The Watcher extracts steps and spoken rules from the walkthrough. Edit the steps, uncheck unrelated actions and approve the selection. Supply the team's handbook link.
 2. **Investigate.** The Explorer reads the insurer graph. Five detective seats propose explanations. Code tests each hypothesis on history. A Conductor can ask a model for the next move within fixed limits. Show the top guess and a rejected alternative.
 3. **Try to break the rule.** Five testing seats propose unusual claims. The test harness uses a TuringDB draft, checks expected outcomes independently and retests repairs. Show a worked example such as a missing investigation end date. Show unresolved failures honestly.
 4. **Decide.** The Reader verifies handbook quotations. The Questioner asks whether to enable the hold. Explain caught payments, missed cases, false holds and any remaining uncertainty. A person chooses. Only yes enables the new rule.
@@ -13,6 +13,12 @@ Three teammates can use several coding assistants in parallel. Read [AGENTS.md](
 The design brief describes 17 agents. The implementation mixes model calls, deterministic code and conditional stages. Use the active event feed to describe a particular run. Only the open-investigation rule is connected to the demo desk's hold gate.
 
 Check the top bar before presenting. Green **Live AI confirmed** means a vision model read the new recording or Orkestra scored a live model’s proposal for this check. Each check starts fresh. A configured model alone stays grey. Amber **Scripted mode** means the agents use prewritten replies while code checks the records. Blue **Local preview** means the investigation is simulated. If the bar says **Mode unknown**, verify the server before describing the run.
+
+### Review a walkthrough
+
+For a recording or upload, choose **Analyse recording** to send sampled frames and any audio. Check each action against its timestamped screenshot. The browser reads that image from the local video at the sampled time the Watcher linked to the step. A missing match or unavailable screenshot leaves the text editable. The built-in sample has no video.
+
+Try editing a step, unchecking it and checking it again. Its wording and screenshot stay together when you move it with the arrows. **Add step** creates a manual step without a screenshot. **Approve selected steps** sends only the checked actions in their displayed order. For your own clip, testing the fixed Harbourline workflow still requires a separate opt-in.
 
 ### Rehearse the Questioner
 
