@@ -1,0 +1,75 @@
+/* Sola-style refresh and motion. Loaded last so it can restyle the shared shell without touching feature CSS.
+   Every animation is switched off for people who ask for reduced motion. */
+:root{--ease:cubic-bezier(.22,1,.36,1);--canvas:#F6F7F9}
+
+/* ---------- shell: one quiet canvas, a sticky sidebar, pill buttons ---------- */
+.app.on{background:var(--canvas)}
+.app > .bar{background:rgba(252,252,252,.82);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px)}
+.side{position:sticky;top:calc(var(--mode-height,0px) + 63px);align-self:start;height:calc(100vh - var(--mode-height,0px) - 63px);overflow-y:auto;background:var(--canvas);border-right:1px solid #E6E8EC}
+main{background:var(--canvas)}
+.side a.nav{transition:background .25s var(--ease),border-color .25s var(--ease),box-shadow .25s var(--ease),transform .25s var(--ease)}
+.side a.nav.reached:hover{background:#fff;transform:translateX(2px)}
+.side a.nav.on{background:#fff;border-color:#E1E5EB;box-shadow:0 1px 2px rgba(16,24,40,.04),0 6px 18px rgba(16,24,40,.06)}
+.side a.nav.on i{background:#111;box-shadow:0 0 0 4px #E8E8E6}
+button,a.btn{border-radius:999px;transition:transform .2s var(--ease),box-shadow .2s var(--ease),background .2s,border-color .2s}
+button:not(:disabled):hover,a.btn:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(16,24,40,.08)}
+button:not(:disabled):active{transform:translateY(0) scale(.98)}
+button.big{border-radius:999px}
+#welcome .top button{border-radius:999px}
+.panel{border:1px solid #E6E8EC;border-radius:18px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 12px 32px rgba(16,24,40,.05)}
+h1.t{font-size:clamp(30px,3vw,44px);letter-spacing:-.04em;font-weight:400}
+.facts{background:var(--canvas)}
+.ws-stats>div{border-color:#E6E8EC;border-radius:16px;transition:transform .3s var(--ease),box-shadow .3s var(--ease)}
+.ws-stats>div:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(16,24,40,.07)}
+.ws-stats{flex-wrap:wrap}.ws-stats .ws-host{margin-left:0}
+@media(min-width:1500px){.ws-stats .ws-host{margin-left:auto}}
+
+/* ---------- page change: each step slides up into place ---------- */
+.page.on{animation:pageIn .55s var(--ease) both}
+@keyframes pageIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.page.on > *{animation:rise .6s var(--ease) both}
+.page.on > *:nth-child(2){animation-delay:.05s}.page.on > *:nth-child(3){animation-delay:.1s}
+.page.on > *:nth-child(4){animation-delay:.15s}.page.on > *:nth-child(5){animation-delay:.2s}.page.on > *:nth-child(n+6){animation-delay:.25s}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+/* ---------- staggered reveals marked by motion.js ---------- */
+.mx-in{animation:rise .5s var(--ease) both;animation-delay:calc(var(--i,0) * 45ms)}
+.mx-flash{animation:flash 1.2s var(--ease)}
+@keyframes flash{0%{background:#EAF1FF}100%{background:transparent}}
+.mx-pop{animation:pop .45s var(--ease)}
+@keyframes pop{0%{transform:scale(.92)}60%{transform:scale(1.04)}100%{transform:none}}
+
+/* the activity story and agent map */
+#story li.new{animation:rise .5s var(--ease) both}
+.map .node{transition:opacity .45s var(--ease),transform .45s var(--ease),box-shadow .3s,border-color .3s}
+.map .node.hid{opacity:0;transform:translate(-50%,-50%) scale(.85)}
+.map .node.active{box-shadow:0 0 0 6px rgba(36,86,230,.12),0 10px 26px rgba(16,24,40,.12)}
+.map path.hot{stroke-dasharray:6 6;animation:march .8s linear infinite}
+@keyframes march{to{stroke-dashoffset:-24}}
+.banner{animation:rise .5s var(--ease) both}
+
+/* the next-step bar glides in */
+#nextBar:not([hidden]){animation:barIn .45s var(--ease) both;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+@keyframes barIn{from{opacity:0;transform:translateY(100%)}to{opacity:1;transform:none}}
+
+/* landing: hero words lift in, cards reveal on scroll */
+#welcome h1,#welcome .left p,#welcome .left .big,#welcome .ws-built,#welcome .win{animation:rise .9s var(--ease) both}
+#welcome .left p{animation-delay:.12s}#welcome .left .big{animation-delay:.22s}#welcome .ws-built{animation-delay:.32s}#welcome .win{animation-delay:.18s}
+#welcome .how h2,.hc{opacity:0;transform:translateY(24px);transition:opacity .8s var(--ease),transform .8s var(--ease),box-shadow .3s}
+#welcome .how h2.mx-seen,.hc.mx-seen{opacity:1;transform:none}
+.hc{transition-delay:calc(var(--i,0) * 80ms)}
+.hc:hover{box-shadow:0 18px 40px rgba(16,24,40,.08)}
+.ws-logo img{transition:transform .3s var(--ease)}.ws-logo:hover img{transform:rotate(-6deg) scale(1.08)}
+
+/* agent tracker: working rows glow, state chips pop when they change */
+.ws-table tr td{transition:background .4s}
+.ws-table tr.working td{background:#F3F7FF}
+.ws-table tr.working td:first-child{box-shadow:inset 3px 0 0 var(--play)}
+.ws-state{transition:background .3s,color .3s}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  #welcome .how h2,.hc{opacity:1;transform:none}
+}
+@media (max-width:760px){.side{position:static;height:auto}}
+.facts{position:relative;z-index:6}
