@@ -1,0 +1,127 @@
+"""Evidence, policy retrieval and the event feed."""
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from fastapi import APIRouter
+
+from . import runtime
+from .runtime import PREVIEW, board, flow, _key
+
+router = APIRouter(tags=["check"])
+
+FINDING_FOR_JOB = "f_hold"      # which flagged records this job is tested against. One job, one set, for now.
+lock, db_lock = threading.Lock(), threading.Lock()
+
+
+# ---- the company's records ---------------------------------------------------------------------------
+def _db_has_graph() -> bool:
+    from orkestra.db import Graph
+    try:
+        return int(Graph("insurance_claims").q("MATCH (p:ClaimPayment) RETURN count(p) AS n").iloc[0]["n"]) > 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def ensure_db() -> bool:
+    """Start TuringDB in this container and load the insurer, once. True when the records answer."""
+    with db_lock:
+        if _db_has_graph():
+            flow["db"] = "ready"
+            return True
+        data, log = Path(os.getenv("ORKESTRA_DATASETS", "/root/datasets")), []
+        try:
+            r = subprocess.run(["turingdb", "start", "-turing-dir", str(data / ".turing"), "-p", "6666", "-i", "127.0.0.1", "-demon"],
+                               cwd=data, capture_output=True, text=True, timeout=60)
+            log.append("start: " + (r.stdout + r.stderr)[-150:])
+            time.sleep(4)
+            r = subprocess.run([sys.executable, "scripts/load_graphs.py", "--port", "6666", "insurance_claims"],
+                               cwd=data, capture_output=True, text=True, timeout=600)
+            log.append("load: " + (r.stdout + r.stderr)[-300:])
+        except Exception as exc:  # noqa: BLE001
+            log.append(f"error: {exc}")
+        ok = _db_has_graph()
+        flow["db"], flow["note"] = ("ready", "") if ok else ("failed", " | ".join(log)[-600:])
+        return ok
+
+
+def _warm():
+    if ensure_db():
+        try:
+            from orkestra.db import Graph
+            from orkestra.discover import neighbours
+            neighbours(Graph("insurance_claims"), "ClaimPayment")
+        except Exception:  # noqa: BLE001
+            pass
+
+
+if PREVIEW:
+    flow["db"] = "preview"
+else:
+    threading.Thread(target=_warm, daemon=True).start()
+
+
+def _run_orchestra(procedure: dict, live: bool):
+    from orkestra.board import Board
+    b = Board(sink=lambda e: board["entries"].append(json.loads(json.dumps(e, default=str))))
+    try:
+        if PREVIEW:
+            from backend.preview import simulate
+            res = simulate(procedure, b)
+        else:
+            from orkestra.model import Ensemble, ScriptedModel
+            from orkestra.orchestra import run
+            if not ensure_db():
+                b.post("conductor", "error", "The company's records are not reachable, so nothing can be tested. " + flow["note"])
+                return
+            if live:
+                os.environ.setdefault("FEATHERLESS_API_KEY", _key())
+            res = run(procedure, FINDING_FOR_JOB, Ensemble() if live else ScriptedModel(), b)
+        if res.get("question"):
+            flow["question"] = {"job": procedure["job"], "spoken": res["question"], "if_yes": res.get("rule", "")}
+    except Exception as exc:  # noqa: BLE001
+        b.post("conductor", "error", f"The run stopped: {str(exc)[:200]}")
+    finally:
+        board["running"] = False
+
+
+def _rules_url(url) -> str | None:
+    """A link to written rules, if the person gave one. Only ordinary web links are accepted."""
+    url = str(url or "").strip()
+    if url.startswith("https://") or (os.getenv("ORKESTRA_ALLOW_LOCAL") and url.startswith("http://127.0.0.1")):
+        return url[:400]
+    return None
+
+
+@router.post("/api/run")
+def api_run(body: dict | None = None):
+    with lock:
+        if board["running"]:
+            return {"ok": False, "error": "A run is already going."}
+        if not flow["confirmed"] or not flow["learned"]:
+            return {"ok": False, "error": "Confirm the steps before starting a run."}
+        learned = flow["learned"]
+        job = str(learned.get("job") or "the job").strip().rstrip(".")
+        procedure = {"rules_url": _rules_url((body or {}).get("rules_url")),
+                     "job": job[0].upper() + job[1:], "company": "insurance_claims", "record": "ClaimPayment",
+                     "date": "issued_date", "steps": learned.get("steps", [])}
+        live = bool(_key()) and not (body or {}).get("scripted")
+        board.update(run=board["run"] + 1, entries=[], running=True)
+        flow.update(question=None, answer=None)
+    try:
+        if not runtime.desk("/api/reset", {}).get("ok"):
+            raise RuntimeError("Reset declined")
+    except Exception:
+        board["running"] = False
+        return {"ok": False, "error": "The demo desk could not reset. Check its URL and retry."}
+    threading.Thread(target=_run_orchestra, args=(procedure, live), daemon=True).start()
+    return {"ok": True, "run": board["run"], "model": "live" if live else "scripted"}
+
+
+@router.get("/api/board")
+def api_board(since: int = 0):
+    return {"run": board["run"], "running": board["running"], "entries": board["entries"][since:], "answer": flow["answer"]}

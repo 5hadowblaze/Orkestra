@@ -1,0 +1,52 @@
+# Orkestra · Four-hour demo plan
+
+Three teammates can use several coding assistants in parallel. Read [AGENTS.md](AGENTS.md) for the ten-minute Git routine. Treat these as tasks anyone can take across the stack. Use open PRs and current issues for assignments.
+
+## What to demonstrate
+
+1. **Teach.** Show a clerk processing a fictional claim. The Watcher extracts steps and spoken rules from the walkthrough. Correct and approve the steps. Supply the team's handbook link.
+2. **Investigate.** The Explorer reads the insurer graph. Five detective seats propose explanations. Code tests each hypothesis on history. A Conductor can ask a model for the next move within fixed limits. Show the top guess and a rejected alternative.
+3. **Try to break the rule.** Five testing seats propose unusual claims. The test harness uses a TuringDB draft, checks expected outcomes independently and retests repairs. Show a worked example such as a missing investigation end date. Show unresolved failures honestly.
+4. **Decide.** The Reader verifies handbook quotations. The Questioner asks whether to enable the hold. Explain caught payments, missed cases, false holds and any remaining uncertainty. A person chooses. Only yes enables the new rule.
+5. **Work.** After a separate start action, show a browser worker handling one claim and a second visual check if available. Process the remaining queue. Explain what was paid, returned or held. Show the audit and the dry-run comparison.
+
+The design brief describes 17 agents. The implementation mixes model calls, deterministic code and conditional stages. Use the active event feed to describe a particular run. Only the open-investigation rule is connected to the demo desk's hold gate.
+
+## Partner checks
+
+| Partner | Job | Evidence and fallback |
+| --- | --- | --- |
+| TuringDB | Linked history, scoring and draft tests | Confirm the insurer graph and actual run events. Preview uses simulated events. |
+| Modal | Host app, browser, sample documents and payment service | Check your own deployment and desk URL. Local rehearsal works without Modal. |
+| fal | Transcribe narrated video uploads | Check `learned.transcribed_by`. Local Whisper can take over. Live recording uses the browser. |
+| Firecrawl | Retrieve an HTTPS handbook | Inspect the written event's `via` field and verified quotes. A direct read is a different retrieval path. |
+| PolyAI | Optional outbound call to explain and ask the question | The app exposes the question and answer endpoints. Browser speech does not establish a phone connection. Verify provider access, authenticated callbacks and run binding before attempting a consented test. Otherwise use the on-screen decision. |
+| Brox and VASA PANO | Optional product feedback and design references | Use during development if helpful. Keep both out of the critical demo path. |
+
+The Watcher, ensemble and worker also need a compatible model service. Check access early. Do not rely on an event credit or a configured key as evidence of a successful call.
+
+## Four hours from the actual team kickoff
+
+| Elapsed | Target |
+| --- | --- |
+| 0–15 min | Rehearse once from a shared baseline. Check live keys, graph and warm-up time. Agree on one example claim. |
+| 15–60 min | Work in parallel on capture, verified evidence and human review. A fourth assistant can test the complete path, deployment and fallback in a separate checkout. Merge the first working slices. |
+| 60–150 min | Prove live paths, prioritising a verified handbook quote, one tested repair and a visible worker decision. Drop phone calls if access is blocked after 15 minutes. |
+| 150–195 min | Stop adding providers. Pair on failures, check the audit and record a fallback demo. |
+| 195–240 min | Freeze the demo commit, rehearse twice and submit with time to spare. |
+
+## Rehearse locally
+
+From [setup](README.md) run `python -m backend.preview`. Open the [start](http://127.0.0.1:8765/app), [Teach](http://127.0.0.1:8765/app?start=teach), [Check](http://127.0.0.1:8765/app?start=check) or [Work](http://127.0.0.1:8765/app?start=work) view. Check and Work start a simulated run and reset that instance's queue. Work stops at the question. Run one session per instance. Preview does not place calls or use live models.
+
+Try now → Use sample walkthrough → confirm → Run Orkestra → Approve the rule → Put it to work → work the queue. On a fresh run, repeat with **Keep the job as taught**.
+
+| Scenario | Paid | Sent back | Held | Incorrect payments |
+| --- | ---: | ---: | ---: | ---: |
+| Preview, hold enabled | 17 | 5 | 2 | 0 |
+| Preview, original taught workflow | 19 | 5 | 0 | 2 |
+| Click copier, dry-run comparison | 24 | 0 | 0 | 7 |
+
+These are the bundled queue's expected results. The click copier ignores approval status, unlike the taught workflow. The preview uses 100 simulated history records. Never present them as a live backtest.
+
+**Historical evidence.** In the supplied [raw runs](bench/runs.jsonl) for the investigation rule, all five caught 144 of 144 flagged payments with zero false holds among 15,452 others. Four of five also passed the stress tests. One had two unresolved counterexamples. These are pre-event benchmarks, not a claim about the current build. Consult [the results](bench/RESULTS.md) and report any fresh run separately.

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en" data-desk="__DESK_URL__" data-preview="__PREVIEW__">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orkestra</title>
+<link rel="stylesheet" href="/assets/styles.css">
+
+<link rel="stylesheet" href="/assets/teach.css">
+<link rel="stylesheet" href="/assets/check.css">
+<link rel="stylesheet" href="/assets/work.css">
+
+<aside id="previewLabel">Local preview · Simulated agents</aside>
+<section id="welcome">
+  <div class="sky" aria-hidden="true"><svg preserveAspectRatio="none" viewBox="0 0 1200 800"><defs>
+    <filter id="cloud" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.0045 0.009" numOctaves="5" seed="11"/>
+      <feColorMatrix values="0 0 0 0 0.69  0 0 0 0 0.76  0 0 0 0 0.86  1.9 0 0 0 -0.78"/><feGaussianBlur stdDeviation="2.2"/></filter>
+    <filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="4"/>
+      <feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1.5 0 0 0 -0.72"/></filter></defs>
+    <rect width="1200" height="800" filter="url(#cloud)"/><rect width="1200" height="800" filter="url(#grain)" opacity=".55"/></svg></div>
+  <div class="top"><div class="mark"><svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12.5V21M12 12.5L5.5 5M12 12.5L18.5 5" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><circle cx="12" cy="3.6" r="1.9" fill="currentColor"/></svg>Orkestra</div><button class="primary" id="tryBtn">Try now</button></div>
+  <div class="in">
+    <div class="left">
+      <h1>Teach it once.<br>Done right forever.</h1>
+      <p>Show Orkestra a task once. Its agents test what they learned on your own history before they do the work.</p>
+
+    </div>
+    <div class="win" aria-hidden="true">
+      <div class="bar"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i><span style="margin-left:8px" id="heroTitle">The orchestra at work</span><span class="chip" id="heroChip">Running</span></div>
+      <div class="body orch" id="heroRows"><div class="ostage" id="heroStage"><svg viewBox="0 0 100 100" preserveAspectRatio="none" id="heroWires"></svg><div class="onode lead" style="left:50%;top:50%"><b>Conductor</b></div><div class="osec l">Detectives</div><div class="osec r">Attackers</div></div><div class="ocap" id="heroCap"></div></div>
+    </div>
+  </div>
+  <div class="how"><div class="wrap">
+    <h2>How it works</h2>
+    <div class="cards">
+      <div class="hc"><div class="art" aria-hidden="true">
+          <div class="mini pill" style="padding:6px 8px 6px 12px;font-size:13.5px"><u></u>Recording <s data-timer>00:00</s><b>Done</b></div>
+          <div class="mscr "><div class="mtop"><b>Claim 10482</b><span>Payment queue</span></div>
+            <div class="mtabs"><span>Summary</span><span class="t1">Decision</span><span class="t2">Bank account</span></div>
+            <div class="mbody"><div class="pane p0"><div><span>Claimant</span><b>R. Okafor</b></div><div><span>Claim type</span><b>Rear-end collision</b></div></div>
+              <div class="pane p1"><div><span>Decision</span><b class="ok">Approved</b></div><div><span>Amount approved</span><b>$1,840.00</b></div></div>
+              <div class="pane p2"><div><span>Account holder</span><b>R. Okafor</b></div><div><span>Payment method</span><b>Bank transfer</b></div></div></div>
+            <div class="mfoot"><span class="mbtn">Issue payment</span><span class="mdone">Payment made</span></div>
+            <div class="cur"><svg viewBox="0 0 16 20" width="15" height="19"><path d="M1 1v15l4-3.6 2.6 6 2.4-1-2.6-6H13z" fill="#111" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/></svg><em>You</em></div></div>
+        </div><div class="txt"><i>01</i><h3>Show it the task</h3><p>Do it once on your screen and say why as you go. No setup, no writing things down.</p></div></div>
+      <div class="hc"><div class="art" aria-hidden="true">
+          <div class="mini"><small>Is this right?</small><div class="ls"><div class="an d1"><span>1</span>Open the claim</div><div class="an d2"><span>2</span>Check the decision is approved</div><div class="an d3"><span>3</span>Check the bank account</div><div class="an d4"><span>4</span>Issue the payment</div></div><div class="yn an d5"><b class="press">Yes, these steps are right</b></div></div>
+        </div><div class="txt"><i>02</i><h3>Approve the steps</h3><p>The watcher agent writes down the steps and rules it saw. You correct anything it got wrong.</p></div></div>
+      <div class="hc"><div class="art" aria-hidden="true">
+          <div class="par"><div class="parh"><span>Five detectives at once</span><span>caught</span><span>wrongly held</span></div>
+            <div class="prow win5"><i></i><span class="res">An investigation was open</span><b class="res">1,284</b><b class="res">0</b></div>
+            <div class="prow"><i></i><span class="res">A law firm was involved</span><b class="res">890</b><b class="res">9,400</b></div>
+            <div class="prow"><i></i><span class="res">Shared bank account</span><b class="res">310</b><b class="res">2,100</b></div>
+            <div class="prow"><i></i><span class="res">A complaint came first</span><b class="res">96</b><b class="res">700</b></div>
+            <div class="prow"><i></i><span class="res">Paid within a day</span><b class="res">0</b><b class="res">0</b></div>
+          </div>
+        </div><div class="txt"><i>03</i><h3>Agents search your history</h3><p>Five detective agents look through the company's past records for where this task went wrong before, and each proposes a rule.</p></div></div>
+      <div class="hc"><div class="art" aria-hidden="true">
+          <div class="mini"><small>Rule tested on every past payment</small><div class="nums"><div><strong class="good">1,284 of 1,284</strong><span>bad payments stopped</span></div><div><strong>0</strong><span>good ones held, of 312,650</span></div></div></div>
+        </div><div class="txt"><i>04</i><h3>Backtest the rule</h3><p>Code, not an agent, runs each proposed rule against every past record and keeps the one that stops the most and blocks the least.</p></div></div>
+      <div class="hc"><div class="art" aria-hidden="true">
+          <div class="par atk"><div class="parh"><span>Five attackers, all at once</span><span class="rr"><em class="r1">Round 1</em><em class="r2">Round 2</em></span></div>
+            <div class="prow"><i></i><span class="res">Opened the same day</span><b class="res ok">Held</b></div>
+            <div class="prow"><i></i><span class="res">Closed the day before</span><b class="res ok">Held</b></div>
+            <div class="prow hit"><i></i><span class="res">End date left blank</span><b class="res bad1">Got through</b><b class="res ok2">Held</b></div>
+            <div class="prow"><i></i><span class="res">Two cases, one closed</span><b class="res ok">Held</b></div>
+            <div class="prow"><i></i><span class="res">Opened a day later</span><b class="res ok">Held</b></div>
+            <div class="fixline">Fixer repaired the rule. All tried again.</div>
+          </div>
+        </div><div class="txt"><i>05</i><h3>Attack it</h3><p>Five attacker agents design cases to beat the rule, planted on a safe copy of the data. When one gets through, a fixer agent repairs the rule and they try again.</p></div></div>
+      <div class="hc"><div class="art" aria-hidden="true">
+          <div class="mini line" style="padding:8px 14px"><span>Hold payments under investigation</span><em>Approved</em></div>
+          <div class="mscr agent"><div class="mtop"><b>Claim 10482</b><span>Payment queue</span></div>
+            <div class="mtabs"><span>Summary</span><span class="t1">Decision</span><span class="t2">Bank account</span></div>
+            <div class="mbody"><div class="pane p0"><div><span>Claimant</span><b>R. Okafor</b></div><div><span>Claim type</span><b>Rear-end collision</b></div></div>
+              <div class="pane p1"><div><span>Decision</span><b class="ok">Approved</b></div><div><span>Amount approved</span><b>$1,840.00</b></div></div>
+              <div class="pane p2"><div><span>Account holder</span><b>R. Okafor</b></div><div><span>Payment method</span><b>Bank transfer</b></div></div></div>
+            <div class="mfoot"><span class="mbtn">Issue payment</span><span class="mdone">Payment made</span></div>
+            <div class="cur"><svg viewBox="0 0 16 20" width="15" height="19"><path d="M1 1v15l4-3.6 2.6 6 2.4-1-2.6-6H13z" fill="#111" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/></svg><em>Orkestra</em></div></div>
+        </div><div class="txt"><i>06</i><h3>You decide, then it does the work</h3><p>Orkestra shows you what it found and asks whether to add the new check. Nothing changes without your yes. Then an agent does the work in your real system, clicking through the same screens you used.</p></div></div>
+    </div>
+  </div></div>
+</section>
+
+<div class="app" id="app">
+  <header class="bar">
+    <a class="brand" href="/app"><span class="tile"><svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12.5V21M12 12.5L5.5 5M12 12.5L18.5 5" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><circle cx="12" cy="3.6" r="1.9" fill="currentColor"/></svg></span>Orkestra</a><span class="slash">/</span><span id="crumb">New job</span>
+    <div class="status" id="status"><i></i><span id="statusText">No agents running</span></div>
+  </header>
+  <nav class="side" aria-label="Steps">
+    <div class="sidelabel">Steps</div>
+    <a class="nav" data-page="teach"><i></i><span>Show the job<small>Screen and voice</small></span></a>
+    <a class="nav" data-page="learned"><i></i><span>Approve the steps<small>You correct what it learned</small></span></a>
+    <a class="nav" data-page="check"><i></i><span>Agents check it<small>Tested on your history</small></span></a>
+    <a class="nav" data-page="work"><i></i><span>Put it to work<small>Agents do the job</small></span></a>
+  </nav>
+
+  <main>
+<!-- teach -->
+<!-- check -->
+<!-- work -->
+  </main>
+  <footer class="facts"><div><small>Learns from</small>Your screen and voice</div><div><small>Tested on</small>Your company's own history</div><div><small>Oversight</small>You approve every rule</div></footer>
+</div>
+
+<script src="/assets/api.js"></script>
+<script src="/assets/app.js"></script>
+<script src="/assets/teach.js"></script>
+<script src="/assets/check.js"></script>
+<script src="/assets/work.js"></script>
+<script src="/assets/preview.js"></script>
+</html>

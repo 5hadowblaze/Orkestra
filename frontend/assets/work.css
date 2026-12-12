@@ -1,0 +1,3 @@
+html[data-preview="1"] :is(#screenBtn, #voiceBtn) { display:none }
+#p-work #workTotals { font-variant-numeric:tabular-nums }
+#storyAsk .actions { flex-wrap:wrap }

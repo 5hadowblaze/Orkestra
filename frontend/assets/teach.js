@@ -1,0 +1,90 @@
+/* ---------- 1. record the screen ---------- */
+let stream=null,frames=[],grab=null,t0=0,lastSig="",ear=null,said=[],listening=false;
+function note(html,warn){$("teachNote").innerHTML=html?`<div class="note${warn?" warn":""}">${html}</div>`:""}
+$("recBtn").onclick=async()=>{
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){note("This browser cannot record the screen. Open Orkestra in Chrome on a laptop, or use a saved recording.",true);return}
+  const asked=Date.now();
+  try{stream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:5},audio:false})}catch(e){
+    const quick=Date.now()-asked<400, why=e&&e.name||"unknown";
+    note(quick?`This browser window will not allow screen recording (${why}). Open Orkestra in Google Chrome itself, not inside another app, and try again. On a Mac, Chrome may also need Screen Recording switched on in System Settings, under Privacy and Security.`
+      :`Recording was not started (${why}). Press Record screen again, choose the Chrome Tab option, pick the tab you work in and press Share.`,quick);return}
+  note("");frames=[];lastSig="";t0=Date.now();
+  const v=document.createElement("video");v.srcObject=stream;v.muted=true;await v.play();
+  const c=document.createElement("canvas"),small=document.createElement("canvas");small.width=32;small.height=18;
+  const shoot=()=>{if(!v.videoWidth)return;const w=Math.min(1100,v.videoWidth),h=Math.round(v.videoHeight*w/v.videoWidth);c.width=w;c.height=h;c.getContext("2d").drawImage(v,0,0,w,h);
+    const sx=small.getContext("2d");sx.drawImage(v,0,0,32,18);const d=sx.getImageData(0,0,32,18).data;let sig="";for(let i=0;i<d.length;i+=16)sig+=(d[i]>>4).toString(16);
+    if(sig!==lastSig){lastSig=sig;frames.push(c.toDataURL("image/jpeg",.6))}   // keep a frame only when the screen changed
+    $("recText").textContent=`Recording · ${Math.round((Date.now()-t0)/1000)}s · ${frames.length} screens seen`};
+  grab=setInterval(shoot,700);hear();
+  stream.getVideoTracks()[0].onended=finish;
+  $("teachActions").style.display="none";$("recbar").classList.add("on");
+};
+function hear(){   // Chrome's built-in speech recognition: what you say while you work, as text
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;said=[];$("heard").textContent="";
+  if(!SR){$("heard").textContent="This browser cannot listen, so only the screen is used.";return}
+  ear=new SR();ear.continuous=true;ear.interimResults=true;ear.lang="en-GB";listening=true;
+  ear.onresult=e=>{let live="";for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript.trim();if(e.results[i].isFinal){if(t)said.push(t)}else live=t}
+    $("heard").textContent="Heard: "+(live||said[said.length-1]||"")};
+  ear.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){listening=false;$("heard").textContent="Microphone not allowed, so only the screen is used."}};
+  ear.onend=()=>{if(listening&&stream){try{ear.start()}catch(x){}}};
+  try{ear.start();$("heard").textContent="Listening. Say what you are doing as you go."}catch(x){}}
+$("doneBtn").onclick=finish;
+async function finish(){
+  if(!stream)return;listening=false;try{ear&&ear.stop()}catch(x){}clearInterval(grab);stream.getTracks().forEach(t=>t.stop());stream=null;$("recbar").classList.remove("on");
+  if(!frames.length){$("teachActions").style.display="flex";note("Nothing was recorded. Try again and choose the payments desk tab.",true);return}
+  let pick=frames;if(pick.length>12){const k=(pick.length-1)/11;pick=Array.from({length:12},(_,i)=>frames[Math.round(i*k)])}
+  note(`Watching your recording (${pick.length} screens). This takes about fifteen seconds.`);
+  await new Promise(z=>setTimeout(z,600));   // let the last words arrive
+  const r=await post("/api/recording",{frames:pick,narration:said.join(". ")});
+  if(r.ok){show(r.learned)}else{$("teachActions").style.display="flex";note(esc(r.error),true)}
+}
+/* ---------- 1b. upload a screen video recorded earlier ---------- */
+$("savedBtn").onclick=()=>$("upFile").click();
+$("upFile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
+  $("teachActions").style.display="none";note("Reading your video: "+esc(f.name));
+  const fail=m=>{$("teachActions").style.display="flex";note(m,true)};
+  const v=document.createElement("video");v.muted=true;v.preload="auto";v.src=URL.createObjectURL(f);
+  try{await new Promise((ok,no)=>{v.onloadedmetadata=ok;v.onerror=no;setTimeout(no,15000)})}catch(x){return fail("This browser could not open that video. Record it with Cmd + Shift + 5 on a Mac (a .mov file) or save it as .mp4, then try again.")}
+  const dur=Math.min(v.duration||0,600);if(!dur)return fail("That video has no length. Try another file.");
+  const c=document.createElement("canvas"),small=document.createElement("canvas");small.width=32;small.height=18;let got=[],last="";
+  const step=Math.max(1,dur/150);
+  for(let t=.3;t<dur;t+=step){v.currentTime=t;await new Promise(z=>{v.onseeked=z;setTimeout(z,3000)});if(!v.videoWidth)continue;
+    const w=Math.min(1100,v.videoWidth),h=Math.round(v.videoHeight*w/v.videoWidth);c.width=w;c.height=h;c.getContext("2d").drawImage(v,0,0,w,h);
+    const sx=small.getContext("2d");sx.drawImage(v,0,0,32,18);const d=sx.getImageData(0,0,32,18).data;let sig="";for(let i=0;i<d.length;i+=16)sig+=(d[i]>>4).toString(16);
+    if(sig!==last){last=sig;got.push(c.toDataURL("image/jpeg",.6))}
+    note(`Reading your video: ${Math.round(t/dur*100)}% · ${got.length} screens seen`)}
+  URL.revokeObjectURL(v.src);
+  if(!got.length)return fail("No picture could be read from that video.");
+  let pick=got;if(pick.length>12){const k=(pick.length-1)/11;pick=Array.from({length:12},(_,i)=>got[Math.round(i*k)])}
+  let audio="";note("Reading your voice from the video.");
+  try{const AC=window.AudioContext||window.webkitAudioContext,ctx=new AC(),buf=await ctx.decodeAudioData(await f.arrayBuffer());ctx.close();
+    const n=Math.min(Math.floor(buf.duration*16000),16000*600),off=new OfflineAudioContext(1,n,16000),src=off.createBufferSource();src.buffer=buf;src.connect(off.destination);src.start();
+    const pcm=(await off.startRendering()).getChannelData(0),wav=new DataView(new ArrayBuffer(44+pcm.length*2)),w=(o,t)=>{for(let i=0;i<t.length;i++)wav.setUint8(o+i,t.charCodeAt(i))};
+    w(0,"RIFF");wav.setUint32(4,36+pcm.length*2,true);w(8,"WAVEfmt ");wav.setUint32(16,16,true);wav.setUint16(20,1,true);wav.setUint16(22,1,true);wav.setUint32(24,16000,true);wav.setUint32(28,32000,true);wav.setUint16(32,2,true);wav.setUint16(34,16,true);w(36,"data");wav.setUint32(40,pcm.length*2,true);
+    for(let i=0;i<pcm.length;i++)wav.setInt16(44+i*2,Math.max(-1,Math.min(1,pcm[i]))*32767,true);
+    const u8=new Uint8Array(wav.buffer);let bin="";for(let i=0;i<u8.length;i+=32768)bin+=String.fromCharCode.apply(null,u8.subarray(i,i+32768));audio=btoa(bin)}catch(x){audio=""}
+  note(`Watching your video (${pick.length} screens${audio?" and your voice":", no voice found"}). This takes up to a minute.`);
+  let r;try{r=await post("/api/recording",{frames:pick,narration:"",audio})}catch(x){return fail("The video could not be sent. Check the connection and try again.")}
+  if(r.ok){show(r.learned)}else fail(esc(r.error))};
+window.sample=async()=>{const r=await post("/api/saved-recording");if(r.ok)show(r.learned)};
+function show(l){learned=l;note("");$("teachActions").style.display="flex";
+  const never=(l.visible_but_never_opened||[]).filter(x=>!/payments? desk|claims payments|payment queue/i.test(x));
+  window.jobName=cap(l.job||"");if(window.jobName)$("crumb").textContent=window.jobName;$("learnedBody").innerHTML=`<h2>${esc(cap(l.job||"The job"))}</h2><ol class="steps" id="stepList">${(l.steps||[]).map(s=>`<li contenteditable="true" spellcheck="false">${esc(s)}</li>`).join("")}</ol>`
+    +(l.transcribed_by && l.narration ? `<details class="transcript"><summary>Transcript · ${esc(l.transcribed_by)}</summary><p>${esc(l.narration)}</p></details>` : "")
+    +((l.rules_said||[]).length?`<div class="rule"><b>Rules from what you said</b>${l.rules_said.map(x=>`<p>${esc(x)}</p>`).join("")}</div>`:"")
+    +(never.length?`<p class="sublabel">On screen, but you never opened</p><div class="chips">${never.map(x=>`<span>${esc(x)}</span>`).join("")}</div>`:"")
+    +`<p style="color:var(--soft);font-size:13px;margin:16px 0 0">Learned from ${esc(l.source||"a recording")}.</p>
+     <div class="rulelink"><label for="rulesUrl">Written rules for this job, if you have any</label><input id="rulesUrl" type="url" placeholder="Paste a link to the handbook or procedure document (optional)"><small>Orkestra reads it and checks it against what it finds in your history. Leave it empty if nothing is written down.</small></div>
+     <div class="actions" id="learnedActions"><button class="primary" id="okBtn">Yes, these steps are right</button><button id="againBtn">Record again</button></div><div id="runNote"></div>`;
+  $("againBtn").onclick=()=>go("teach");
+  $("okBtn").onclick=async()=>{const steps=[...document.querySelectorAll("#stepList li")].map(li=>li.textContent.trim()).filter(Boolean);
+    const r=await post("/api/confirm-steps",{steps,learned});if(!r.ok){$("runNote").innerHTML=`<div class="note warn">${esc(r.error)}</div>`;return}
+    document.querySelectorAll("#stepList li").forEach(li=>li.contentEditable="false");
+    $("learnedActions").innerHTML=`<div class="banner yes" style="margin:0;width:100%">Steps approved.</div><button class="primary big" id="runBtn">Run Orkestra</button><span style="color:var(--soft)">Its agents now test this job on the company's past records before doing it.</span>`;
+    $("runBtn").onclick=startRun};
+  go("learned")}
+
+
+if (preview) {
+  $("upHint").textContent = "This preview uses saved steps and simulated events. Recording and browser control need the live service.";
+}

@@ -1,0 +1,25 @@
+import re
+from fastapi.testclient import TestClient
+
+
+def test_ui_assets(monkeypatch):
+    monkeypatch.setenv("ORKESTRA_PREVIEW", "1")
+    from backend.server import web
+    with TestClient(web) as app:
+        html = app.get("/app").text
+        assert html == app.get("/").text == app.get("/dashboard").text
+        assert '__DESK_URL__' not in html and 'data-preview="1"' in html
+        files = re.findall(r'(?:href|src)="(/assets/[^"]+)"', html)
+        assert '/assets/styles.css' in files and any(f.endswith('.js') for f in files)
+        for path in files:
+            response = app.get(path)
+            assert response.is_success and response.content
+            assert "__DESK_URL__" not in response.text
+        assert app.get("/assets/inter.woff2").content.startswith(b"wOF2")
+
+        for feature in ("teach", "check", "work"):
+            assert f'id="p-{feature}"' in html
+            assert f"/assets/{feature}.js" in files
+            assert f"/assets/{feature}.css" in files
+            assert f"<!-- {feature} -->" not in html
+        assert files[-1] == "/assets/preview.js"

@@ -1,0 +1,3 @@
+html[data-preview="1"] :is(#recBtn, #savedBtn, .rulelink) { display:none }
+#p-learned .transcript { margin-block: 12px; color: var(--soft) }
+#p-learned .transcript summary { cursor:pointer; font-weight:500; color:var(--ink) }
