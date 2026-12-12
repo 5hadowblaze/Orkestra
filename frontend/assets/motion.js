@@ -1,42 +1,79 @@
-// Motion only: staggered reveals, counting numbers and highlights when something changes.
-// It never clicks, posts or changes what a page says, so the flow and its rules are untouched.
-(function(){
-  if(matchMedia("(prefers-reduced-motion:reduce)").matches)return;
-  const main=document.querySelector("main");
+// Start motion at the event that changes the UI. Polls and DOM replacements aren't events.
+globalThis.deskMotion = (() => {
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const active = new Set();
+  reduced.addEventListener("change", () => {
+    if (reduced.matches) for (const animation of active) animation.cancel();
+  });
 
-  // Landing: reveal the heading and cards as they scroll into view.
-  const seen=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add("mx-seen");seen.unobserve(e.target)}}),{threshold:.15});
-  document.querySelectorAll("#welcome .how h2,.hc").forEach((el,i)=>{el.style.setProperty("--i",i%3);seen.observe(el)});
-
-  // Count a number up from its last value, keeping any text around it ("4 of 4", "$1,200").
-  const last=new Map();   // keyed by page and label, so a re-rendered tile keeps counting from its old value
-  const keyOf=el=>{const pg=el.closest(".page");return (pg?pg.id:"")+"|"+(el.nextElementSibling?el.nextElementSibling.textContent:"")+"|"+[...el.parentElement.parentElement.children].indexOf(el.parentElement)};
-  const busy=new WeakSet();
-  function count(el){
-    const key=keyOf(el);
-    const text=el.textContent,m=text.match(/-?[\d,]*\.?\d+/);if(!m)return;
-    const to=parseFloat(m[0].replace(/,/g,"")),from=last.has(key)?last.get(key):0;last.set(key,to);
-    if(from===to||!isFinite(to))return;
-    const dec=(m[0].split(".")[1]||"").length,pre=text.slice(0,m.index),post=text.slice(m.index+m[0].length),t0=performance.now(),d=700;
-    el.classList.remove("mx-pop");void el.offsetWidth;el.classList.add("mx-pop");
-    busy.add(el);
-    (function step(now){const k=Math.min(1,(now-t0)/d),v=from+(to-from)*(1-Math.pow(1-k,3));
-      el.textContent=pre+v.toLocaleString("en-US",{minimumFractionDigits:dec,maximumFractionDigits:dec})+post;
-      if(k<1&&el.isConnected)requestAnimationFrame(step);else{el.textContent=text;el.dataset.mxv=text;busy.delete(el)}})(t0);
+  function play(element, frames, duration, delay = 0) {
+    if (reduced.matches || !element?.animate) return;
+    const animation = element.animate(frames, {duration, delay, fill: "backwards", easing: "cubic-bezier(.2,.8,.2,1)"});
+    active.add(animation);
+    animation.onfinish = animation.oncancel = () => active.delete(animation);
   }
-  const NUMS=".ws-stats strong,.pair strong,.tally strong,.kpi strong,#workBody strong";
 
-  // Rows and cards that appear get a short stagger. Rows whose content changes get a brief highlight.
-  function reveal(list){let i=0;list.forEach(el=>{if(el.dataset.mx)return;el.dataset.mx="1";el.style.setProperty("--i",Math.min(i++,14));el.classList.add("mx-in")})}
-  const rowsSeen=new WeakMap();
-  function sweep(){
-    const page=main.querySelector(".page.on");if(!page)return;
-    reveal(page.querySelectorAll(".ws-stats>div,.ws-table tbody tr,#learnedBody li,#learnedBody .step,#workBody table tbody tr,#workBody .pair>div"));
-    page.querySelectorAll(NUMS).forEach(el=>{if(!busy.has(el)&&el.dataset.mxv!==el.textContent){el.dataset.mxv=el.textContent;count(el)}});
-    page.querySelectorAll(".ws-table tbody tr").forEach(tr=>{const key=tr.textContent,prev=rowsSeen.get(tr);
-      if(prev!==undefined&&prev!==key){tr.classList.remove("mx-flash");void tr.offsetWidth;tr.classList.add("mx-flash")}rowsSeen.set(tr,key)});
+  function enter(element, delay = 0, distance = 8, duration = 240) {
+    play(element, [
+      {opacity: 0, translate: `0 ${distance}px`},
+      {opacity: 1, translate: "0 0"}
+    ], duration, delay);
   }
-  let queued=false;
-  new MutationObserver(()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;sweep()})}})
-    .observe(main,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["class"]});
+
+  // Let bursts share one emphasis. A count is always the actual value.
+  function highlight(element) {
+    if (reduced.matches || element.getAnimations?.().length) return;
+    play(element, [{scale:"1.09", opacity:.72}, {scale:1, opacity:1}], 210);
+  }
+
+  const shownSteps = new WeakSet();
+  function page(section) {
+    // Keep the shell anchored. Move the whole map with its SVG so coordinates stay local.
+    let delay = 0;
+    for (const part of section.children) {
+      if (part.hidden) continue;
+      if (part.classList.contains("two")) {
+        enter(part.firstElementChild, delay);
+        enter(part.lastElementChild, delay + 36);
+      } else {
+        enter(part, delay, delay ? 10 : 6);
+      }
+      delay = Math.min(108, delay + 36);
+    }
+    const steps = section.querySelector("#stepList");
+    if (steps && !shownSteps.has(steps)) {
+      shownSteps.add(steps);
+      [...steps.children].forEach((row, i) => enter(row, 80 + Math.min(i, 5) * 21, 6));
+    }
+  }
+
+  if (!reduced.matches && "IntersectionObserver" in window) {
+    const cards = new IntersectionObserver(entries => {
+      let delay = 0;
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        cards.unobserve(entry.target);
+        enter(entry.target, delay, 18, 360);
+        delay = Math.min(delay + 50, 100);
+      }
+    });
+    document.querySelectorAll("#welcome .how h2, #welcome .hc").forEach(card => cards.observe(card));
+  }
+  // Optional workspace pages replace whole groups. Compare semantic values
+  // inside each group so unchanged neighbours stay still after a refresh.
+  if ("MutationObserver" in window) {
+    for (const group of document.querySelectorAll(".ws-stats, #agentRows, #claimRows")) {
+      const previous = new Map();
+      new MutationObserver(() => {
+        for (const row of group.children) {
+          const badge = row.querySelector(".ws-state, .ws-tag, strong, .ws-rule");
+          if (!badge) continue;
+          const key = row.cells ? row.cells[0].textContent : row.querySelector("span")?.textContent;
+          if (previous.has(key) && previous.get(key) !== badge.textContent) highlight(badge);
+          previous.set(key, badge.textContent);
+        }
+      }).observe(group, {childList:true});
+    }
+  }
+  return {enter, page, reduced, highlight};
 })();
