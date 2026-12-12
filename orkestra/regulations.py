@@ -8,31 +8,41 @@ from .reader import _plain_text, secret
 
 SEARCH = "https://api.firecrawl.dev/v2/search"
 SCRAPE = "https://api.firecrawl.dev/v2/scrape"
-DOMAINS = ("handbook.fca.org.uk", "www.legislation.gov.uk")
 QUERY = "UK insurer claims handling settlement payment investigation ICOBS 8 Insurance Act 2015"
 FCA = "https://handbook.fca.org.uk/handbook/icobs8/icobs8s1"
 ACT = "https://www.legislation.gov.uk/ukpga/2015/4/section/13A"
 
 
 def _candidate(value):
-    # Resolve indexed variants to current HTML. Never fetch a search-supplied URL.
-    if not isinstance(value, str) or not value.startswith("https://"):
+    # Only Firecrawl sees candidate URLs. The app never connects to a search hit.
+    if (not isinstance(value, str) or len(value) > 2048 or not value.startswith("https://")
+            or "\\" in value or re.search(r"[\s\x00-\x1f\x7f]", value)):
         return None
     try:
         url = urlsplit(value)
     except ValueError:
         return None
-    if url.netloc == DOMAINS[0] and re.fullmatch(
+    host = url.hostname or ""
+    if url.netloc.lower() not in (host, host + ":443") or len(host) > 253:
+        return None
+    labels = host.split(".")
+    if (len(labels) < 2 or not re.fullmatch(r"[a-z]{2,63}|xn--[a-z0-9-]+", labels[-1])
+            or labels[-1] in {"localhost", "local", "internal", "invalid", "test", "onion", "home", "lan"}
+            or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels)):
+        return None
+
+    # Prefer the current provision when a result points to a historical view.
+    if host == urlsplit(FCA).hostname and re.fullmatch(
             r"/handbook/(icobs8(/icobs8s1)?|icobs/8(/1)?(\.html|\.pdf)?)/?", url.path.lower()):
         return FCA
-    if url.netloc == DOMAINS[1] and re.fullmatch(
+    if host == urlsplit(ACT).hostname and re.fullmatch(
             r"/ukpga/2015/4(/section/13a|/body)?/?", url.path.lower()):
         return ACT
+    return url._replace(fragment="").geturl()
 
 
-def _source(url, html):
+def _source(url, text):
     # Require the whole numbered provision, including any intervening qualifications.
-    text = " ".join(_plain_text(html).split())
     if url == FCA:
         title = "FCA Handbook · ICOBS 8.1.1"
         pattern = (r"An insurer must\s*:\s*\(1\)\s*handle claims promptly and fairly"
@@ -58,6 +68,43 @@ def _post(client, endpoint, body):
     return payload["data"]
 
 
+def _read(client, url):
+    page = _post(client, SCRAPE, {"url": url, "formats": ["html"],
+                                  "onlyMainContent": False, "maxAge": 0})
+    meta = page["metadata"]
+    if (meta["sourceURL"] != url or meta["url"] != url or meta["statusCode"] != 200
+            or meta.get("error") or not isinstance(page["html"], str)):
+        raise ValueError("Unverified page")
+    return " ".join(_plain_text(page["html"]).split())
+
+
+def _sources(client, hits):
+    # Keep the two-scrape budget. Prefer primary sources, then search rank.
+    candidates = [_candidate(hit["url"]) for hit in hits[:8]]
+    primary = [url for url in (FCA, ACT) if url in candidates]
+    if len(primary) == 2:
+        return [source for url in primary if (source := _source(url, _read(client, url)))]
+
+    link = next((url for url in candidates if url and url not in primary), None)
+    text = _read(client, link) if link else ""
+    if primary:
+        official = primary[0]
+    elif "handle claims promptly and fairly" in text:
+        official = FCA
+    elif "investigate and assess the claim" in text:
+        official = ACT
+    else:
+        return []
+
+    source = _source(official, _read(client, official))
+    if not source:
+        return []
+    if link and source["quote"] in text:
+        copy = {**source, "url": link, "title": "Copy of " + source["title"]}
+        return [source, copy]
+    return [source]
+
+
 def discover():
     try:
         key = (secret("FIRECRAWL_API_KEY") or "").strip()
@@ -65,23 +112,11 @@ def discover():
             return {"status": "unavailable", "sources": []}
         with httpx.Client(timeout=8, follow_redirects=False, trust_env=False,
                           headers={"Authorization": "Bearer " + key}) as client:
-            hits = _post(client, SEARCH, {"query": QUERY, "limit": 8, "includeDomains": DOMAINS,
+            hits = _post(client, SEARCH, {"query": QUERY, "limit": 8,
                                           "sources": [{"type": "web"}], "country": "GB"})["web"]
             if not isinstance(hits, list):
                 raise ValueError("Malformed search")
-            candidates = {_candidate(hit["url"]) for hit in hits[:8]}
-            sources = []
-            for url in (FCA, ACT):
-                if url not in candidates:
-                    continue
-                page = _post(client, SCRAPE, {"url": url, "formats": ["html"],
-                                              "onlyMainContent": False, "maxAge": 0})
-                meta = page["metadata"]
-                if (meta["sourceURL"] != url or meta["url"] != url or meta["statusCode"] != 200
-                        or meta.get("error") or not isinstance(page["html"], str)):
-                    raise ValueError("Unverified page")
-                if source := _source(url, page["html"]):
-                    sources.append(source)
+            sources = _sources(client, hits)
             return {"status": "found" if sources else "none", "sources": sources}
     except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError):
         return {"status": "unavailable", "sources": []}

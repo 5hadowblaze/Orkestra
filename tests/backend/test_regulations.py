@@ -80,7 +80,7 @@ def test_whole_provisions_from_verified_pages(demo):
 
 def test_untrusted_hits_and_incomplete_text(demo):
     app, requests, responses, _ = demo
-    responses.extend([search("https://handbook.fca.org.uk.fake/handbook/icobs8",
+    responses.extend([search("https://handbook.fca.org.uk.local/handbook/icobs8",
                              "https://user@handbook.fca.org.uk/handbook/icobs8",
                              reg.ACT.replace("https:", "http:"), reg.FCA),
                       page(reg.FCA, RULE.split("unless")[0])])
@@ -101,3 +101,49 @@ def test_failed_or_redirected_page(demo, reply):
     responses.extend([search(reg.FCA), reply])
     assert app.post(PATH, json=GB).json() == {"status": "unavailable", "sources": []}
     assert len(requests) == 2
+
+
+@pytest.mark.parametrize("url, official, quote", [
+    ("https://journal.example.com/claims-guide", reg.FCA, RULE),
+    ("https://law.example.org/cases?section=13A", reg.ACT, SECTION),
+])
+def test_public_search_and_verified_copy(demo, url, official, quote):
+    app, requests, responses, _ = demo
+    responses.extend([search(url + "#section", url), page(url, "<p>" + quote + "</p>"),
+                      page(official, quote)])
+    result = app.post(PATH, json=GB).json()
+    assert "includeDomains" not in json.loads(requests[0].content)
+    assert [json.loads(r.content)["url"] for r in requests[1:]] == [url, official]
+    assert result["status"] == "found"
+    primary, copy = result["sources"]
+    assert primary["url"] == official and copy["url"] == url
+    assert copy["title"].startswith("Copy of ")
+    assert primary["quote"] == copy["quote"] == quote
+
+
+def test_changed_exception_does_not_qualify_as_copy(demo):
+    app, _, responses, _ = demo
+    url = "https://example.com/guide"
+    responses.extend([search(url), page(url, RULE.replace(" unless an exception applies", "")),
+                      page(reg.FCA, RULE)])
+    result = app.post(PATH, json=GB).json()
+    assert [s["url"] for s in result["sources"]] == [reg.FCA]
+    assert result["sources"][0]["quote"] == RULE
+
+
+def test_no_scrapes_for_local_or_unsafe_urls(demo):
+    app, requests, responses, _ = demo
+    responses.append(search("https://127.0.0.1/", "https://[::1]/", "https://localhost/",
+                            "https://foo.internal/", "https://example.com:8080/",
+                            "https://user@example.com/", "http://example.com/", "file:///tmp/example"))
+    assert app.post(PATH, json=GB).json() == {"status": "none", "sources": []}
+    assert len(requests) == 1
+
+
+def test_outside_host_cannot_supply_redirect_or_search_snippet(demo):
+    app, _, responses, _ = demo
+    url = "https://example.org/guide"
+    responses.extend([search(url), page(url, "No provision here."),
+                      search(url), page(url, RULE, url=reg.FCA)])
+    assert app.post(PATH, json=GB).json() == {"status": "none", "sources": []}
+    assert app.post(PATH, json=GB).json() == {"status": "unavailable", "sources": []}
