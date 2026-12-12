@@ -1,6 +1,6 @@
 // The activity ledger is independent of the paced agent story. Never copy
 // server text, identifiers, request bodies or arbitrary metadata into the DOM.
-const activityView = (() => {
+globalThis.activityView = (() => {
   const states = {running:"Running",succeeded:"Succeeded",failed:"Failed",skipped:"Skipped",fallback:"Fallback"};
   const agents = {
     watcher:"Watcher", transcriber:"Transcription", reader:"Reader", regulations:"Regulations",
@@ -20,6 +20,7 @@ const activityView = (() => {
     backtest:"Test on history", draft:"Test draft", guess:"Propose rule", attack:"Test edge case",
     repair:"Repair rule", question:"Prepare question", call:"Request call", payment:"Process claim"
   };
+  const sources = {fca:"FCA Handbook",legislation:"UK legislation",secondary:"Secondary source",handbook:"Handbook"};
   const providers = {
     direct:"Direct", bundled:"Bundled", custom:"Custom", playwright:"Playwright", desk:"Desk",
     firecrawl:"Firecrawl", gemini:"Gemini", fal:"fal", whisper:"Whisper", local:"Local",
@@ -38,7 +39,8 @@ const activityView = (() => {
       const actor=label(agents,item.agent);
       const action=label(actions,item.action);
       const provider=label(providers,item.provider);
-      const operation=action || actor || "Background step";
+      const source=label(sources,item.source);
+      const operation=source && item.action==="scrape" ? source : action || actor || "Background step";
       const context=[action && actor,provider].filter(Boolean).join(" · ");
       const details=[];
       if(Number.isSafeInteger(item.attempt) && item.attempt>0)details.push("Attempt "+item.attempt);
@@ -50,7 +52,7 @@ const activityView = (() => {
   }
 
   function listView(list) {
-    const nodes=new Map();
+    const nodes=new Map(), seen=new Set();
     return entries=>{
       const keep=new Set(entries.map(entry=>entry.id));
       for(const [id,node] of nodes){
@@ -68,9 +70,15 @@ const activityView = (() => {
         parts.forEach((value,i)=>{
           if(row.children[i].textContent!==value)row.children[i].textContent=value;
         });
-        if(row.dataset.state!==state)row.dataset.state=state;
+        if(row.dataset.state!==state){
+          row.dataset.state=state;
+          if(!fresh)globalThis.deskMotion?.highlight(row.children[1]);
+        }
         if(list.children[index]!==row)list.insertBefore(row,list.children[index]||null);
-        if(fresh && list.classList.contains("history"))globalThis.deskMotion?.enter(row,0,4,160);
+        if(!seen.has(id) && list.classList.contains("history") && list.parentElement.open){
+          globalThis.deskMotion?.enter(row,0,4,160);
+        }
+        seen.add(id);
       });
       list.hidden=!entries.length;
     };
@@ -91,7 +99,7 @@ const activityView = (() => {
       const failures=entries.filter(e=>e.state==="failed").length;
       const latest=entries.filter(e=>e.state!=="running").reverse();
       const text=message || (entries.length ?
-        [running.length ? running.length+" running" : "No steps running", failures && failures+" failed"].filter(Boolean).join(" · ")
+        [running.length ? running.length+" running" : entries.length+" reported", failures && failures+" failed"].filter(Boolean).join(" · ")
         : "No operations reported");
       if(status.textContent!==text)status.textContent=text;
       // Keep every active attempt plus the latest results on the graph.
@@ -104,5 +112,83 @@ const activityView = (() => {
     return {root,render};
   }
 
-  return {project,create};
+  // One view moves with this walkthrough. A later page, clip or retry cancels
+  // the previous read before it can paint a different run.
+  let target, view, timer, request;
+  function stop(){
+    clearTimeout(timer);
+    request?.abort();
+    request=null;
+    target=null;
+    view?.root.remove();
+  }
+
+  function matches(snapshot,scope){
+    if(!snapshot?.walkthrough_id || !Array.isArray(snapshot.entries))return false;
+    if(scope.pending){
+      // The server only publishes the new ID after analysis. While pending,
+      // accept only an active Watcher on a pre-check feed, never an old run.
+      return snapshot.run===0 && snapshot.entries.some(e=>e?.agent==="watcher" && e.status==="running");
+    }
+    return snapshot.walkthrough_id===scope.id && snapshot.run===scope.run;
+  }
+
+  async function read(){
+    const scope=target;
+    if(!scope || request)return;
+    clearTimeout(timer);
+    const current=new AbortController();
+    request=current;
+    let retry=true;
+    const timeout=setTimeout(()=>current.abort(),5000);
+    try{
+      const response=await fetch("/api/activity",{signal:current.signal,cache:"no-store"});
+      if(!response.ok){
+        retry=response.status!==404;
+        throw new Error();
+      }
+      const snapshot=await response.json();
+      if(target!==scope || request!==current)return;
+      if(!matches(snapshot,scope)){
+        view.render([],scope.pending?"Waiting for reported steps":"Activity unavailable for this walkthrough");
+        return;
+      }
+      view.render(project(snapshot));
+    }catch{
+      if(target===scope && request===current)view.render([],"Activity unavailable");
+    }finally{
+      clearTimeout(timeout);
+      if(target===scope && request===current){
+        request=null;
+        if(retry)timer=setTimeout(read,1000);
+      }
+    }
+  }
+
+  function navigate(page){
+    const pending=page==="analysis";
+    const checking=page==="check";
+    if(!pending && !checking && page!=="learned")return stop();
+    const id=learned?.walkthrough_id;
+    if(!pending && !id)return stop();
+    const scope={id,run:(checking || S?.walkthrough===learned) ? run : 0,pending};
+    if(checking && S?.walkthrough!==learned)return stop();
+    const host=pending ? $("teachNote") : checking ? $("nowLine") : $("learnedActions");
+    if(!host)return stop();
+    if(!pending && view?.root.parentNode===host.parentNode && target?.id===id && target.run===scope.run)return;
+    stop();
+    if(!view || pending || view.id!==id){
+      view=create();
+      view.id=id;
+    }
+    target=scope;
+    if(pending)host.after(view.root);
+    else host.before(view.root);
+    if(view.run!==scope.run || pending)view.render([],"Waiting for reported steps");
+    view.run=scope.run;
+    if(pending)timer=setTimeout(read,300);
+    else read();
+  }
+
+  return {project,create,matches,navigate,stop,read};
 })();

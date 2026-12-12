@@ -58,7 +58,7 @@ test("a failed approval preserves edits and retry shows only confirmed steps", a
   assert.match($("learnedActions").innerHTML, /Steps approved/);
 });
 
-function lookup(post, preview=false) {
+function lookup(post, preview=false, walkthroughId) {
   const {context,$}=teach(post);
   context.preview=preview;
   context.URL=URL;
@@ -66,7 +66,7 @@ function lookup(post, preview=false) {
   context.document.createElement=node;
   const region=$("jurisdiction"), button=$("findRegulations"), results=Object.assign($("regulationResults"),node());
   button.disabled=true;
-  context.setupRegulations();
+  context.setupRegulations(walkthroughId);
   return {region,button,results};
 }
 
@@ -191,4 +191,16 @@ test("a late reply cannot restore a cleared lookup and an offline attempt can be
   assert.match(ui.results.textContent,/unavailable/);
   await ui.button.onclick();
   assert.equal(ui.results.children.length,2);
+});
+
+test("a lookup can be bound to the accepted walkthrough without sending its contents",async()=>{
+  const requests=[];
+  const {region,button}=lookup(async (_,body)=>{
+    requests.push(JSON.parse(JSON.stringify(body)));
+    return {status:"none"};
+  },false,"fixture");
+  region.value="GB";
+  region.onchange();
+  await button.onclick();
+  assert.deepEqual(requests,[{jurisdiction:"GB",walkthrough_id:"fixture"}]);
 });

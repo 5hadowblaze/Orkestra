@@ -34,3 +34,25 @@ test("unknown fields and unreported durations cannot become visible evidence",()
   assert.equal(rows[0].state,"unknown");
   assert.match(rows[1].context,/Detective 2/);
 });
+
+test("matching requires both the walkthrough and the current check",()=>{
+  const {matches}=model();
+  const snapshot={walkthrough_id:"first",run:3,entries:[]};
+  assert.equal(matches(snapshot,{id:"first",run:3}),true);
+  assert.equal(matches(snapshot,{id:"second",run:3}),false);
+  assert.equal(matches(snapshot,{id:"first",run:2}),false);
+  assert.equal(matches(snapshot,{pending:true}),false);
+  const preparing={walkthrough_id:"next",run:0,entries:[{agent:"watcher",status:"running"}]};
+  assert.equal(matches(preparing,{pending:true}),true);
+  preparing.entries[0].status="succeeded";
+  assert.equal(matches(preparing,{pending:true}),false);
+});
+
+test("a source must be identified explicitly and never inferred from order",()=>{
+  const {project}=model();
+  const op={agent:"regulations",action:"scrape",provider:"Firecrawl",status:"failed"};
+  const rows=project({entries:[{...op,id:1},{...op,id:2,source:"untrusted"},{...op,id:3,source:"fca"}]});
+  assert.equal(rows[0].operation,"Read source");
+  assert.equal(rows[1].operation,rows[0].operation);
+  assert.match(rows[2].operation,/FCA Handbook/);
+});

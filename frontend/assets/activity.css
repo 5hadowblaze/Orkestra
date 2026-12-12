@@ -25,7 +25,7 @@
 .activity li[data-state="fallback"] { --signal:#946000 }
 .activity li[data-state="failed"] { --signal:var(--bad) }
 .activity .branches li {
-  flex:1 0 148px;
+  flex:1 0 134px;
   min-width:0;
   border-radius:10px;
   border:1px solid var(--line);
@@ -86,5 +86,12 @@
 }
 @media (max-width:600px) {
   .activity { padding:12px }
-  .activity .branches li { flex-basis:135px }
+  .activity .branches {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(min(123px,100%),1fr));
+    row-gap:16px;
+  }
+  .activity .branches li { padding:8px }
+  .activity .branches li::before { right:auto; border-top:0 }
+  .activity .branches li:nth-child(odd):not(:last-child)::before { right:-30px; border-top:1px solid #b9c6d8 }
 }
