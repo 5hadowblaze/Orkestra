@@ -1,3 +1,16 @@
+html[data-preview="1"] .micOption { display:none }
+.micOption { display:flex; align-items:center; gap:8px; margin-top:16px }
+.micOption input { width:17px; height:17px; margin:0; accent-color:var(--play) }
+#recbar { margin:0; flex-wrap:wrap }
+#doneBtn { margin-left:auto }
+#clipReview h2 { margin:0 0 14px }
+#clipPlayer { display:block; width:100%; max-height:52vh; border-radius:10px; background:#111 }
+#clipInfo { line-height:1.5; margin:14px 0 0 }
+#clipReview .actions { margin-top:18px; gap:12px }
+@media (max-width:540px) {
+  #clipReview .actions button.primary, #doneBtn { width:100% }
+  #p-teach .panel { padding:18px; min-width:0 }
+}
 html[data-preview="1"] :is(#recBtn, #savedBtn, .rulelink) { display:none }
 #p-learned .transcript { margin-block: 12px; color: var(--soft) }
 #p-learned .transcript summary { cursor:pointer; font-weight:500; color:var(--ink) }
