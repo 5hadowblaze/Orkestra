@@ -11,6 +11,8 @@ import re
 import urllib.parse
 import urllib.request
 
+from . import activity
+
 ROLE = (
     "You read a company's written rules and procedures. You are given the document and a proposed new rule. Find: "
     "(1) passages that already require the same thing as the proposed rule; (2) passages that limit it or pull the "
@@ -52,28 +54,40 @@ def fetch(url: str) -> tuple[str, str]:
         workspace = modal_workspace(desk, DESK)
         target = urllib.parse.urlsplit(url)
         if workspace and modal_workspace(f"https://{target.hostname}", DOCS) == workspace:
-            if target.path.rstrip("/") not in {"", "/d/claims-and-payments-handbook"}:
-                raise ValueError("Use the private claims and payments handbook link.")
-            from backend.docs import handbook
-            return _plain_text(handbook().body.decode()), "the bundled private handbook"
+            activity.start("reader", "handbook", "Firecrawl").finish("skipped")
+            with activity.start("reader", "handbook", "Bundled"):
+                if target.path.rstrip("/") not in {"", "/d/claims-and-payments-handbook"}:
+                    raise ValueError("Use the private claims and payments handbook link.")
+                from backend.docs import handbook
+                return _plain_text(handbook().body.decode()), "the bundled private handbook"
     key = secret("FIRECRAWL_API_KEY")
-    if key:
+    if key and key != "missing":
         try:
-            req = urllib.request.Request("https://api.firecrawl.dev/v2/scrape",
-                                         data=json.dumps({"url": url, "formats": ["markdown"], "onlyMainContent": False}).encode(),
-                                         headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                text = json.load(resp)["data"]["markdown"]
-            if text and len(text) > 200:
+            with activity.start("reader", "handbook", "Firecrawl"):
+                req = urllib.request.Request("https://api.firecrawl.dev/v2/scrape",
+                                             data=json.dumps({"url": url, "formats": ["markdown"], "onlyMainContent": False}).encode(),
+                                             headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    text = json.load(resp)["data"]["markdown"]
+                if not isinstance(text, str) or len(text.strip()) <= 200:
+                    raise ValueError("No usable handbook")
                 return text, "Firecrawl"
         except Exception:  # noqa: BLE001  fall back to reading the page directly
             pass
+    else:
+        activity.start("reader", "handbook", "Firecrawl").finish("skipped")
     host = urllib.parse.urlparse(url).hostname or ""
     if not os.getenv("ORKESTRA_ALLOW_LOCAL") and (not url.startswith("https://") or host == "localhost" or re.fullmatch(r"[\d.:\[\]a-f]+", host)):
+        activity.start("reader", "handbook", "Direct", fallback=True).finish("skipped")
         raise ValueError("that link cannot be read from here")
-    with urllib.request.urlopen(url, timeout=30) as resp:
-        raw = resp.read().decode("utf8", "replace")
-    return _plain_text(raw), "a direct read"
+    with activity.start("reader", "handbook", "Direct", fallback=True) as op:
+        with urllib.request.urlopen(url, timeout=30) as resp:
+            raw = resp.read().decode("utf8", "replace")
+        text = _plain_text(raw)
+        if not text:
+            raise ValueError("No usable handbook")
+        op.finish("fallback")
+        return text, "a direct read"
 
 
 def _flat(text: str) -> str:

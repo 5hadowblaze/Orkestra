@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Request
+from orkestra import activity
 
 from . import polyai, runtime
 from .check import lock as run_lock
@@ -106,12 +107,34 @@ def api_work_pay(body: dict):
     return {**r, "worker_reason": d["reason"]}
 
 
+def _activity_rows(snapshot):
+    """A safe summary of actual attempts. Retrieval alone does not verify a passage."""
+    for row in snapshot["entries"]:
+        duration = row["duration_ms"]
+        detail = f"{row['action']} · {row['status']} · attempt {row['attempt']}"
+        if row.get("source") and row["source"] != row["action"]:
+            detail += f" · {row['source']}"
+        if row["fallback"] and row["status"] != "fallback":
+            detail += " · fallback"
+        if duration is not None:
+            detail += f" · {duration} ms"
+        yield {"when": row["at"], "stage": "Provider activity",
+               "who": f"{row['agent'].capitalize()} · {row['provider']}", "what": detail}
+
+
 def _audit() -> list[dict]:
     """Every decision in order: which agent, piece of code or person made it, and on what evidence."""
     who = {"code": "Scoring code", "conductor": "Conductor agent", "watcher": "Watcher agent", "explorer": "Explorer (code)",
            "fixer": "Fixer agent", "reader": "Reader agent", "questioner": "Questioner"}
-    rows = [{"when": f"+{e['t']:.1f}s", "stage": "Checking the job", "who": who.get(e["agent"], e["agent"].capitalize() + " agent"),
-             "what": e["text"][:300]} for e in board["entries"]]
+    snapshot = activity.snapshot()
+    token = (flow.get("learned") or {}).get("walkthrough_id")
+    current = snapshot["walkthrough_id"] == token
+    rows = list(_activity_rows(snapshot)) if current else []
+    # Teach can already have lookups while the board and desk still hold the previous run.
+    if token and (not current or not snapshot["run"] or snapshot["run"] != board["run"]):
+        return rows
+    rows.extend({"when": f"+{e['t']:.1f}s", "stage": "Checking the job", "who": who.get(e["agent"], e["agent"].capitalize() + " agent"),
+                 "what": e["text"][:300]} for e in board["entries"])
     if flow["answer"]:
         rows.append({"when": flow["answer"]["at"], "stage": "Decision", "who": "You",
                      "what": "Approved the rule" if flow["answer"]["decision"] == "yes" else "Kept the job as taught"})
