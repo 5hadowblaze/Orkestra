@@ -18,8 +18,11 @@
     score:"Score proposal",query:"Query records",repair:"Repair rule",attack:"Test rule",
     question:"Prepare question",call:"Request call",review:"Review",work:"Process queue",
     browser:"Browser task",payment:"Payment check",decide:"Decide",submit:"Submit",
-    lookup:"Look up rules",regulations:"Regulations",check:"Check"
+    lookup:"Look up rules",regulations:"Regulations",check:"Check",recording:"Read recording",
+    transcription:"Transcribe audio",watch:"Read walkthrough",sample:"Load sample",history:"Read history",
+    backtest:"Test on history",draft:"Test draft",guess:"Propose rule"
   };
+  const sources={fca:"FCA",legislation:"Legislation",secondary:"Secondary source",handbook:"Handbook"};
   const states={running:"Running",succeeded:"Succeeded",failed:"Failed",skipped:"Skipped",fallback:"Fallback"};
   function snapshot(feed){
     if(!Number.isSafeInteger(feed?.run)||feed.run<0||!Array.isArray(feed.entries))return null;
@@ -30,11 +33,14 @@
       const action=typeof e.action==="string"&&Object.hasOwn(actions,e.action)?actions[e.action]:"Operation";
       const provider=services.has(e.provider)?e.provider:"Other";
       const state=typeof e.status==="string"&&Object.hasOwn(states,e.status)?e.status:"unknown";
-      const attempt=Number.isInteger(e.attempt)&&e.attempt>0&&e.attempt<=100?e.attempt:"—";
-      const duration=Number.isSafeInteger(e.duration_ms)&&e.duration_ms>=0&&state!=="running"?e.duration_ms+" ms":"—";
-      rows.set(e.id,{agent,action,provider,state,attempt,duration,fallback:e.fallback===true});
+      const source=typeof e.source==="string"&&Object.hasOwn(sources,e.source)?sources[e.source]:"";
+      const attempt=state!=="skipped"&&Number.isInteger(e.attempt)&&e.attempt>0&&e.attempt<=100?e.attempt:"—";
+      const duration=state!=="skipped"&&Number.isSafeInteger(e.duration_ms)&&e.duration_ms>=0&&state!=="running"?e.duration_ms+" ms":"—";
+      rows.set(e.id,{agent,action,provider,state,source,attempt,duration,fallback:e.fallback===true});
     }
-    return {run:feed.run,rows:[...rows.values()].reverse()};
+    // Keep ongoing attempts in view even when newer operations finish first.
+    const latest=[...rows.values()].reverse();
+    return {run:feed.run,rows:latest.sort((a,b)=>Number(b.state==="running")-Number(a.state==="running"))};
   }
   function render(activity,board,notice=""){
     const rows=activity?.rows||[];
@@ -48,8 +54,8 @@
       const cls=r.state==="running"?"working":r.state==="succeeded"?"done":r.state;
       return `<tr class="${cls}"><td><b>${r.agent}</b><small>${r.action}</small></td>
         <td><span class="ws-state ${cls}"><i></i>${states[r.state]||"Unknown"}</span></td>
-        <td>${r.provider}${r.fallback&&r.state!=="fallback"?"<small>Fallback</small>":""}</td>
-        <td class="num">${r.attempt}</td><td class="num">${r.duration}</td></tr>`;
+        <td>${r.provider}${r.source?`<small>${r.source}</small>`:""}${r.fallback&&r.state!=="fallback"?"<small>Fallback</small>":""}</td>
+        <td class="num" data-label="Attempt">${r.attempt}</td><td class="num" data-label="Duration">${r.duration}</td></tr>`;
     }).join(""));
     $("agentTable").hidden=!rows.length;
     const note=$("agentNote");

@@ -73,8 +73,20 @@ test("the tracker never renders arbitrary labels, identifiers or board text",asy
   const t=tracker();t.poll();
   const unsafe="untrusted-value";
   await t.finish({run:1,walkthrough_id:unsafe,entries:[{...row,provider:unsafe,agent:unsafe,
-    action:"__proto__",status:"constructor",attempt:unsafe,duration_ms:unsafe,detail:unsafe}]},
+    action:"__proto__",status:"constructor",attempt:unsafe,duration_ms:unsafe,detail:unsafe,source:unsafe}]},
     {run:1,entries:[{text:unsafe}]});
   assert.match(t.rows(),/Unknown/);
   assert.doesNotMatch(t.rows()+t.stats()+t.note(),/untrusted-value|__proto__|constructor/);
+});
+
+test("the latest completed scrapes stay distinct without burying running work",async()=>{
+  const t=tracker();t.poll();
+  await t.finish(feed(row,
+    {...row,id:2,action:"scrape",source:"fca",status:"succeeded"},
+    {...row,id:3,action:"scrape",source:"secondary",status:"succeeded"},
+    {...row,id:4,action:"backtest",provider:"TuringDB",status:"succeeded"}));
+  assert.ok(t.rows().indexOf("Running")<t.rows().indexOf("Test on history"));
+  assert.match(t.rows(),/Secondary source/);
+  assert.match(t.rows(),/FCA/);
+  assert.equal(t.rows().match(/Read source/g).length,2);
 });
