@@ -35,8 +35,7 @@ async function finish(){
   let pick=frames;if(pick.length>12){const k=(pick.length-1)/11;pick=Array.from({length:12},(_,i)=>frames[Math.round(i*k)])}
   note(`Watching your recording (${pick.length} screens). This takes about fifteen seconds.`);
   await new Promise(z=>setTimeout(z,600));   // let the last words arrive
-  const r=await post("/api/recording",{frames:pick,narration:said.join(". ")});
-  if(r.ok){show(r.learned,true)}else{$("teachActions").style.display="flex";note(esc(r.error),true)}
+  await loadWalkthrough({frames:pick,narration:said.join(". ")});
 }
 /* ---------- 1b. upload a screen video recorded earlier ---------- */
 $("savedBtn").onclick=()=>$("upFile").click();
@@ -64,10 +63,27 @@ $("upFile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f
     for(let i=0;i<pcm.length;i++)wav.setInt16(44+i*2,Math.max(-1,Math.min(1,pcm[i]))*32767,true);
     const u8=new Uint8Array(wav.buffer);let bin="";for(let i=0;i<u8.length;i+=32768)bin+=String.fromCharCode.apply(null,u8.subarray(i,i+32768));audio=btoa(bin)}catch(x){audio=""}
   note(`Watching your video (${pick.length} screens${audio?" and your voice":", no voice found"}). This takes up to a minute.`);
-  let r;try{r=await post("/api/recording",{frames:pick,narration:"",audio})}catch(x){return fail("The video could not be sent. Check the connection and try again.")}
-  if(r.ok){show(r.learned,true)}else fail(esc(r.error))};
-window.sample=async()=>{const r=await post("/api/saved-recording");if(r.ok)show(r.learned)};
-function show(l,fromVision=false){learned=l;note("");$("teachActions").style.display="flex";
+  await loadWalkthrough({frames:pick,narration:"",audio});
+};
+window.sample=()=>loadWalkthrough();
+
+async function loadWalkthrough(recording){
+  $("teachActions").style.display="none";
+  if(!recording)note("Loading the sample walkthrough…");
+  const retry=recording ? "The recording could not be sent." : "The sample could not be loaded.";
+  const r=await post(recording ? "/api/recording" : "/api/saved-recording",recording)
+    .catch(()=>null);
+  $("teachActions").style.display="flex";
+  if(!r?.ok)return note(esc(r?.error||retry+" Check the connection and try again."),true);
+  const steps=r.learned?.steps;
+  if(!Array.isArray(steps)||!steps.some(step=>typeof step==="string"&&step.trim())){
+    return note(recording ? "No steps were found. Try another recording or use the sample walkthrough."
+                          : "The sample has no steps. Try loading it again.",true);
+  }
+  show(r.learned,Boolean(recording));
+}
+
+function show(l,fromVision=false){learned=l;note("");
   renderMode(fromVision && l.watched_by ? "recording" : configuredMode);
   const never=(l.visible_but_never_opened||[]).filter(x=>!/payments? desk|claims payments|payment queue/i.test(x));
   window.jobName=cap(l.job||"");if(window.jobName)$("crumb").textContent=window.jobName;$("learnedBody").innerHTML=`<h2>${esc(cap(l.job||"The job"))}</h2><ol class="steps" id="stepList">${(l.steps||[]).map(s=>`<li contenteditable="true" spellcheck="false">${esc(s)}</li>`).join("")}</ol>`
@@ -76,16 +92,31 @@ function show(l,fromVision=false){learned=l;note("");$("teachActions").style.dis
     +(never.length?`<p class="sublabel">On screen, but you never opened</p><div class="chips">${never.map(x=>`<span>${esc(x)}</span>`).join("")}</div>`:"")
     +`<p style="color:var(--soft);font-size:13px;margin:16px 0 0">Learned from ${esc(l.source||"a recording")}.</p>
      <div class="rulelink"><label for="rulesUrl">Written rules for this job, if you have any</label><input id="rulesUrl" type="url" placeholder="Paste a link to the handbook or procedure document (optional)"><small>Orkestra reads it and checks it against what it finds in your history. Leave it empty if nothing is written down.</small></div>
-     <div class="actions" id="learnedActions"><button class="primary" id="okBtn">Yes, these steps are right</button><button id="againBtn">Record again</button></div><div id="runNote"></div>`;
+     <div class="actions" id="learnedActions"><button class="primary" id="okBtn">Yes, these steps are right</button><button id="againBtn">${preview?"Back to sample":"Record again"}</button></div><div id="runNote" role="alert"></div>`;
   $("againBtn").onclick=()=>go("teach");
-  $("okBtn").onclick=async()=>{const steps=[...document.querySelectorAll("#stepList li")].map(li=>li.textContent.trim()).filter(Boolean);
-    const r=await post("/api/confirm-steps",{steps,learned});if(!r.ok){$("runNote").innerHTML=`<div class="note warn">${esc(r.error)}</div>`;return}
-    document.querySelectorAll("#stepList li").forEach(li=>li.contentEditable="false");
+  $("okBtn").onclick=async()=>{
+    const rows=[...document.querySelectorAll("#stepList li")];
+    const steps=rows.map(li=>li.textContent.trim()).filter(Boolean);
+    const warn=message=>{$("runNote").innerHTML=`<div class="note warn">${esc(message)}</div>`};
+    $("runNote").innerHTML="";
+    if(!steps.length)return warn("Enter at least one step before approving.");
+    $("okBtn").disabled=$("againBtn").disabled=true;
+    rows.forEach(li=>li.contentEditable="false");
+    const r=await post("/api/confirm-steps",{steps,learned}).catch(()=>null);
+    if(!r?.ok||!Array.isArray(r.steps)||!r.steps.length){
+      $("okBtn").disabled=$("againBtn").disabled=false;
+      rows.forEach(li=>li.contentEditable="true");
+      return warn(r?.error||"Could not confirm the steps. Check your connection and try again.");
+    }
+    learned.steps=r.steps;
+    $("stepList").innerHTML=r.steps.map(step=>`<li>${esc(step)}</li>`).join("");
     $("learnedActions").innerHTML=`<div class="banner yes" style="margin:0;width:100%">Steps approved.</div><button class="primary big" id="runBtn">Run Orkestra</button><span style="color:var(--soft)">Its agents now test this job on the company's past records before doing it.</span>`;
     $("runBtn").onclick=startRun};
   go("learned")}
 
 
 if (preview) {
+  document.querySelector("#p-teach .lede").textContent = "Follow a fictional claims clerk through the payment queue. You can edit the steps before you approve them.";
+  document.querySelector("#p-teach .steps").hidden = true;
   $("upHint").textContent = "This preview uses saved steps and simulated events. Recording and browser control need the live service.";
 }
