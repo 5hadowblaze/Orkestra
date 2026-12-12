@@ -10,7 +10,7 @@ from orkestra.model import ScriptedModel
 
 
 @pytest.fixture
-def desk(monkeypatch):
+def app_desk(monkeypatch):
     monkeypatch.setenv("ORKESTRA_PREVIEW", "1")
     from backend import check, work
     monkeypatch.setattr(check, "PREVIEW", False)
@@ -21,11 +21,19 @@ def desk(monkeypatch):
         monkeypatch.setattr(module, "board", board)
         monkeypatch.setattr(module, "flow", flow)
     monkeypatch.setattr(work.runtime, "desk", lambda *_: pytest.fail("unexpected gate write"))
+    procedure = dict(company="insurance_claims", record="ClaimPayment", date="issued_date", steps=[], job="Pay a claim")
+    return check, work, procedure
+
+
+@pytest.fixture
+def desk(app_desk, monkeypatch):
 
     class Graph:
         def q(self, query):
             if query == "CALL db.labels()":
-                return {"label": ["Claim", "SIUInvestigation"]}
+                return {"label": ["Claim", "SIUInvestigation", "BankAccount", "Claimant"]}
+            if "AS things" in query:
+                return pd.DataFrame({"record": ["flagged", "normal"], "things": [2, 1]})
             return pd.DataFrame({"record": ["flagged", "normal"], "date": ["2026-01-15"] * 2,
                                  "opened_date": ["2026-01-01"] * 2, "closed_date": [None, "2026-01-10"]})
 
@@ -39,17 +47,19 @@ def desk(monkeypatch):
     monkeypatch.setattr(orchestra, "reproduce", lambda *_: rep)
     monkeypatch.setattr(orchestra, "backtest", lambda _, rule, *_args:
                         BacktestResult(rule.code, 2, 1, 1, 0, int(rule.code.endswith("exists")), 100, 0, None))
-    procedure = dict(company="insurance_claims", record="ClaimPayment", date="issued_date", steps=[], job="Pay a claim")
-    return check, work, procedure
+    return app_desk
 
 
-def test_existence_can_win_f_hold_but_cannot_be_approved_on_the_desk(desk, monkeypatch):
+@pytest.mark.parametrize("guess,word", [
+    ({"path": ["Claim", "SIUInvestigation"], "kind": "exists"}, "exists"),
+    ({"path": ["BankAccount", "Claimant"], "kind": "count", "min_count": 2}, "BankAccount"),
+])
+def test_unsupported_winner_cannot_be_approved_on_the_desk(desk, monkeypatch, guess, word):
     check, work, procedure = desk
-    guess = {"path": ["Claim", "SIUInvestigation"], "kind": "exists", "why": "open investigation"}
-    monkeypatch.setattr(ScriptedModel, "DETECTIVES", [[guess] * 5])
+    monkeypatch.setattr(ScriptedModel, "DETECTIVES", [[dict(guess, why="open investigation")] * 5])
     # Unrestricted analyses can still ask about this broader condition.
     generic = orchestra.run(procedure, "f_hold")
-    assert generic["question"] and "exists" in generic["rule"]
+    assert generic["question"] and word in generic["rule"]
     check._run_orchestra(procedure, False)
     entries = check.board["entries"]
     assert not any(e["kind"] == "question" for e in entries)
@@ -93,3 +103,20 @@ def test_open_investigation_still_reaches_approval(desk, monkeypatch, repair):
     if repair:
         assert any(e.get("repaired") and orchestra.attack.REPAIRS[repair] in e["text"] for e in check.board["entries"])
     assert any(e["kind"] == "question" and e["duel_verified"] for e in check.board["entries"])
+    reject_at_desk(work, monkeypatch)
+
+
+def reject_at_desk(work, monkeypatch):
+    calls = []
+    monkeypatch.setattr(work.runtime, "desk", lambda path, body: calls.append((path, body)) or {"gate": False})
+    assert work.api_answer({"run": 1, "decision": "no"})["rule_on"] is False
+    assert calls == [("/api/gate", {"on": False})]
+
+
+def test_graph_scripted_f_hold_can_still_be_rejected(g, app_desk, monkeypatch):
+    check, work, procedure = app_desk
+    monkeypatch.setattr(orchestra, "Graph", lambda _: g)
+    check._run_orchestra(procedure, False)
+    assert work.current_run({"run": 1})
+    assert any(e.get("repaired") for e in check.board["entries"])
+    reject_at_desk(work, monkeypatch)
