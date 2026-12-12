@@ -4,12 +4,12 @@ const NODES={
   watcher:[36,11,"Watcher",preview?"Loads the sample walkthrough":"Uses the confirmed walkthrough"],
   conductor:[60,11,"Conductor","Decides who works next","lead"],
   explorer:[85,11,"Explorer","Finds past records"],
-  records:[85,37,preview?"Simulated records":"Company records","Payment history","outside"],
+  records:[85,37,preview?"Simulated records":"Harbourline data","Payment history","outside"],
   questioner:[12,40,"Questioner","Asks you to decide"],
   reader:[12,63,"Reader","Reads the written rules"],
   detectives:[50,45,preview?"Detective":"Detectives",preview?"One simulated proposal":"Guess what went wrong before","",preview?1:5],
   scoring:[85,63,"Scoring code",preview?"Shows simulated scores":"Checks guesses against history"],
-  worker:[12,86,"Worker","Does the job once approved"],
+  worker:[12,86,"Worker","Works the demo queue"],
   fixer:[40,86,"Fixer","Turns the best guess into a rule"],
   attackers:[66,86,"Attackers","Try to beat the rule","",5],
 };
@@ -38,11 +38,11 @@ document.querySelectorAll(".side a.nav").forEach(a=>a.onclick=()=>{if(reached.ha
   for(let i=0;i<5;i++){const a=(-40+20*i)*Math.PI/180,dx=36*Math.cos(a),y=50+34*Math.sin(a);put("D"+i,50-dx,y,i+1,"oseat","#2456E6","#EEF3FF");put("A"+i,50+dx,y,i+1,"oseat","#D03A2F","#FCEEEC")}
   const D=[0,1,2,3,4].map(i=>"D"+i),A=[0,1,2,3,4].map(i=>"A"+i),still=matchMedia("(prefers-reduced-motion:reduce)").matches;
   const STEPS=[[["Watcher"],"<b>Watcher</b> learns the task from a recording"],[["Explorer","Reader"],"<b>Explorer and Reader</b> read the records and the rules"],
-    [D,"<b>Five detectives</b> guess at the same time"],[[...A,"Fixer"],"<b>Attackers and Fixer</b> duel until the rule holds"],
-    [["Questioner"],"<b>Questioner</b> asks before anything changes"],[["Worker"],"<b>Worker</b> does the work on screen"]];
+    [D,"<b>Five detectives</b> guess at the same time"],[[...A,"Fixer"],"<b>Attackers and Fixer</b> test difficult cases"],
+    [["Questioner"],"<b>Questioner</b> asks before anything changes"],[["Worker"],"<b>Worker</b> processes demo claims"]];
   function draw(k){const on=new Set(k<STEPS.length?STEPS[k][0]:[]),done=new Set(STEPS.slice(0,k).flatMap(x=>x[0]));
     for(const id in seats){$("hn-"+id).className=seats[id]+(on.has(id)?" on":done.has(id)?" done":"");$("hw-"+id).setAttribute("class",on.has(id)?"hot":done.has(id)?"did":"")}
-    $("heroCap").innerHTML=k<STEPS.length?STEPS[k][1]:"<b>Done</b> Every step checked and approved";
+    $("heroCap").innerHTML=k<STEPS.length?STEPS[k][1]:"<b>Example complete</b> Demo queue processed";
     $("heroChip").textContent=k>=STEPS.length?"Done":k===4?"Waiting for you":"Running"}
   let k=still?2:0;draw(k);if(still)return;
   setInterval(()=>{if($("welcome").style.display==="none")return;k=k>=STEPS.length+1?0:k+1;draw(Math.min(k,STEPS.length))},2100)})();

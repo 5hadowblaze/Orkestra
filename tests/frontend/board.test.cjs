@@ -239,3 +239,12 @@ test("saved walkthroughs stay distinct from recording and from preview execution
   }
   assert.doesNotMatch(page(true,{origin:"upload"}).ask(),/Saved sample/);
 });
+
+test("the static landing artwork labels illustrative results even without motion",()=>{
+  const shell=fs.readFileSync(path.join(__dirname,"../../frontend/index.html"),"utf8");
+  assert.match(shell,/id="heroTitle">Sample workflow/);
+  assert.match(shell,/Illustrative scores[\s\S]*1,284/);
+  assert.match(shell,/Example backtest[\s\S]*312,650/);
+  assert.match(shell,/Example stress test[\s\S]*Closed the day before<\/span><b[^>]*>Allowed/);
+  assert.doesNotMatch(shell,/your own history|your company's own history|your real system|done right forever/i);
+});
