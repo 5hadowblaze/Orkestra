@@ -59,6 +59,12 @@ Use a password manager to generate a unique 32-character password. The server ac
 
 The deployment reads the team's exact HTTPS desk origin from Modal. It accepts `--harbourline-payments.us-east.modal.run` and the original `--harbourline-payments.modal.run` suffix. For the matching private handbook URL, the Reader uses the bundled copy. Only supply external links that can be shared with Firecrawl. The team password stays out of the model inputs and the handbook request. The local preview and local Uvicorn commands above are for loopback use only.
 
+### Optional in-app Realtime voice
+
+Voice is off by default. To enable it for a private live question, set both `OPENAI_API_KEY` and `ORKESTRA_REALTIME_ENABLED` (exactly `1`) as **environment secrets** in GitHub’s `private-demo` environment, then run the confirmed main deployment. Only the Orkestra app receives these settings. Staging, the payment desk and handbook receive neither. The presenter must explicitly opt in to sending microphone audio to OpenAI. Voice and transcription may incur charges.
+
+To disable voice, remove the flag or set it to `0` and redeploy. That deployment clears both app settings even if the key remains in GitHub. Leaving the flag enabled without a validly formatted key stops deployment before Modal changes, so the previous deployment remains unchanged.
+
 ## Private Modal staging
 
 This rehearsal uses **Staging preview** with a saved walkthrough, simulated investigation and separate fictional payment queue. The app, payment desk and handbook have fixed Modal app names and URL labels of `orkestra-staging`, `harbourline-payments-staging` and `harbourline-docs-staging`. Only the existing deployment token pair is shared by the two trusted deployment jobs. Each staging container receives just the staging password. Live recording analysis, graph queries, provider searches, browser automation and phone calls are disabled. Modal hosting can still incur compute costs.

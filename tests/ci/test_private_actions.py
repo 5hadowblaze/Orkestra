@@ -153,10 +153,41 @@ def test_deployment_rejects_broken_desk_form_policy():
     assert client.get.call_args.args[0] == "/claim/CM000869"
 
 
+@pytest.mark.parametrize("flag", [None, "", "0"])
+@pytest.mark.parametrize("key_present", [False, True])
+def test_realtime_defaults_off_and_clears_both_settings(environment, flag, key_present):
+    if flag is not None:
+        os.environ["ORKESTRA_REALTIME_ENABLED"] = flag
+    if key_present:
+        os.environ["OPENAI_API_KEY"] = secrets.token_urlsafe()
+    keys = deploy.runtime_keys()
+    assert keys["ORKESTRA_REALTIME_ENABLED"] == keys["OPENAI_API_KEY"] == ""
+    assert not set(deploy.REALTIME_SETTINGS).intersection(os.environ)
+
+
+@pytest.mark.parametrize("flag,key", [("true", "unused"), ("01", "unused"), ("1", ""),
+                                       ("1", " "), ("1", "missing"), ("1", "invalid value")])
+def test_realtime_rejects_invalid_opt_in_before_publish(environment, flag, key):
+    os.environ.update(ORKESTRA_REALTIME_ENABLED=flag, OPENAI_API_KEY=key)
+    with pytest.raises(SystemExit, match="OPENAI_API_KEY|ORKESTRA_REALTIME_ENABLED") as error:
+        deploy.runtime_keys()
+    if key.strip():
+        assert key not in str(error.value)
+
+
+def test_realtime_forwarding_is_main_only_and_opt_in():
+    workflow = Path(".github/workflows/deploy.yml").read_text()
+    assert "ORKESTRA_REALTIME_ENABLED: ${{ secrets.ORKESTRA_REALTIME_ENABLED }}" in workflow
+    assert "OPENAI_API_KEY: ${{ secrets.ORKESTRA_REALTIME_ENABLED == '1' && secrets.OPENAI_API_KEY || '' }}" in workflow
+    for path in (".github/workflows/deploy-staging.yml", "scripts/ci_deploy_staging.py", "deploy/modal_staging.py"):
+        assert all(name not in Path(path).read_text() for name in deploy.REALTIME_SETTINGS)
+
+
+@pytest.mark.parametrize("with_realtime", [False, True])
 @pytest.mark.parametrize("existing", [False, True])
 @pytest.mark.parametrize("with_poly", ["absent", "key_only", "complete"])
 @pytest.mark.parametrize("with_model", [None, "custom", "gemini"])
-def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly, with_model):
+def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly, with_model, with_realtime):
     os.environ["GITHUB_SHA"] = "a" * 40
     os.environ["DESK_URL"] = "https://legacy.invalid"
     modal = Mock()
@@ -169,10 +200,14 @@ def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly,
     model_url = "https://model.invalid/v1" if with_model == "custom" else ""
     gemini_key = secrets.token_urlsafe(24) if with_model == "gemini" else ""
     os.environ.update(ORKESTRA_MODEL_KEY=model_key, ORKESTRA_MODEL_URL=model_url, GEMINI_API_KEY=gemini_key)
+    voice_key = secrets.token_urlsafe()
+    os.environ.update(ORKESTRA_REALTIME_ENABLED="1" if with_realtime else "", OPENAI_API_KEY=voice_key)
     keys = deploy.runtime_keys()
+    assert keys["ORKESTRA_REALTIME_ENABLED"] == ("1" if with_realtime else "")
+    assert keys["OPENAI_API_KEY"] == (voice_key if with_realtime else "")
     assert all(keys[name] == supplied.get(name, "") for name in POLY)
     assert set(keys) == {"DEMO_PASSWORD", "GEMINI_API_KEY", "ORKESTRA_MODEL_KEY", "ORKESTRA_MODEL_URL",
-                         "FIRECRAWL_API_KEY", "FAL_KEY", *POLY}
+                         "FIRECRAWL_API_KEY", "FAL_KEY", "OPENAI_API_KEY", "ORKESTRA_REALTIME_ENABLED", *POLY}
     assert (keys["ORKESTRA_MODEL_KEY"], keys["ORKESTRA_MODEL_URL"]) == (model_key, model_url)
     assert keys["GEMINI_API_KEY"] == gemini_key
     assert not set(keys).intersection(os.environ)
