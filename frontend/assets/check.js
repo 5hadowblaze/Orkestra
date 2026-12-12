@@ -13,7 +13,7 @@ function wire(a,b){appear(a);appear(b);const id=$(`w-${a}-${b}`)?`w-${a}-${b}`:`
 function tell(html,sub){const st=$("story");st.querySelectorAll("li.new").forEach(l=>l.classList.remove("new"));
   const li=document.createElement("li");li.className="new";li.innerHTML=`<span class="n">${++S.n}</span><div><p>${html}</p><p class="sub">${sub||""}</p></div>`;st.appendChild(li);st.scrollTop=st.scrollHeight;return li}
 function pip(group,i,cls){const p=$("pips-"+group);if(p&&p.children[i])p.children[i].className=cls}
-function resetRun(){S={flagged:0,total:0,round:0,best:null,guesses:{},rows:[],atk:0,won:0,n:0,rule:"",bt:null,question:null};answerState=null;seen=0;
+function resetRun(){S={flagged:0,total:0,round:0,best:null,guesses:{},rows:[],roundCases:0,roundWon:0,n:0,rule:"",bt:null,question:null};answerState=null;seen=0;
   build();$("story").innerHTML="";$("storyAsk").innerHTML="";$("guessRows").innerHTML="";$("logRows").innerHTML="";$("workBody").innerHTML=""}
 
 async function startRun(){$("runBtn").disabled=true;$("runNote").innerHTML="";
@@ -36,7 +36,9 @@ function apply(e){
     else if(/^Next move/.test(e.text)){const stop=e.move==="stop";lit("conductor",stop?"Stopped the search":"Steering the next round");
       tell(`<strong>Conductor</strong> read the scores and decided: ${stop?"stop here and use the best guess":"go another round"}.`,esc(e.text.replace(/^Next move: [a-z ]+\. ?/,""))+(e.hint?` Its hint to the detectives: “${esc(e.hint)}”`:""))}
     else if(/^No better guess/.test(e.text)){lit("conductor","Stopped the search");tell(`<strong>Conductor</strong> stopped the search: no detective improved on the best guess for two rounds.`)}
-    else if(/^No duel/.test(e.text)){lit("conductor","Sent it to you");tell(`<strong>Conductor</strong> skipped the attack stage, because the rule also holds normal records. It goes to you with the trade-off shown.`)}}
+    else if(/^No duel|^No attacker produced/.test(e.text)){
+      lit("conductor","No stress test completed");
+      tell("<strong>Conductor</strong> could not stress-test this version of the rule.",esc(e.text))}}
   if(e.kind==="history"){S.total=e.total;S.flagged=e.flagged;S.amount=e.amount;lit("explorer",`Found ${e.total.toLocaleString()}`,true);wire("explorer","records");
     tell(`<strong>Explorer</strong> found ${e.total.toLocaleString()} past records in the company's systems. The company later flagged ${e.flagged} of them as a problem.`)}
   if(e.kind==="selftest"){lit("scoring","Checked the job as taught");wire("scoring","records");
@@ -50,11 +52,14 @@ function apply(e){
     if(!S.best||g.f>S.best.f){S.best={...g};for(const p of $("pips-detectives").children)if(p.classList.contains("best"))p.className="ok";pip("detectives",k-1,"best")}
     $("st-detectives").textContent=`Best guess: Detective ${S.best.d}`;
     if(S.roundLi)S.roundLi.querySelector(".sub").innerHTML=`Best so far, from Detective ${S.best.d}: “${esc(cap(S.best.why))}”. Checked on every record, it catches <strong>${S.best.stopped} of ${S.flagged}</strong> and wrongly holds <strong>${S.best.wrong.toLocaleString()}</strong> normal ones.`}
-  if(e.kind==="rule"&&e.repaired){lit("fixer","Repaired the rule",true);wire("attackers","fixer");tell(`<strong>Fixer</strong> repaired the rule so that attack no longer works.`,esc(e.text.replace(/^Repaired the rule: /,"")))}
+  if(e.kind==="rule"&&e.repaired){
+    S.roundWon=0;S.repaired=true;S.roundCases=0;
+    lit("fixer","Revised the rule",true);wire("attackers","fixer");
+    tell("<strong>Fixer</strong> revised the rule after the failed test.",esc(e.text.replace(/^Repaired the rule: /,"")))}
   else if(e.kind==="rule"&&e.code){S.rule=e.text;lit("fixer","Wrote the rule",true);wire("conductor","fixer");tell(`<strong>Fixer</strong> turned the best guess into a rule.`,esc(e.text))}
   else if(e.kind==="rule"){lit("fixer","Could not repair it");tell(`<strong>Fixer</strong> could not repair the rule.`,esc(e.text))}
   const dr=e.agent==="conductor"&&e.text.match(/^Duel round (\d+): (\d+) attackers design/);
-  if(dr){S.duel=+dr[1];S.roundWon=0;appear("attackers");lit("conductor",`Asked the attackers, round ${dr[1]}`);wire("conductor","attackers");for(let i=0;i<5;i++)pip("attackers",i,"think");$("st-attackers").textContent="Designing attacks";
+  if(dr){S.duel=+dr[1];S.roundWon=0;S.roundCases=0;appear("attackers");lit("conductor",`Asked the attackers, round ${dr[1]}`);wire("conductor","attackers");for(let i=0;i<5;i++)pip("attackers",i,"think");$("st-attackers").textContent="Designing attacks";
     const li=tell(`<strong>Attackers against the rule</strong>, round ${S.duel}${S.duel>1?", after the repair":""}`,"");
     li.querySelector(".sub").innerHTML=`<div class="duel">${[1,2,3,4,5].map(i=>`<div class="drow" id="du-${S.duel}-${i}"><i></i><span>Attacker ${i} is designing a case</span><b></b></div>`).join("")}</div><div style="margin-top:6px">Planted on a safe copy. Your real records are untouched.</div>`}
   const de=e.agent==="conductor"&&e.text.match(/^Duel round (\d+): (\d+) of/);
@@ -62,9 +67,11 @@ function apply(e){
     tell(+de[2]?`<strong>Conductor</strong> sent the rule back to the fixer: ${de[2]} of 5 attackers beat it.`:`<strong>Conductor</strong> closed the duel: no attacker could beat the rule this round.`)}
   const at=+(e.agent.match(/^attacker (\d)/)||[])[1];
   if(at&&e.kind!=="attack"){pip("attackers",at-1,"out");const row=$(`du-${S.duel}-${at}`);if(row){row.className="drow none";row.querySelector("span").textContent=`Attacker ${at} had no case this round`}}
-  if(e.kind==="attack"&&at){appear("attackers");pip("attackers",at-1,e.won?"won":"best");S.atk+=e.cases||1;if(e.won){S.won++;S.roundWon++}
+  if(e.kind==="attack"&&at){appear("attackers");pip("attackers",at-1,e.won?"won":"best");
+    S.roundCases+=e.cases||1;
+    if(e.won){S.roundWon++;if(S.roundWon===1)S.failedExample=e.story}
     lit("attackers",S.roundWon?`${S.roundWon} beat the rule this round`:"The rule is holding",!S.roundWon);wire("attackers","scoring");
-    const row=$(`du-${S.duel}-${at}`);if(row){row.className="drow "+(e.won?"lost":"held");row.querySelector("span").textContent=cap((e.story||"a new case").replace(/\.$/,""));row.querySelector("b").textContent=e.won?"Got through":"Rule held"}}
+    const row=$(`du-${S.duel}-${at}`);if(row){row.className="drow "+(e.won?"lost":"held");row.querySelector("span").textContent=cap((e.story||"a new case").replace(/\.$/,""));row.querySelector("b").textContent=e.won?"Rule failed":"Rule held"}}
   if(e.kind==="written" && !e.via){
     S.written = null;
     lit("reader","Handbook unavailable",true);

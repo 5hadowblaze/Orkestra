@@ -1,10 +1,17 @@
 function decision(){const b=S.bt||{};
   const never=((learned&&learned.visible_but_never_opened)||[]).filter(x=>/investig|fraud|siu/i.test(x));
-  const cond=S.rule&&/^Hold .* when /.test(S.rule)?S.rule.replace(/^Hold .*? when /,"").replace(/\.$/,""):"";
+  const missed=S.bt?Number(b.flagged)-Number(b.stopped):null;
+  const coverage=missed===null?"Backtest totals unavailable.":
+    `The rule would have caught ${b.stopped} of ${b.flagged} flagged payments and missed ${missed}.`;
+  const stress=S.roundWon
+    ? `<strong class="bad">Unresolved failures</strong> — ${S.roundWon} ${S.roundWon===1?"attacker found":"attackers found"} a case the rule got wrong.${S.failedExample?" Example — "+esc(S.failedExample):""}`
+    : S.roundCases ? `The rule passed ${S.roundCases} ${S.roundCases===1?"case":"cases"} in the last round.`
+    : S.repaired ? "The revised rule has not been stress-tested again." : "No stress test completed.";
   const why=`<div class="why"><b>Why I am asking</b>
     <p><span>What you taught me</span>${esc(((learned&&learned.rules_said)||[])[0]||"Pay the claim once the steps are done.")}${never.length?` You never opened ${esc(never.join(" or "))}.`:""}</p>
-    <p><span>What your history shows</span>${S.flagged??"Some"} past payments${S.amount?`, worth $${Math.round(S.amount).toLocaleString()},`:""} were later flagged by the company.${cond?` In every one, ${esc(cond)}.`:""} Doing the job exactly as taught would repeat them.</p>
-    ${S.written?`<p><span>What your written rules say${S.written.via?" (read with "+esc(S.written.via)+")":""}</span>${(S.written.same||[]).length?S.written.same.map(q=>`“${esc(q.quote)}”${q.heading?" <i>"+esc(q.heading)+"</i>":""}`).join("<br>")+"<br>So the rule already exists on paper. The past payments broke it, and the job as you taught it would too.":"No matching passage was verified."}
+    <p><span>Payment history</span>${S.amount?`Flagged payments totalled $${Math.round(S.amount).toLocaleString()}. `:""}${coverage}</p>
+    <p><span>Stress tests</span>${stress}</p>
+    ${S.written?`<p><span>What your written rules say${S.written.via?" (read with "+esc(S.written.via)+")":""}</span>${(S.written.same||[]).length?S.written.same.map(q=>`“${esc(q.quote)}”${q.heading?" <i>"+esc(q.heading)+"</i>":""}`).join("<br>"):"No matching passage was verified."}
       ${(S.written.limits||[]).length?"<br>Keep in mind: "+S.written.limits.map(q=>`“${esc(q.quote)}”${q.why?" "+esc(q.why):""}`).join("<br>"):""}</p>`:""}
     <p><span>What I suggest</span>One extra check before paying. Everything else stays as you taught it.</p></div>`;
   const ask=why+`<h2 style="margin-top:14px">${esc(S.plain||(S.rule&&/^Hold /.test(S.rule)?"Should I h"+S.rule.slice(1).replace(/\.$/,"")+"?":"Should I change how I do this job?"))}</h2>
