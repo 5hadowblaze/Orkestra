@@ -53,16 +53,33 @@ async function startRun({scripted=false}={}){
   if(preview)tell("<strong>Local preview</strong> · Simulated events for UI testing.");
   else if(r.model!=="live")tell("<strong>Note:</strong> the detectives are using scripted replies. Live work requires Gemini or a custom model.")}
 
+// The event stream also serves the general-purpose agents. Keep the original
+// text for event matching, but describe what this claims demo actually tested.
+function eventSummary(e){
+  if(e.kind==="steps")return `${walkthroughSource().label} · ${e.steps.length} confirmed steps.`;
+  if(e.kind==="selftest")return "Baseline assumption · all flagged payments go through without the hold.";
+  if(e.kind==="question")return "Asked whether to enable Harbourline’s investigation hold.";
+  if(e.kind==="decision"){
+    if(/^Before doing/.test(e.text))return preview?"Check simulated payments.":"Check Harbourline’s fictional payment history.";
+    if(/^Nothing was flagged/.test(e.text))return "No flagged Harbourline payments to check.";
+    if(/^Read the company's written rules/.test(e.text))return "Check the supplied handbook.";
+  }
+  if(e.kind==="error")return e.text.replace("The company's records","Harbourline’s claims records");
+  if(e.kind==="rule")return e.text.replace("on real history","on Harbourline’s payment history");
+  return e.text;
+}
+
 function apply(e){
   // The Reader verifies passages, not whether the proposed rule covers every exception.
   if(e.kind==="written"&&e.via)e={...e,text:e.same?.length?`Verified passage · “${e.same[0].quote}”`:"No matching passage was verified."};
-  const tr=document.createElement("tr");tr.innerHTML=`<td>${e.t.toFixed(1)}s</td><td>${esc(cap(e.agent))}</td><td>${esc(e.text)}</td>`;$("logRows").appendChild(tr);
+  const summary=eventSummary(e);
+  const tr=document.createElement("tr");tr.innerHTML=`<td>${e.t.toFixed(1)}s</td><td>${esc(cap(e.agent))}</td><td>${esc(summary)}</td>`;$("logRows").appendChild(tr);
   const d=+(e.agent.match(/^detective (\d)/)||[])[1];
-  if(e.kind==="error"){S.stopReason=e.text;lit("conductor","Stopped");tell(`<strong>Conductor</strong> stopped the run.`,esc(e.text))}
+  if(e.kind==="error"){S.stopReason=summary;lit("conductor","Stopped");tell(`<strong>Conductor</strong> stopped the run.`,esc(summary))}
   if(e.kind==="steps"){lit("watcher",`Handed over ${e.steps.length} steps`,true);wire("expert","watcher");wire("watcher","conductor");
     tell(`<strong>${walkthroughSource().label}</strong> · ${e.steps.length} confirmed steps. The demo uses a fixed claims dataset.`)}
   if(e.agent==="conductor"&&e.kind==="decision"){const r=e.text.match(/^Round (\d+)/);
-    if(/^(No usable guess|No guess caught|Nothing was flagged)/.test(e.text))S.stopReason=e.text;
+    if(/^(No usable guess|No guess caught|Nothing was flagged)/.test(e.text))S.stopReason=summary;
     if(/^Before doing/.test(e.text)){lit("conductor","Test it on history first");wire("conductor","explorer");tell(`<strong>Conductor</strong> asked for a check against ${preview?"simulated":"Harbourline"} payments.`)}
     else if(r){S.round=+r[1];lit("conductor",`Looking for patterns, round ${r[1]}`);wire("conductor","detectives");
       for(const p of $("pips-detectives").children)p.className="think";

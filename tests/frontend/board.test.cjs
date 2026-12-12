@@ -6,7 +6,8 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 function page(preview = false, learned = null) {
-  const nodes = {};
+  const log=[];
+  const nodes = {logRows:{appendChild(row){log.push(row.innerHTML)}}};
   const story = [];
   const context = vm.createContext({
     $: id => nodes[id] ??= {appendChild() {}, children: [], querySelector: () => ({})},
@@ -35,7 +36,7 @@ function page(preview = false, learned = null) {
     context.toWork();
     return nodes.workBody.innerHTML;
   }
-  return {emit, ask, story, nodes, desk};
+  return {emit, ask, story, nodes, desk, log};
 }
 
 function board() {
@@ -254,4 +255,15 @@ test("the static landing artwork labels illustrative results even without motion
 test("the technical log explains the fixed comparison before showing agent messages",()=>{
   const view=fs.readFileSync(path.join(__dirname,"../../frontend/check.html"),"utf8");
   assert.match(view,/fictional Harbourline.*assumes every flagged payment.*never replays your steps[\s\S]*id="logRows"/);
+});
+
+test("technical summaries keep a recording separate from the fixed baseline",()=>{
+  const {emit,log}=page(false,{origin:"recording"});
+  emit("watcher","steps","Learned inventory.",{steps:["Count stock"]});
+  emit("conductor","decision","Before doing this job, test it on the company's history.");
+  emit("code","selftest","The job as taught would repeat all 4 flagged records.");
+  emit("questioner","question","Your company would have repeated the inventory mistakes.");
+  const text=log.join(" ");
+  assert.match(text,/Your recording.*Harbourline.*Baseline assumption.*investigation hold/);
+  assert.doesNotMatch(text,/inventory|as taught|company/i);
 });
