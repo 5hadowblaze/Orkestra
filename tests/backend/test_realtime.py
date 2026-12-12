@@ -1,6 +1,7 @@
 """Exercise the private voice boundary without a key, provider or real media."""
 import json
 import secrets
+from threading import Thread
 from unittest.mock import Mock
 
 import httpx
@@ -72,7 +73,60 @@ def test_one_exchange_only(demo):
     post.assert_called_once()
 
 
-def test_requires_private_live_unanswered_run(demo, monkeypatch):
+@pytest.mark.parametrize("origin,configured,retry", [
+    ("sample", False, False), ("sample", True, True), ("sample", True, False), ("recording", True, False),
+])
+def test_private_investigation_can_use_independent_voice(demo, monkeypatch, origin, configured, retry):
+    from backend import check
+    from orkestra import model, orchestra
+
+    app, post, work, _ = demo
+    live = configured and not retry
+    monkeypatch.setattr(check, "PREVIEW", False)
+    monkeypatch.setattr(check, "board", work.board)
+    monkeypatch.setattr(check, "flow", work.flow)
+    monkeypatch.setattr(check, "ensure_db", lambda: True)
+    monkeypatch.setattr(model, "Ensemble", Mock())
+    monkeypatch.setattr(model, "ScriptedModel", Mock())
+
+    def run(procedure, finding, investigator, board, **kwargs):
+        assert investigator is (model.Ensemble if live else model.ScriptedModel).return_value
+        board.post("code", "backtest", "private", flagged=4, stopped=4, wrongly_blocked=0)
+        board.post("questioner", "question", "private question", duel_verified=True)
+        return {"question": "private question"}
+
+    monkeypatch.setattr(orchestra, "run", run)
+    work.flow.update(learned={"origin": origin, "steps": ["private step"], "job": "private job"}, question=None)
+    assert not app.get(READY).json()["available"]
+    if origin == "sample":
+        class InlineThread(Thread):
+            start = Thread.run
+        monkeypatch.setattr(check, "threading", Mock(Thread=InlineThread))
+        monkeypatch.setattr(check, "_key", lambda: "synthetic" if configured else None)
+        monkeypatch.setattr(check.runtime, "desk", Mock(return_value={"ok": True}))
+        work.board.update(run=3)
+        assert check.api_run({"scripted": retry})["model"] == ("live" if live else "scripted")
+        check.runtime.desk.assert_called_once_with("/api/reset", {})
+    else:
+        # Exercise the post-approval recording path independently of the execution adapter.
+        work.board.update(entries=[], running=True)
+        check._run_orchestra(work.flow["learned"], live=True)
+    q = app.get("/api/question").json()
+    ready = app.get(READY).json()
+    assert q["waiting"] and ready["available"]
+    assert q["voice_context"] == ready["voice_context"] == work.board["entries"][-1]["voice_context"]
+    assert ("scripted" in q["voice_context"]) is (not live)
+    assert bool(work.flow["question"]["call_token"]) is live
+    assert app.post(SESSION, json={**BODY, "consent": False}).status_code == 400
+    post.assert_not_called()
+    assert app.post(SESSION, json=BODY).is_success
+    config = json.loads(post.call_args.kwargs["files"]["session"][1])
+    assert config["instructions"].endswith(q["voice_context"]) and "private" not in config["instructions"]
+    assert app.get(READY).json()["reason"] == "session_used"
+    assert not work.can_work(BODY) and work.flow["answer"] is None
+
+
+def test_requires_private_unanswered_run(demo, monkeypatch):
     from backend import runtime
     from backend.server import web
     app, post, work, _ = demo
@@ -96,6 +150,34 @@ def test_requires_private_live_unanswered_run(demo, monkeypatch):
             m.setenv(name, "")
             assert not app.get(READY).json()["available"]
             assert app.post(SESSION, json=BODY).status_code == 403
+    post.assert_not_called()
+
+
+def test_unavailable_reasons_disclose_no_context(demo, monkeypatch):
+    from backend import realtime, runtime
+    app, post, work, _ = demo
+
+    def expect(reason):
+        assert app.get(READY).json() == dict(available=False, reason=reason, run=None, voice_context=None)
+
+    with monkeypatch.context() as m:
+        m.setenv("ORKESTRA_STAGING_WORKSPACE", "staging")
+        expect("preview")
+    with monkeypatch.context() as m:
+        m.setattr(runtime, "PREVIEW", True)
+        expect("preview")
+    with monkeypatch.context() as m:
+        m.delenv("OPENAI_API_KEY")
+        expect("unconfigured")
+    with monkeypatch.context() as m:
+        m.setattr(realtime, "_next_attempt", float("inf"))
+        expect("unavailable")
+    with monkeypatch.context() as m:
+        m.setitem(work.flow, "answer", {"decision": "yes"})
+        expect("not_waiting")
+    work.flow["question"]["voice_context"] = narration([SCORE], {}, preview=True, live=False)
+    expect("unavailable")
+    assert app.post(SESSION, json=BODY).status_code == 409
     post.assert_not_called()
 
 
