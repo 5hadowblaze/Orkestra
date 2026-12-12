@@ -1,16 +1,16 @@
-"""Compose the three feature routers and render the shared shell."""
+"""Compose the feature routers and render the shared shell."""
 from html import escape
 
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import teach, check, work
+from . import teach, check, work, regulations
 from .runtime import FRONTEND, PREVIEW, DESK_URL, flow, board, _key
 
 web = FastAPI(title="Orkestra")
 web.mount("/assets", StaticFiles(directory=FRONTEND / "assets"), name="assets")
-for feature in (teach, check, work):
+for feature in (teach, check, work, regulations):
     web.include_router(feature.router)
 
 
