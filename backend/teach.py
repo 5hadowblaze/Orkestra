@@ -5,6 +5,7 @@ import os
 import secrets
 import tempfile
 import urllib.request
+from copy import deepcopy
 from pathlib import Path
 
 from fastapi import APIRouter
@@ -12,7 +13,7 @@ from orkestra import activity
 
 from .check import lock as run_lock
 from .runtime import ROOT, board, flow, _key
-from orkestra.watcher import usable_steps as _steps
+from orkestra.watcher import frame_offsets, usable_steps as _steps
 
 router = APIRouter(tags=["teach"])
 
@@ -79,7 +80,9 @@ def _publish(learned, token, origin):
     steps = _steps(learned.get("steps"))
     if not steps:
         return {"ok": False, "error": "No usable steps were found. Try again or use the saved recording."}
-    learned["steps"] = steps
+    learned = {**learned, "steps": steps}
+    if origin == "sample" or "step_details" not in learned:
+        learned["step_details"] = [{"text": text} for text in steps]
     learned["walkthrough_id"] = token
     learned["origin"] = origin
     if not _steps([learned.get("job")]):
@@ -89,9 +92,10 @@ def _publish(learned, token, origin):
     with run_lock:
         if board["running"] or flow.get("pending_walkthrough") != token:
             return {"ok": False, "error": _STALE}
-        flow.update(learned=learned, confirmed=False, question=None, answer=None, pending_walkthrough=None)
+        flow.update(learned=learned, step_indices=list(range(len(steps))), confirmed=False,
+                    question=None, answer=None, pending_walkthrough=None)
         activity.publish(token)
-    return {"ok": True, "learned": learned}
+    return {"ok": True, "learned": deepcopy(learned)}
 
 
 @router.post("/api/recording")
@@ -103,19 +107,23 @@ def api_recording(body: dict):
     if not _key():
         return {"ok": False, "error": "Live vision is not configured on this server. "
                                       "Use the saved recording for now."}
+    offsets = frame_offsets(body.get("frame_timestamps_ms"), len(frames))
     if len(frames) > 14:
-        frames = [frames[round(i * (len(frames) - 1) / 13)] for i in range(14)]
+        keep = [round(i * (len(frames) - 1) / 13) for i in range(14)]
+        frames = [frames[i] for i in keep]
+        if offsets:
+            offsets = [offsets[i] for i in keep]
     pending = _begin_walkthrough()
     if not pending:
         return {"ok": False, "error": _BUSY}
     try:
         with activity.bind(pending):
-            return _analyse(body, frames, pending.walkthrough_id)
+            return _analyse(body, frames, pending.walkthrough_id, offsets)
     finally:
         activity.discard(pending.walkthrough_id)
 
 
-def _analyse(body, frames, token):
+def _analyse(body, frames, token, offsets):
     try:
         from orkestra.watcher import TRANSCRIPT_LIMIT, watch
         with tempfile.TemporaryDirectory(prefix="recording-") as folder:
@@ -139,7 +147,7 @@ def _analyse(body, frames, token):
                 # Older live clients include a browser transcript as an audio fallback.
                 narration, provider = heard.strip(), "the browser"
                 activity.start("transcriber", "transcribe", "Browser", fallback=True).finish("fallback")
-            learned = watch(folder, narration=narration)
+            learned = watch(folder, narration=narration, frame_timestamps_ms=offsets)
             learned["narration"] = narration[:TRANSCRIPT_LIMIT]
     except Exception:  # noqa: BLE001
         return {"ok": False, "error": "The watcher could not read the recording. Try again or use the saved recording."}
@@ -171,6 +179,25 @@ def api_saved_recording():
         activity.discard(pending.walkthrough_id)
 
 
+def _confirmed_details(learned, steps, indices, prior):
+    """Original indices survive retries. Manual rows have no associated frame."""
+    if not isinstance(indices, list) or len(indices) != len(steps):
+        return None
+    evidence = dict(zip(prior, learned.get("step_details", [])))
+    available = set(prior)
+    details = []
+    for index, text in zip(indices, steps):
+        row = {"text": text}
+        if index is not None:
+            if type(index) is not int or index not in available:
+                return None
+            available.remove(index)
+            if "timestamp_ms" in evidence.get(index, {}):
+                row["timestamp_ms"] = evidence[index]["timestamp_ms"]
+        details.append(row)
+    return details
+
+
 @router.post("/api/confirm-steps")
 def api_confirm_steps(body: dict):
     """The expert approves (and may correct) the steps before any agent builds on them."""
@@ -185,7 +212,17 @@ def api_confirm_steps(body: dict):
             return {"ok": False, "error": _STALE}
         if not steps or not learned:
             return {"ok": False, "error": "There are no steps to approve yet."}
+        prior = flow.get("step_indices", list(range(len(learned["steps"]))))
+        if "step_indices" in body:
+            indices = body["step_indices"]
+        else:
+            # Older clients cannot identify an edited, removed or reordered row.
+            indices = prior if steps == learned["steps"] else [None] * len(steps)
+        details = _confirmed_details(learned, steps, indices, prior)
+        if details is None or ("step_indices" in body and len(body["steps"]) != len(steps)):
+            return {"ok": False, "error": "The selected steps do not match this walkthrough."}
         activity.discard(flow.get("pending_walkthrough"))
-        flow.update(learned={**learned, "steps": steps}, confirmed=True, question=None, answer=None,
+        flow.update(learned={**learned, "steps": steps, "step_details": details},
+                    step_indices=indices.copy(), confirmed=True, question=None, answer=None,
                     pending_walkthrough=None)
-    return {"ok": True, "steps": steps}
+    return {"ok": True, "steps": steps.copy(), "step_details": deepcopy(details)}
