@@ -486,5 +486,7 @@ function setupRegulations(){
 if (preview) {
   document.querySelector("#p-teach .lede").textContent = "Follow a fictional claims clerk through the payment queue. You can edit the steps before you approve them.";
   document.querySelector("#p-teach .steps").hidden = true;
-  $("upHint").textContent = "This preview uses saved steps and simulated events. Recording and browser control need the live service.";
+  for(const id of ["recBtn","recordMic","upFile","savedBtn","analyseClip"])$(id).disabled=true;
+  document.querySelector("#p-learned .lede").textContent = "These are saved sample steps. Edit them before you approve the walkthrough.";
+  $("upHint").textContent = "This preview uses saved steps and simulated events. Recording, upload, live analysis and browser control are disabled.";
 }

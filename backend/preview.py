@@ -32,6 +32,7 @@ def main():
     import threading
     import uvicorn
 
+    os.environ.pop("ORKESTRA_STAGING_WORKSPACE", None)
     os.environ["ORKESTRA_PREVIEW"] = "1"
     from backend.payments import site
     from backend.server import web
