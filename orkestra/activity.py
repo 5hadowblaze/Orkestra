@@ -8,14 +8,16 @@ from time import monotonic, strftime, gmtime
 
 # Only fixed labels can reach the UI or audit. Never pass through prompts, URLs or exceptions.
 AGENTS = {"watcher", "reader", "explorer", "conductor", "code", "fixer", "questioner",
-          "worker", "detective", "attacker", "reviewer", "browser", "regulations"} | {
+          "worker", "detective", "attacker", "reviewer", "browser", "regulations", "transcriber"} | {
               f"{role} {n}" for role in ("detective", "attacker") for n in range(1, 6)}
 PROVIDERS = {"Firecrawl", "Direct", "Bundled", "Gemini", "Custom", "TuringDB", "PolyAI",
              "fal", "Whisper", "Browser", "Local", "Playwright", "Desk", "Scripted", "Preview"}
 ACTIONS = {"search", "scrape", "handbook", "verify", "transcribe", "vision", "model", "propose",
            "score", "query", "repair", "attack", "question", "call", "review", "work", "browser",
-           "payment", "decide", "submit", "lookup", "regulations", "check"}
+           "payment", "decide", "submit", "lookup", "regulations", "check", "recording", "transcription",
+           "watch", "sample", "history", "backtest", "draft", "guess"}
 TERMINAL = {"succeeded", "failed", "skipped", "fallback"}
+SOURCES = {"fca", "legislation", "secondary", "handbook"}
 _lock = Lock()
 _ids = count(1)
 _scope = ContextVar("activity_scope", default=None)
@@ -109,7 +111,7 @@ class Operation:
         self.finish("failed" if exc_type else "succeeded")
 
 
-def start(agent, action, provider, *, attempt=1, fallback=False, scope=None):
+def start(agent, action, provider, *, attempt=1, fallback=False, scope=None, source=None):
     """Record one attempt. Use as a context manager or finish explicitly on non-exception failures."""
     feed = scope or capture()
     with _lock:
@@ -119,5 +121,9 @@ def start(agent, action, provider, *, attempt=1, fallback=False, scope=None):
                    attempt=attempt if type(attempt) is int and 1 <= attempt <= 100 else 1,
                    fallback=fallback is True, status="running", duration_ms=None,
                    at=strftime("%H:%M:%S", gmtime()))
+        if isinstance(source, str) and source in SOURCES:
+            row["source"] = source
+        elif row["action"] == "handbook":
+            row["source"] = "handbook"
         feed.rows.append(row)
         return Operation(row)

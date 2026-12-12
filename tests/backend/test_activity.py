@@ -91,3 +91,52 @@ def test_failed_walkthrough_preserves_activity(desk, monkeypatch):
     result = desk.post("/api/recording", json={"frames": ["invalid"]})
     assert not result.json()["ok"]
     assert desk.get("/api/activity").json() == before
+
+
+@pytest.mark.parametrize("mode,expected", [
+    ("bundled", [("Firecrawl", "skipped"), ("Bundled", "succeeded")]),
+    ("remote", [("Firecrawl", "succeeded")]),
+    ("empty", [("Firecrawl", "failed"), ("Direct", "fallback")]),
+    ("no key", [("Firecrawl", "skipped"), ("Direct", "fallback")]),
+    ("network", [("Firecrawl", "failed"), ("Direct", "failed")]),
+])
+def test_handbook_attempts_and_fallback_are_independent(desk, monkeypatch, mode, expected):
+    import io
+    import json
+    from orkestra import reader
+    from backend import runtime
+
+    token = desk.post("/api/saved-recording").json()["learned"]["walkthrough_id"]
+    runtime.board["run"] = 1
+    activity.begin_run(token, 1)
+    monkeypatch.setenv("ORKESTRA_PRIVATE", "1" if mode == "bundled" else "0")
+    monkeypatch.setenv("DESK_URL", "https://team--harbourline-payments.modal.run")
+    monkeypatch.setattr(reader, "secret", lambda _: None if mode == "no key" else "fixture")
+    content = "fixture handbook contents " * 20
+
+    def offline(request, **kwargs):
+        assert mode != "bundled"
+        if mode == "network":
+            raise TimeoutError("private detail")
+        if isinstance(request, str):
+            return io.BytesIO(content.encode())
+        return io.BytesIO(json.dumps({"data": {"markdown": content if mode == "remote" else ""}}).encode())
+
+    monkeypatch.setattr(reader.urllib.request, "urlopen", offline)
+    url = "https://team--harbourline-docs.modal.run/" if mode == "bundled" else "https://example.org/private"
+    if mode == "network":
+        with pytest.raises(TimeoutError):
+            reader.fetch(url)
+    else:
+        assert reader.fetch(url)[0]
+    rows = desk.get("/api/activity").json()["entries"]
+    assert [(e["provider"], e["status"]) for e in rows] == expected
+    assert all(e["source"] == "handbook" and e["fallback"] == (e["provider"] == "Direct") for e in rows)
+    audit = desk.get("/api/audit")
+    assert len(audit.json()) == len(rows)
+    assert all(s not in audit.text for s in ["fixture", "private", url])
+
+
+def test_no_arbitrary_source_labels(desk):
+    activity.start("reader", "scrape", "Firecrawl", source="untrusted").finish()
+    assert "source" not in desk.get("/api/activity").json()["entries"][0]

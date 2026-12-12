@@ -159,3 +159,47 @@ def test_no_scrape_for_mixed_dns_answers(demo, monkeypatch, address):
     responses.append(search("https://journal.example.org/guide"))
     assert app.post(PATH, json=GB).json() == {"status": "none", "sources": []}
     assert len(requests) == 1
+
+
+def test_lookup_activity_survives_check_but_not_reteach(demo, monkeypatch):
+    from backend import check
+    from threading import Thread
+    app, requests, responses, runtime = demo
+    class InlineThread(Thread):
+        start = Thread.run
+    monkeypatch.setattr(check, "threading", type("Threads", (), {"Thread": InlineThread}))
+    monkeypatch.setattr(runtime, "desk", lambda path, *args: {"ok": True} if path == "/api/reset" else [])
+    first = app.post("/api/saved-recording").json()["learned"]["walkthrough_id"]
+    responses.extend([search(reg.FCA, reg.ACT), page(reg.FCA, RULE), page(reg.ACT, SECTION)])
+    result = app.post(PATH, json=GB | {"walkthrough_id": first}).json()
+    assert result["status"] == "found"
+    entries = app.get("/api/activity").json()["entries"]
+    assert [(e["action"], e.get("source")) for e in entries] == [
+        ("search", None), ("scrape", "fca"), ("scrape", "legislation")]
+    assert all(e["provider"] == "Firecrawl" and e["status"] == "succeeded" for e in entries)
+    assert len({e["id"] for e in entries}) == 3
+    assert len(app.get("/api/audit").json()) == 3
+    assert app.post("/api/confirm-steps", json={"steps": ["Review claim"]}).json()["ok"]
+    assert app.post("/api/run", json={"scripted": True}).json()["ok"]
+    assert app.get("/api/activity").json()["entries"] == entries
+    assert sum(row["stage"] == "Provider activity" for row in app.get("/api/audit").json()) == 3
+    app.post("/api/saved-recording")
+    assert app.post(PATH, json=GB | {"walkthrough_id": first}).json()["status"] == "unavailable"
+    assert len(requests) == 3
+    assert app.get("/api/activity").json()["entries"] == []
+    assert app.get("/api/audit").json() == []
+
+
+def test_activity_identifies_failed_secondary_without_address(demo):
+    app, _, responses, _ = demo
+    app.post("/api/saved-recording")
+    responses.extend([search("https://example.org/private"), httpx.Response(429)])
+    assert app.post(PATH, json=GB).json()["status"] == "unavailable"
+    response = app.get("/api/activity")
+    assert "example.org" not in response.text and "private" not in response.text
+    search_row, scrape = response.json()["entries"]
+    assert search_row["status"] == "succeeded"
+    assert scrape["source"] == "secondary" and scrape["status"] == "failed"
+    csv = app.get("/api/audit?fmt=csv").text
+    assert "Firecrawl" in csv and "secondary" in csv and "failed" in csv
+    assert "example.org" not in csv and "private" not in csv
