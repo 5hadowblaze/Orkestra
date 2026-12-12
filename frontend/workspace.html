@@ -1,0 +1,35 @@
+    <section class="page" id="p-agents">
+      <h1 class="t">Agents</h1>
+      <p class="lede">Every agent in the orchestra, what it is doing now and which company's technology it runs on.</p>
+      <div class="ws-stats" id="agentStats"></div>
+      <div class="note" id="agentNote" hidden></div>
+      <div class="panel ws-panel">
+        <table class="ws-table" id="agentTable">
+          <thead><tr><th>Agent</th><th>Runs on</th><th>State</th><th>Latest activity</th><th class="num">Messages</th></tr></thead>
+          <tbody id="agentRows"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="page" id="p-claims">
+      <div class="ws-sys">
+        <div>
+          <small>The company's own system</small>
+          <h1 class="t">Harbourline Mutual claims payments</h1>
+          <p class="lede">A separate system with its own database. Orkestra never shares memory with it. Every payment, return and hold below was written through the system's API and is recorded there.</p>
+        </div>
+        <a class="btn" id="claimsOpen" target="_blank" rel="noopener">Open the claims system</a>
+      </div>
+      <div class="ws-stats" id="claimStats"></div>
+      <div class="note warn" id="claimNote" hidden></div>
+      <div class="ws-tabs" role="tablist"><button role="tab" class="on" data-tab="queue">Claims</button><button role="tab" data-tab="log">Record of payments and returns</button></div>
+      <div class="panel ws-panel">
+        <table class="ws-table" id="claimQueue">
+          <thead><tr><th>Claim</th><th>Claimant</th><th class="num">Amount approved</th><th>Status</th></tr></thead>
+          <tbody id="claimRows"></tbody>
+        </table>
+        <table class="ws-table" id="claimLog" hidden>
+          <thead><tr><th>Time</th><th>Claim</th><th>Claimant</th><th class="num">Amount</th><th>Recorded by</th><th>Result</th><th>Reason</th></tr></thead>
+          <tbody id="claimLogRows"></tbody>
+        </table>
+      </div>
+    </section>
