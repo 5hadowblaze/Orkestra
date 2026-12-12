@@ -31,3 +31,10 @@ test("preview shortcuts never answer the question", async () => {
 test("staging links cannot reset the shared queue", async () => {
   assert.deepEqual(await visit("work", true, true), []);
 });
+
+test("home has Try now without a separate sample action",()=>{
+  const shell=fs.readFileSync(path.join(__dirname,"../../frontend/index.html"),"utf8");
+  const home=shell.split('id="welcome"')[1].split('id="app"')[0];
+  assert.match(home,/id="tryBtn"[^>]*>Try now/);
+  assert.doesNotMatch(home,/heroTry|<(?:a|button)\b[^>]*>[^<]*\bsample\b/i);
+});

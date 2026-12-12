@@ -48,8 +48,85 @@
   new MutationObserver(queue).observe(main,{childList:true,subtree:true,attributes:true,attributeFilter:["class","disabled","style"]});
   new MutationObserver(queue).observe(app,{attributes:true,attributeFilter:["class"]});
   addEventListener("scroll",queue,{passive:true});addEventListener("resize",queue);
+})();
 
-  // One click from the landing page to the sample job.
-  const hero=$("heroTry");
-  if(hero)hero.onclick=async()=>{go("teach");scrollTo(0,0);if(typeof sample==="function")await sample()};
+// Keep the native click path into Teach. Only a deliberate hold also loads the sample.
+(function(){
+  const button=$("tryBtn");
+  const holdMs=700, slop=10;
+  button.setAttribute("aria-description","Hold for 0.7 seconds to use the sample walkthrough.");
+  let press=null, suppressClick=false;
+
+  function cancel(){
+    if(!press)return;
+    clearTimeout(press.timer);
+    if(press.pointerId!==undefined)suppressClick=true;
+    press=null;
+  }
+  function start(input){
+    press=input;
+    input.timer=setTimeout(()=>{
+      if(press!==input)return;
+      cancel();
+      if(document.hidden || button.disabled || !button.getClientRects().length)return;
+      button.click();
+      window.sample();
+    },holdMs);
+  }
+
+  // The home button disappears on activation. A delayed compatibility click
+  // can then land on a Teach control. A new physical press always starts fresh.
+  window.addEventListener("click",e=>{
+    if(suppressClick && e.detail>0){
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  },true);
+  window.addEventListener("pointerdown",e=>{
+    if(press){cancel();return}
+    suppressClick=false;
+    if(e.target.closest?.("#tryBtn")===button && e.isPrimary && e.button===0){
+      start({pointerId:e.pointerId,x:e.clientX,y:e.clientY});
+    }
+  },true);
+  window.addEventListener("pointermove",e=>{
+    if(press?.pointerId!==e.pointerId)return;
+    const box=button.getBoundingClientRect();
+    if(Math.hypot(e.clientX-press.x,e.clientY-press.y)>slop ||
+       e.clientX<box.left || e.clientX>=box.right || e.clientY<box.top || e.clientY>=box.bottom)cancel();
+  },true);
+  window.addEventListener("pointerup",e=>{
+    if(press?.pointerId!==e.pointerId)return;
+    clearTimeout(press.timer);
+    press=null;
+  },true);
+  button.addEventListener("pointerleave",e=>{if(press?.pointerId===e.pointerId)cancel()});
+  button.addEventListener("contextmenu",e=>e.preventDefault());
+  button.addEventListener("dragstart",cancel);
+
+  // Enter normally clicks on keydown. Defer it to keyup just like Space,
+  // so a held key never opens Teach first or fires again on auto-repeat.
+  window.addEventListener("keydown",e=>{
+    if(e.target!==button || !["Enter"," "].includes(e.key)){
+      cancel();
+      return;
+    }
+    e.preventDefault();
+    if(e.repeat)return;
+    if(press){cancel();return}
+    start({key:e.key});
+  },true);
+  button.addEventListener("keyup",e=>{
+    if(press?.key!==e.key)return;
+    e.preventDefault();
+    cancel();
+    button.click();
+  });
+  button.addEventListener("blur",cancel);
+  window.addEventListener("blur",cancel);
+  document.addEventListener("focusin",e=>{if(e.target!==button)cancel()});
+  for(const event of ["pointercancel","lostpointercapture","scroll","pagehide"]){
+    window.addEventListener(event,cancel,true);
+  }
+  document.addEventListener("visibilitychange",cancel);
 })();

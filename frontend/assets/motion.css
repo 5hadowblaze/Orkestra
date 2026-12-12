@@ -63,7 +63,6 @@ h1.t{font-size:clamp(30px,3vw,44px);letter-spacing:-.04em;font-weight:400}
   #welcome .left { --lift: 16px }
   #welcome .left h1 { animation-delay: 45ms }
   #welcome .left p { animation-delay: 105ms }
-  #welcome #heroTry { animation-delay: 145ms }
   #welcome .ws-built { animation-delay: 185ms }
   #welcome .win { animation: unfold 460ms 105ms var(--glide) backwards; transform-origin: center bottom }
   #heroStage .lead { animation: settle 310ms 225ms var(--glide) backwards }
