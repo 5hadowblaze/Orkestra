@@ -6,7 +6,9 @@ window.OrkestraClarification = (() => {
   const tones = new Set();
   try { muted = localStorage.getItem(muteKey) === "true"; } catch {}
 
-  function unlock() {
+  let reloading = performance.getEntriesByType("navigation")[0]?.type === "reload";
+  function unlock(event) {
+    if (event.isTrusted) reloading = false;
     if (muted || audio?.state === "running") return;
     try {
       audio ??= new (window.AudioContext || window.webkitAudioContext)();
@@ -60,6 +62,66 @@ window.OrkestraClarification = (() => {
     speechSynthesis.speak(line);
   }
 
+  async function offerVoice({run, question, isCurrent}, find, signal) {
+    const voice = window.OrkestraVoice;
+    if (!voice || preview) return;
+    try {
+      if (!await voice.available() || signal.aborted || !isCurrent()) return;
+    } catch { return; }
+
+    const optIn = find(".call-opt-in"), start = optIn.querySelector("button");
+    const status = find(".call-head span"), label = find("small");
+    const log = find(".call-transcript");
+    optIn.hidden = false;
+    start.disabled = muted;
+    start.onclick = async () => {
+      if (muted || signal.aborted || !isCurrent() || start.disabled) return;
+      start.disabled = true;
+      optIn.hidden = true;
+      quiet();
+      const connection = new AbortController();
+      const current = () => !connection.signal.aborted && !signal.aborted && isCurrent();
+      let session;
+      function stop() {
+        if (connection.signal.aborted) return;
+        connection.abort();
+        session?.stop();
+      }
+      function fallback() {
+        if (!current()) return;
+        stop();
+        label.textContent = "In-app call · Simulated";
+        status.textContent = "Voice off · Choose on screen";
+      }
+      signal.addEventListener("abort", stop, {once:true});
+      find(".call-mute").addEventListener("click", fallback, {once:true});
+      label.textContent = "OpenAI voice";
+      status.textContent = "Connecting…";
+      try {
+        session = await voice.start({
+          run, question, signal:connection.signal,
+          onStatus(text) { if (current()) status.textContent = text; },
+          onError: fallback,
+          onTranscript(text, role) {
+            if (!current() || !text) return;
+            const line = document.createElement("div");
+            line.textContent = (role === "user" ? "You · " : "Questioner · ") + text;
+            log.append(line);
+            log.scrollTop = log.scrollHeight;
+          },
+          onChoice(choice) {
+            if (!current() || !["yes", "no"].includes(choice)) return;
+            for (const value of ["yes", "no"]) {
+              find(`[data-choice="${value}"]`).classList.toggle("proposed", value === choice);
+            }
+            status.textContent = "Heard “" + choice + "” · Confirm below";
+          }
+        });
+        if (!current()) session?.stop();
+      } catch { fallback(); }
+    };
+  }
+
   const phone = '<svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M6.3 2.3c.8-.2 1.5.2 1.8 1l1.5 4c.2.6.1 1.2-.4 1.7l-1.5 1.5a15 15 0 0 0 5.8 5.8l1.5-1.5c.5-.5 1.1-.6 1.7-.4l4 1.5c.8.3 1.2 1 1 1.8l-.6 2.7c-.2.9-1 1.6-2 1.5C10 21.3 2.7 14 2.1 4.9c-.1-1 .6-1.8 1.5-2z"/></svg>';
   const slack = `<svg viewBox="0 0 40 40" aria-hidden="true">${["#36C5F0","#2EB67D","#ECB22E","#E01E5A"].map((color,i) =>
     `<g fill="${color}" transform="rotate(${i*90} 20 20)"><rect x="1" y="11" width="18" height="8" rx="4"/><path d="M19 9h-4a4 4 0 1 1 4-4z"/></g>`).join("")}</svg>`;
@@ -81,14 +143,20 @@ window.OrkestraClarification = (() => {
     if (focused) document.querySelector("#storyAsk h2")?.focus({preventScroll:true});
   }
 
-  function present({run, question, isCurrent, answer}) {
-    if (document.hidden || !isCurrent() || seen === run) return;
+  function claimed(run) {
+    if (reloading || seen === run) return true;
     try {
       const last = JSON.parse(localStorage.getItem(seenKey));
-      if (last?.run === run && Date.now() - last.at < 4*3600000) return;
+      if (last?.run === run && Date.now() - last.at < 4*3600000) return true;
       localStorage.setItem(seenKey, JSON.stringify({run, at:Date.now()}));
     } catch {}
     seen = run;
+    return false;
+  }
+
+  function present(options) {
+    const {run, question, isCurrent, answer, readAloud} = options;
+    if (document.hidden || !isCurrent() || (!readAloud && claimed(run))) return;
     close();
     const card = document.createElement("section"), toast = document.createElement("aside");
     card.id = "clarification";
@@ -96,12 +164,17 @@ window.OrkestraClarification = (() => {
     card.innerHTML = `
       <div class="call-head">
         <div class="call-orb" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-        <div><small>Incoming call · Simulated</small><strong>Questioner</strong><span>Needs clarification</span></div>
+        <div><small>Incoming call · Simulated</small><strong>Questioner</strong><span role="status">Needs clarification</span></div>
         <button class="call-mute" aria-label="Mute sound"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="sound" d="M16 8q3 4 0 8m3-11q5 7 0 14"/><path class="silent" d="m16 10 5 5m0-5-5 5"/></svg></button>
       </div>
       <div class="call-in"><button class="decline">${phone}Decline</button><button class="pickup">${phone}Pick up</button></div>
       <div class="call-live" hidden>
         <p tabindex="-1"></p>
+        <div class="call-transcript" role="log" aria-label="Voice transcript"></div>
+        <div class="call-opt-in" hidden>
+          <button aria-describedby="voiceConsent">Use microphone with OpenAI</button>
+          <div id="voiceConsent">Sends audio to OpenAI and may use credits.</div>
+        </div>
         <div class="call-choices"><button data-choice="yes">Yes, approve</button><button data-choice="no">No, leave off</button></div>
         <button class="cancel">Cancel</button>
       </div>`;
@@ -155,6 +228,7 @@ window.OrkestraClarification = (() => {
       muted = !muted;
       quiet();
       mute.setAttribute("aria-pressed", muted);
+      find(".call-opt-in button").disabled = muted;
       try { localStorage.setItem(muteKey, muted); } catch {}
     };
     find(".decline").onclick = find(".cancel").onclick = close;
@@ -167,7 +241,9 @@ window.OrkestraClarification = (() => {
       find("small").textContent = "In-app call · Simulated";
       find(".call-head span").textContent = "Waiting for your decision";
       position();
+      if (readAloud) space.scrollIntoView({block:"center", behavior:"instant"});
       transcript.focus({preventScroll:true});
+      offerVoice(options, find, signal);
       speak(question);
     };
     for (const button of card.querySelectorAll("[data-choice]")) {
@@ -175,7 +251,8 @@ window.OrkestraClarification = (() => {
         if (!signal.aborted && isCurrent() && !find(".call-live").hidden) answer(button.dataset.choice);
       };
     }
-    ring();
+    if (readAloud) find(".pickup").click();
+    else ring();
   }
 
   addEventListener("pagehide", close);
@@ -183,7 +260,7 @@ window.OrkestraClarification = (() => {
   return {close, show(options) {
     // Serialise simultaneous tabs where available. Storage contains no transcript.
     const show = () => present(options);
-    if (navigator.locks) navigator.locks.request("orkestra.clarification", show);
+    if (navigator.locks) navigator.locks.request("orkestra.clarification", show).catch(() => {});
     else show();
   }};
 })();
