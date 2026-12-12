@@ -34,16 +34,22 @@ function decision(){const b=S.bt||{};
   // Answering redraws the question. Only the receipt is new.
   if(answerState) globalThis.deskMotion?.enter($("storyAsk").querySelector(".banner"));
   else globalThis.deskMotion?.enter($("storyAsk"),0,12,280);
-  if (!answerState && typeof preview !== "undefined" && !preview) offerCall(run);
+  if (!answerState && S.question) offerCall(run);
 }
 
 async function offerCall(currentRun) {
   const box = $("phoneOption");
-  const fallback = "PolyAI calling is unavailable. You can still decide on screen.";
+  const fallback = typeof preview !== "undefined" && preview ? "" : "PolyAI calling is unavailable. You can still decide on screen.";
   try {
     const q = await getJSON("/api/question");
     if (run !== currentRun || answerState || !box.isConnected) return;
-    if (q.run !== currentRun || !q.waiting || !q.call_token) {
+    if (q.run === currentRun && q.waiting && q.question && globalThis.OrkestraClarification) {
+      const question = $("storyAsk").querySelector("h2").textContent;
+      const isCurrent = () => run === currentRun && !answerState && !S.answering &&
+        $("p-check").classList.contains("on") && $("storyAsk").querySelector("h2")?.textContent === question;
+      globalThis.OrkestraClarification.show({run: currentRun, question, isCurrent, answer});
+    }
+    if (q.run !== currentRun || !q.waiting || !q.call_token || (typeof preview !== "undefined" && preview)) {
       box.textContent = fallback;
       return;
     }
@@ -51,6 +57,7 @@ async function offerCall(currentRun) {
     button.textContent = "Call the team phone with PolyAI";
     button.onclick = async () => {
       if (button.disabled || run !== currentRun || answerState || !box.isConnected) return;
+      globalThis.OrkestraClarification?.close();
       if (!window.confirm("Place one real call to the configured team phone? Confirm the recipient has agreed. This sends the question to PolyAI and may use credits. You will still decide on screen.")) return;
       button.disabled = true;
       button.textContent = "Requesting call…";
@@ -66,7 +73,9 @@ async function offerCall(currentRun) {
     box.textContent = fallback;
   }
 }
-function askAloud(){const b=$("voiceBtn"),SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function askAloud(){
+  globalThis.OrkestraClarification?.close();
+  const b=$("voiceBtn"),SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!window.speechSynthesis||!SR){b.textContent="This browser cannot talk";return}
   const h=document.querySelector("#storyAsk h2"),bt=S.bt||{};
   const u=new SpeechSynthesisUtterance(`${h?h.textContent:"Should I change how I do this job?"} On your past records it would have held ${bt.stopped} of the ${bt.flagged} flagged ones, and ${bt.wrong} good ones. Say yes to approve, or no to keep the job as you taught it.`);
@@ -86,6 +95,7 @@ async function answer(d){
   if(answerState || S.answering) return;
   const current = run;
   S.answering = true;
+  globalThis.OrkestraClarification?.close();
   const buttons = $("storyAsk").querySelectorAll("button");
   buttons.forEach(button => button.disabled = true);
   try {
