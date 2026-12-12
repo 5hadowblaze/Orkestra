@@ -22,11 +22,22 @@ SECRET = "orkestra-keys"
 GRAPH_TIMEOUT = 720
 GRAPH_POLL_INTERVAL = 5
 MODEL_SETTINGS = ("GEMINI_API_KEY", "ORKESTRA_MODEL_KEY", "ORKESTRA_MODEL_URL")
-OPTIONAL_KEYS = (*MODEL_SETTINGS, "FIRECRAWL_API_KEY", "FAL_KEY", *polyai_config.SETTINGS)
+REALTIME_SETTINGS = ("ORKESTRA_REALTIME_ENABLED", "OPENAI_API_KEY")
+OPTIONAL_KEYS = (*MODEL_SETTINGS, "FIRECRAWL_API_KEY", "FAL_KEY", *REALTIME_SETTINGS, *polyai_config.SETTINGS)
 RUNTIME_KEYS = ("DEMO_PASSWORD", *OPTIONAL_KEYS)
 
 
 def runtime_keys():
+    realtime = os.getenv("ORKESTRA_REALTIME_ENABLED", "")
+    if realtime not in ("", "0", "1"):
+        raise SystemExit("Invalid ORKESTRA_REALTIME_ENABLED")
+    if realtime == "1":
+        if not os.getenv("OPENAI_API_KEY"):
+            raise SystemExit("Realtime requires OPENAI_API_KEY")
+    else:
+        # Even a leftover key must become an explicit blank on the next secret update.
+        for name in REALTIME_SETTINGS:
+            os.environ.pop(name, None)
     for name in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", *RUNTIME_KEYS):
         value = os.environ.get(name, "")
         if not value and name in OPTIONAL_KEYS:

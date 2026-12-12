@@ -14,6 +14,12 @@ The design brief describes 17 agents. The implementation mixes model calls, dete
 
 Check the top bar before presenting. Green **Live AI confirmed** means a vision model read the new recording or Orkestra scored a live model’s proposal for this check. Each check starts fresh. A configured model alone stays grey. Amber **Scripted mode** means the agents use prewritten replies while code checks the records. Blue **Local preview** means the investigation is simulated. If the bar says **Mode unknown**, verify the server before describing the run.
 
+### Rehearse the Questioner
+
+A waiting question shows one simulated incoming call and a Slack-style preview. The chime and three short rings play locally after an earlier interaction. **Mute sound** stops them. **Decline** or Escape dismisses the call without answering. **Pick up** shows the question and reads it if the browser has a local English voice. Use **Ask me out loud** to reopen it quietly. The notification sends nothing to Slack.
+
+The on-screen buttons decide. When optional OpenAI voice is available, its separate microphone button requests consent to send audio. A spoken answer only highlights a suggestion. Confirm on screen or cancel. Starting work remains separate. The PolyAI phone request has its own confirmation.
+
 ## Partner checks
 
 | Partner | Job | Evidence and fallback |
@@ -21,11 +27,14 @@ Check the top bar before presenting. Green **Live AI confirmed** means a vision 
 | TuringDB | Linked history, scoring and draft tests | Confirm the insurer graph and actual run events. Preview uses simulated events. |
 | Modal | Host app, browser, sample documents and payment service | Check your own deployment and desk URL. Local rehearsal works without Modal. |
 | fal | Transcribe narrated video uploads | Check `learned.transcribed_by`. Local Whisper can take over. Live recording uses the browser. |
-| Firecrawl | Retrieve an HTTPS handbook | Inspect the written event's `via` field and verified quotes. A direct read is a different retrieval path. |
+| Firecrawl | Search for UK regulations on request or retrieve an external HTTPS handbook | Check the provider activity for each search and page read. For a handbook, compare the written event’s `via` field with the verified quotes. The private handbook uses the bundled copy. |
 | PolyAI | Optional call to explain the current question | [Configure a consenting team phone](README.md#optional-polyai-question-call) and verify the agent and credits first. The presenter confirms one request. A queued call is unverified until answered. Use the on-screen buttons to decide. Browser speech is separate. |
+| OpenAI Realtime | Optional spoken hold question in the private app | [Enable voice](README.md#optional-openai-voice-clarification) only for a consenting presenter. A spoken yes or no highlights a choice. Confirm it on screen. If unavailable, use the visual prompt. |
 | Brox and VASA PANO | Optional product feedback and design references | Use during development if helpful. Keep both out of the critical demo path. |
 
 The live demo uses Gemini 3.1 Flash-Lite directly with `GEMINI_API_KEY`. Five detective seats share one model. In a live rehearsal, verify that the Watcher reads the fictional frames, detective replies arrive within the 12-second round and the worker explains its decision. A configured key alone proves none of these. If quota or access blocks a run, use the offline preview and identify it as simulated.
+
+The [activity feed](orkestra/activity.py) at `GET /api/activity` shows recent attempts and outcomes separately from the animated board. The audit includes the same summaries. A successful page read confirms retrieval only. Check the displayed passage and its exceptions before presenting it. Regulations are advisory and do not change the payment rule. Each Check keeps up to 48 events from its walkthrough and lookups plus 128 current run events. A new walkthrough replaces both when accepted.
 
 ## Four hours from the actual team kickoff
 
@@ -41,11 +50,15 @@ The live demo uses Gemini 3.1 Flash-Lite directly with `GEMINI_API_KEY`. Five de
 
 Use one presenter at a time. In a fresh browser profile, sign in as `demo` on the app, payment desk and handbook before recording or sharing your screen. Check that a separate signed-out browser cannot open the queue. The team's private handbook link uses the bundled text. Verify the live model and graph with a rehearsal before presenting. Keep the local preview available offline.
 
+## Rehearse on private staging
+
+Use the three verified staging URLs from the [staging workflow](.github/workflows/deploy-staging.yml) and the separate staging password. Look for **Staging preview** on the app and **Staging** on both Harbourline sites. The saved walkthrough, both decisions and the isolated 24-claim queue work as in local preview. Starting a check resets the shared staging desk. The handbook is viewable. Investigation events are simulated and do not retrieve the page. Keep one presenter at a time and avoid leaving a run idle because containers can restart.
+
 ## Rehearse locally
 
 From [setup](README.md) run `python -m backend.preview`. Open the [start](http://127.0.0.1:8765/app), [Teach](http://127.0.0.1:8765/app?start=teach), [Check](http://127.0.0.1:8765/app?start=check) or [Work](http://127.0.0.1:8765/app?start=work) view. Check and Work start a simulated run and reset that instance's queue. Work stops at the question. Run one session per instance. Preview does not place calls or use live models.
 
-Try now → Use sample walkthrough → confirm → Run Orkestra → Approve the rule → Put it to work → work the queue. On a fresh run, repeat with **Keep the job as taught**.
+Try the sample job → confirm → Run Orkestra → Approve the rule → Put it to work → work the queue. A bar at the bottom of the screen keeps the current step’s button in reach. It never answers the question: it only scrolls to it. The sidebar's Workspace group opens two read-only pages at any time: Agents (`/agents`) shows reported attempts, outcomes and skipped steps for the current walkthrough, with a separate count of board messages, and Claims system (`/claims`) shows what the separate Harbourline desk has recorded. The partner marks in `frontend/assets/logos` are simplified stand-ins: replace them with official logo files of the same name if the partner allows it. On a fresh run, repeat with **Keep the job as taught**.
 
 | Scenario | Paid | Sent back | Held | Incorrect payments |
 | --- | ---: | ---: | ---: | ---: |

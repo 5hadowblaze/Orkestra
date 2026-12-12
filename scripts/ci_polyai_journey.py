@@ -14,7 +14,9 @@ CALL = "/api/question/call"
 QUESTION = "Should I hold claims with open investigations?"
 
 
-def investigate(procedure, finding, model, board):
+def investigate(procedure, finding, model, board, *, validate_proposal):
+    from orkestra.discover import Condition
+    validate_proposal(Condition(("Claim", "SIUInvestigation"), "open", "opened_date", "closed_date"))
     board.post("questioner", "question", QUESTION, plain=QUESTION)
     return {"question": QUESTION}
 
@@ -90,7 +92,7 @@ def rehearse(browser, client, runtime, case, approve):
         assert runtime.flow["answer"] is None and not gates
         name = "Approve the rule" if approve else "Keep the job as taught"
         page.get_by_role("button", name=name).click()
-        expect(page.get_by_role("button", name="Put it to work")).to_be_visible()
+        expect(page.locator("#storyAsk").get_by_role("button", name="Put it to work")).to_be_visible()
         assert gates == [approve] and not errors
         assert len(calls) == int(case in {"queued", "timeout"})
         if calls:

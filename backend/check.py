@@ -8,14 +8,17 @@ import threading
 import time
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
+from orkestra import activity
 
 from . import runtime
 from .runtime import PREVIEW, board, flow, _key
 
 router = APIRouter(tags=["check"])
 
-FINDING_FOR_JOB = "f_hold"      # which flagged records this job is tested against. One job, one set, for now.
+# The only investigation and worker supported by the fictional payment desk.
+CLAIMS_ADAPTER = "harbourline_claims"
+FINDING_FOR_JOB = "f_hold"
 lock, db_lock = threading.Lock(), threading.Lock()
 
 
@@ -66,6 +69,14 @@ else:
     threading.Thread(target=_warm, daemon=True).start()
 
 
+def _require_desk_rule(condition):
+    """The payment desk has one gate. Date repairs keep this underlying condition."""
+    if (condition.kind != "open" or condition.path != ("Claim", "SIUInvestigation")
+            or condition.start != "opened_date" or condition.end != "closed_date"):
+        raise ValueError("The payment desk can only hold claims with an open investigation. "
+                         "The selected rule is different. Retry the check.")
+
+
 def _run_orchestra(procedure: dict, live: bool):
     from orkestra.board import Board
     b = Board(sink=lambda e: board["entries"].append(json.loads(json.dumps(e, default=str))))
@@ -80,9 +91,11 @@ def _run_orchestra(procedure: dict, live: bool):
             if not ensure_db():
                 b.post("conductor", "error", "The company's records are not reachable, so nothing can be tested. " + flow["note"])
                 return
-            res = run(procedure, FINDING_FOR_JOB, Ensemble() if live else ScriptedModel(), b)
+            res = run(procedure, FINDING_FOR_JOB, Ensemble() if live else ScriptedModel(), b,
+                      validate_proposal=_require_desk_rule)
         if res.get("question"):
             question = {"job": procedure["job"], "spoken": res["question"], "if_yes": res.get("rule", ""),
+                        "voice_available": live and runtime.PRIVATE,
                         "call_token": secrets.token_urlsafe(20) if live and runtime.PRIVATE else None}
     except Exception as exc:  # noqa: BLE001
         b.post("conductor", "error", f"The run stopped: {str(exc)[:200]}")
@@ -108,12 +121,22 @@ def api_run(body: dict | None = None):
         if not flow["confirmed"] or not flow["learned"]:
             return {"ok": False, "error": "Confirm the steps before starting a run."}
         learned = flow["learned"]
+        body = body or {}
+        if "walkthrough_id" in body and body["walkthrough_id"] != learned.get("walkthrough_id"):
+            return {"ok": False, "error": "The walkthrough changed. Review the current steps before starting."}
+        # Only the server-loaded sample already represents a choice of demo.
+        # Check this before changing the board, clearing a decision or resetting the desk.
+        saved_demo = learned.get("origin") == "sample" and "adapter" not in body
+        if not saved_demo and body.get("adapter") != CLAIMS_ADAPTER:
+            return {"ok": False, "error": "Your steps are confirmed. Only the Harbourline claims demo can run. "
+                                          "Select it to test against fictional claims and reset its payment queue."}
         job = str(learned.get("job") or "").strip().rstrip(".").strip() or "the job"
-        procedure = {"rules_url": _rules_url((body or {}).get("rules_url")),
+        procedure = {"rules_url": _rules_url(body.get("rules_url")),
                      "job": job[0].upper() + job[1:], "company": "insurance_claims", "record": "ClaimPayment",
                      "date": "issued_date", "steps": learned.get("steps", [])}
-        live = bool(_key()) and not (body or {}).get("scripted")
+        live = bool(_key()) and not body.get("scripted")
         board.update(run=board["run"] + 1, entries=[], running=True)
+        scope = activity.begin_run(learned.get("walkthrough_id"), board["run"])
         flow.update(question=None, answer=None, pending_walkthrough=None)
     try:
         if not runtime.desk("/api/reset", {}).get("ok"):
@@ -122,10 +145,20 @@ def api_run(body: dict | None = None):
         with lock:
             board["running"] = False
         return {"ok": False, "error": "The demo desk could not reset. Check its URL and retry."}
-    threading.Thread(target=_run_orchestra, args=(procedure, live), daemon=True).start()
+    def investigate():
+        with activity.bind(scope):
+            _run_orchestra(procedure, live)
+
+    threading.Thread(target=investigate, daemon=True).start()
     return {"ok": True, "run": board["run"], "model": "live" if live else "scripted"}
 
 
 @router.get("/api/board")
 def api_board(since: int = 0):
     return {"run": board["run"], "running": board["running"], "entries": board["entries"][since:], "answer": flow["answer"]}
+
+
+@router.get("/api/activity")
+def api_activity(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return activity.snapshot()

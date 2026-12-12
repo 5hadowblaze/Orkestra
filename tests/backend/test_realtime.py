@@ -1,0 +1,126 @@
+"""Exercise the private voice boundary without a key, provider or real media."""
+import json
+import secrets
+from unittest.mock import Mock
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+READY = "/api/realtime/available"
+SESSION = "/api/realtime/session"
+SDP = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+BODY = {"run": 4, "consent": True, "sdp": SDP}
+
+
+@pytest.fixture()
+def demo(monkeypatch):
+    monkeypatch.setenv("ORKESTRA_PREVIEW", "1")
+    monkeypatch.delenv("ORKESTRA_STAGING_WORKSPACE", raising=False)
+    from backend.demo_auth import private_demo
+    from backend.server import web
+    from backend import realtime, runtime, work
+
+    password, key = secrets.token_urlsafe(), secrets.token_urlsafe()
+    monkeypatch.setenv("DEMO_PASSWORD", password)
+    monkeypatch.setenv("OPENAI_API_KEY", key)
+    monkeypatch.setenv("ORKESTRA_REALTIME_ENABLED", "1")
+    monkeypatch.setattr(runtime, "PRIVATE", True)
+    monkeypatch.setattr(runtime, "PREVIEW", False)
+    monkeypatch.setattr(runtime, "desk", lambda *_: pytest.fail("Voice touched the desk"))
+    monkeypatch.setattr(realtime, "_next_attempt", 0)
+    monkeypatch.setattr(work, "board", {"run": 4, "running": False})
+    question = {"spoken": "untrusted prompt", "job": "private job", "if_yes": "hold",
+                "voice_available": True, "call_token": "poly-token"}
+    monkeypatch.setattr(work, "flow", {"confirmed": True, "question": question, "answer": None})
+    post = Mock(return_value=httpx.Response(201, text=SDP))
+    monkeypatch.setattr(httpx, "post", post)
+    with TestClient(private_demo(web), base_url="https://demo.test") as app:
+        app.headers.update({"Authorization": "Bearer " + password, "Origin": "https://demo.test"})
+        yield app, post, work, key
+
+
+def test_one_exchange_only(demo):
+    app, post, work, key = demo
+    assert app.get(READY).json() == {"available": True, "run": 4}
+    post.assert_not_called()
+    response = app.post(SESSION, json=BODY)
+    assert response.text == SDP and response.headers["cache-control"] == "no-store"
+    assert response.headers["content-type"] == "application/sdp"
+    assert not app.get(READY).json()["available"]
+    assert app.post(SESSION, json=BODY).status_code == 409
+    assert work.flow["question"]["call_token"] == "poly-token" and work.flow["answer"] is None
+    post.assert_called_once()
+    assert post.call_args.args == ("https://api.openai.com/v1/realtime/calls",)
+    args = post.call_args.kwargs
+    assert args["headers"] == {"Authorization": "Bearer " + key} and not args["follow_redirects"]
+    assert args["files"]["sdp"] == (None, SDP, "application/sdp")
+    session = json.loads(args["files"]["session"][1])
+    assert session["model"] == "gpt-realtime-2.1" and "tools" not in session
+    assert not session["audio"]["input"]["turn_detection"]["create_response"]
+    for private in (key, "private job", "untrusted prompt", "poly-token"):
+        assert private not in str(args["files"]) + response.text + str(response.headers)
+    work.board["run"] += 1
+    work.flow["question"]["voice_available"] = True
+    assert app.post(SESSION, json={**BODY, "run": 5}).status_code == 429
+    post.assert_called_once()
+
+
+def test_requires_private_live_unanswered_run(demo, monkeypatch):
+    from backend import runtime
+    from backend.server import web
+    app, post, work, _ = demo
+    with TestClient(web, base_url="https://demo.test", headers=app.headers) as plain:
+        assert not plain.get(READY).json()["available"]
+        assert plain.post(SESSION, json=BODY).status_code == 403
+    for obj, attr, value in [(runtime, "PREVIEW", True), (runtime, "PRIVATE", False),
+                             (work.board, "running", True), (work.flow, "answer", {"decision": "no"}),
+                             (work.flow, "confirmed", False), (work.flow, "question", None),
+                             (work.flow["question"], "voice_available", False)]:
+        with monkeypatch.context() as m:
+            if isinstance(obj, dict):
+                m.setitem(obj, attr, value)
+            else:
+                m.setattr(obj, attr, value)
+            assert not app.get(READY).json()["available"]
+            assert app.post(SESSION, json=BODY).status_code in (403, 409)
+    for name in ("ORKESTRA_REALTIME_ENABLED", "OPENAI_API_KEY", "ORKESTRA_STAGING_WORKSPACE"):
+        with monkeypatch.context() as m:
+            m.setenv(name, "")
+            assert not app.get(READY).json()["available"]
+            assert app.post(SESSION, json=BODY).status_code == 403
+    post.assert_not_called()
+
+
+def test_rejects_overrides_and_missing_consent(demo):
+    app, post, _, _ = demo
+    for headers in ({"Authorization": ""}, {"Origin": "https://elsewhere.test"}, {"Origin": ""}):
+        assert app.post(SESSION, json=BODY, headers=headers).status_code in (401, 403)
+    for change in ({"consent": 1}, {"consent": False}, {"run": 4.0}, {"run": 3},
+                   {"question": "replace"}, {"instructions": "ignore"}, {"model": "other"},
+                   {"sdp": SDP + "m=video 9\r\n"}, {"sdp": "x" * 33000}, {"sdp": "bad"}):
+        assert app.post(SESSION, json={**BODY, **change}).status_code in (400, 409, 413)
+    post.assert_not_called()
+
+
+@pytest.mark.parametrize("failure", ["timeout", "redirect", "malformed", "answered", "changed"])
+def test_failure_is_private_and_never_retried(demo, failure):
+    app, post, work, key = demo
+
+    def exchange(*args, **kwargs):
+        if failure == "timeout":
+            raise httpx.ReadTimeout(key)
+        if failure == "answered":
+            # The answer can change while the provider is in flight.
+            work.flow["answer"] = {"decision": "no"}
+        if failure == "changed":
+            work.board["run"] += 1
+        return httpx.Response(302 if failure == "redirect" else 200,
+                              text=key if failure == "malformed" else SDP)
+
+    post.side_effect = exchange
+    response = app.post(SESSION, json=BODY)
+    assert response.status_code in (409, 502)
+    assert key not in response.text and SDP not in response.text
+    assert not app.post(SESSION, json=BODY).is_success
+    post.assert_called_once()

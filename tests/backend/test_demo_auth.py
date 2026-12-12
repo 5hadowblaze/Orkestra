@@ -132,3 +132,33 @@ def test_bundled_handbook_never_sends_credentials(key, monkeypatch, domain):
         text, via = reader.fetch(f"https://team--harbourline-docs.{domain}" + path)
         assert "Claims and payments handbook" in text and key not in text
         assert via == "the bundled private handbook"
+
+
+@pytest.mark.parametrize("domain", ["modal.run", "us-east.modal.run"])
+def test_staging_credentials_never_cross_desks(key, monkeypatch, domain):
+    stage = f"https://team--harbourline-payments-staging.{domain}"
+    with pytest.raises(RuntimeError):
+        desk_credentials(stage)
+    monkeypatch.setenv("ORKESTRA_STAGING_WORKSPACE", "team")
+    with pytest.raises(RuntimeError, match="STAGING_DEMO_PASSWORD"):
+        desk_credentials(stage)
+    staging_key = secrets.token_urlsafe(32)
+    monkeypatch.setenv("STAGING_DEMO_PASSWORD", staging_key)
+    assert desk_credentials(stage)["password"] == staging_key
+    for wrong in (stage.replace("-staging", ""), stage.replace("team", "other"), stage + "/extra",
+                  stage.replace("https:", "http:"), stage + ".example", stage.replace("payments", "docs")):
+        with pytest.raises(RuntimeError):
+            desk_credentials(wrong)
+    from backend.payments import site
+    with TestClient(private_demo(site)) as client:
+        assert client.get("/api/queue", auth=("demo", key)).status_code == 401
+        assert client.get("/api/queue", auth=("demo", staging_key)).status_code == 200
+
+
+def test_private_reader_rejects_staging_handbook(key, monkeypatch):
+    from orkestra import reader
+    monkeypatch.setenv("ORKESTRA_PRIVATE", "1")
+    monkeypatch.setenv("DESK_URL", "https://team--harbourline-payments.modal.run")
+    monkeypatch.setattr(reader, "secret", lambda *_: pytest.fail("unexpected provider lookup"))
+    with pytest.raises(ValueError, match="Staging"):
+        reader.fetch("https://team--harbourline-docs-staging.modal.run/d/claims-and-payments-handbook")

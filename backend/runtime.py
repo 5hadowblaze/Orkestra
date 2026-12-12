@@ -8,9 +8,13 @@ from .demo_auth import desk_credentials
 
 ROOT = Path(__file__).parent.parent
 FRONTEND = ROOT / "frontend"
-PREVIEW = os.getenv("ORKESTRA_PREVIEW") == "1"
-PRIVATE = not PREVIEW and os.getenv("ORKESTRA_PRIVATE") == "1"
-DESK_URL = "http://127.0.0.1:8766" if PREVIEW else os.getenv("DESK_URL", "http://127.0.0.1:8766").rstrip("/")
+STAGING = "ORKESTRA_STAGING_WORKSPACE" in os.environ
+PREVIEW = STAGING or os.getenv("ORKESTRA_PREVIEW") == "1"
+PRIVATE = STAGING or (not PREVIEW and os.getenv("ORKESTRA_PRIVATE") == "1")
+LOCAL_DESK = "http://127.0.0.1:8766"
+DESK_URL = LOCAL_DESK if PREVIEW and not STAGING else os.getenv("DESK_URL", LOCAL_DESK).rstrip("/")
+if STAGING:
+    desk_credentials(DESK_URL)  # Fail before serving requests or resetting any queue.
 board = {"run": 0, "entries": [], "running": False}     # the orchestra's shared board
 flow = {"learned": None, "confirmed": False, "db": "starting", "note": "", "question": None, "answer": None}
 

@@ -59,7 +59,19 @@ Use a password manager to generate a unique 32-character password. The server ac
 
 The deployment reads the team's exact HTTPS desk origin from Modal. It accepts `--harbourline-payments.us-east.modal.run` and the original `--harbourline-payments.modal.run` suffix. For the matching private handbook URL, the Reader uses the bundled copy. Only supply external links that can be shared with Firecrawl. The team password stays out of the model inputs and the handbook request. The local preview and local Uvicorn commands above are for loopback use only.
 
-### Optional PolyAI question call
+## Private Modal staging
+
+This rehearsal uses **Staging preview** with a saved walkthrough, simulated investigation and separate fictional payment queue. The app, payment desk and handbook have fixed Modal app names and URL labels of `orkestra-staging`, `harbourline-payments-staging` and `harbourline-docs-staging`. Only the existing deployment token pair is shared by the two trusted deployment jobs. Each staging container receives just the staging password. Live recording analysis, graph queries, provider searches, browser automation and phone calls are disabled. Modal hosting can still incur compute costs.
+
+1. Keep the GitHub environment `private-demo` restricted to `main`. Add a unique random `STAGING_DEMO_PASSWORD` there using the password requirements above. Never reuse the live team password. Leave the production secrets unchanged.
+2. A maintainer first releases the reviewed workflow and authentication files to `main` through the normal release PR. Review the candidate from `git fetch --prune origin` and `git diff origin/main...origin/staging`. Copy the full commit ID from `git rev-parse origin/staging`.
+3. After independent QA of that exact commit, the release owner sets the **environment variable** `ORKESTRA_APPROVED_STAGING_SHA` in `private-demo` to the full lowercase SHA. Reserve this variable for that environment alone. An organisation or repository variable of the same name blocks deployment. Review and approve each new tip separately. Clear the environment variable to revoke approval before the next dispatch. Only the release owner should manage approval. Anyone with environment administration rights can change it.
+4. With explicit authorisation, use **Actions → Deploy private staging to Modal → Run workflow** on **main**, enter that exact staging SHA and confirm the queue replacement. [The workflow](.github/workflows/deploy-staging.yml) tests the candidate on a separate runner. The protected job checks the approved SHA and both branch tips again before passing credentials, packages only the four runtime directories using main's deployment code and refuses changed authentication files or symlinks.
+5. Use the verified HTTPS origins printed by the completed job. Open `/app`, the desk root and `/d/claims-and-payments-handbook` on their respective hosts. Sign in as `demo` with the staging password. Verify that a signed-out browser gets a login prompt. Follow [the rehearsal](TEAM.md#rehearse-on-private-staging). Each new check resets staging only.
+
+The job verifies private reads, the desk's form policy, the displayed mode and the 24-claim queue through both services. It never submits a claim. The three services update in sequence. If a step fails, pause rehearsal and rerun with a newly verified current SHA after fixing the cause. For offline checks install `modal==1.7.0` in the preview environment and run `python -m scripts.ci_staging_preflight`.
+
+## Optional PolyAI question call
 
 The live decision page can request one explanatory call to a fixed team phone. The [Agents API](https://docs.poly.ai/api-reference/agents/endpoint/outbound-calls/trigger-outbound-call) must be enabled for your agent. Confirm outbound access, an assigned caller number, recipient consent and available credits with the team before enabling this. Use a workspace key with access to the chosen agent. A Model API key alone is insufficient.
 
@@ -77,6 +89,16 @@ Use GitHub **environment secrets** in `private-demo` for all six settings. The c
 To check the original key locally, run `python -m scripts.check_polyai_access` in the activated preview environment. Supply the region, prefixed workspace ID and agent ID from Studio. Enter the key only at the hidden prompt. The script makes one [list agents](https://docs.poly.ai/api-reference/agents/endpoint/agents/list-agents) request and checks for the matching workspace and agent. It cannot compare against GitHub's stored value or confirm telephony access.
 
 Configure the agent to read `orkestra_question` from the call metadata for `orkestra_run`, explain the proposed hold and direct the listener back to the app to decide. Use fictional inputs only. No transcript, recording or phone response is processed by Orkestra. A queued request does not confirm delivery. If a call times out, continue on screen and check the provider dashboard before any further attempt.
+
+### Optional OpenAI voice clarification
+
+Voice is off by default. The private HTTPS app needs a live investigation provider, a server-only `OPENAI_API_KEY` with access to `gpt-realtime-2.1` and `gpt-4o-mini-transcribe`, and `ORKESTRA_REALTIME_ENABLED=1`. Leave the flag unset to disable it. Preview, staging and scripted runs always use the visual fallback.
+
+Set both as GitHub **environment secrets** in `private-demo`, then run the confirmed [main deployment](.github/workflows/deploy.yml). Only the Orkestra app receives them through `orkestra-keys`. Staging, payments, the handbook and browser assets receive neither.
+
+To disable voice, remove the flag or set it to `0` and redeploy. The [deployment script](scripts/ci_deploy_private.py) clears both app settings even if the key remains in GitHub. An invalid flag or an enabled flag with a missing or malformed key stops deployment before Modal changes. The previous deployment remains unchanged.
+
+For a trusted presenter with an unanswered run, **Use microphone with OpenAI** starts one [WebRTC exchange](https://developers.openai.com/api/docs/guides/voice-webrtc?voice-api=realtime). The server sends a fixed fictional question and the browser sends reply audio directly to OpenAI. Voice and transcription may cost credits. Use only a spoken yes or no. The app shows a suggestion for you to confirm, then you start work separately. It stores no audio or transcript on the server. The browser stops after one reply or 30 seconds. The server allows one attempt per question and one per minute per instance, including failures.
 
 ## Checks
 
@@ -96,7 +118,7 @@ This is a single-session hackathon demo with in-memory state and a simulated pay
 
 ## Team branches
 
-`main` is the default branch and the source for the single private Modal demo. Use `staging` to combine and rehearse changes locally. Both branches run Team checks. Pushing or merging does not deploy anything.
+`main` is the default and trusted deployment branch. Use `staging` to combine changes and rehearse locally or on the private staging services. Both branches run Team checks. Pushing or merging does not deploy anything.
 
 Start a task with `git fetch origin` and `git switch --no-track -c feat/my-task origin/staging`. Use a unique branch name. Push it with `git push -u origin HEAD` and open a PR with `gh pr create --base staging --draft`.
 
