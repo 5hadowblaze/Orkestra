@@ -329,9 +329,21 @@ table.fit{width:100%}table.fit th.num{white-space:normal;min-width:90px}
 .prow span.res,.parh span,.mini.line span,.fixline,.mtop b,.mtop span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mini .nums span{white-space:nowrap}
 
-#previewLabel { display:none }
-html[data-preview="1"] #previewLabel {
-  display:block; position:fixed; bottom:10px; right:12px; z-index:1000;
-  font-size:12px; font-weight:600; background:#17335c; color:white;
-  padding:6px 10px; border-radius:6px; pointer-events:none;
+/* Keep the mode visible above the sticky job header, even when the message wraps. */
+body { height:auto; min-height:100% }
+#modeBar {
+  position:sticky; top:0; z-index:1000; width:100%;
+  display:flex; justify-content:center; align-items:center; gap:9px;
+  background:#ffda76; color:#422800; border-bottom:1px solid #e5b44c;
+  font-size:14px; line-height:1.4; padding:10px 16px; text-align:center;
+}
+#modeBar:not([data-mode]) { display:none }
+#modeBar[data-mode="preview"] { background:#17335c; color:white; border-color:#102746 }
+#modeBar[data-mode="unknown"] { background:#42464c; color:white; border-color:#303338 }
+#modeBar strong { font-weight:700 }
+#modeBar span { border-left:1px solid currentColor; padding-left:10px }
+.app > .bar { top:var(--mode-height, 0px) }
+@media (max-width:600px) {
+  #modeBar { flex-wrap:wrap; gap:2px 6px; padding:7px 12px }
+  #modeBar span { width:100%; border:0; padding:0; font-size:13px }
 }

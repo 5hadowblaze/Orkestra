@@ -12,6 +12,8 @@ Three teammates can use several coding assistants in parallel. Read [AGENTS.md](
 
 The design brief describes 17 agents. The implementation mixes model calls, deterministic code and conditional stages. Use the active event feed to describe a particular run. Only the open-investigation rule is connected to the demo desk's hold gate.
 
+Check the top bar before presenting. Amber **Scripted mode** means the agents use prewritten replies while code checks the records. Blue **Local preview** means the investigation is simulated. If the bar says **Mode unknown**, verify the server before describing the run.
+
 ## Partner checks
 
 | Partner | Job | Evidence and fallback |

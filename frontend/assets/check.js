@@ -18,7 +18,7 @@ function resetRun(){S={flagged:0,total:0,round:0,best:null,guesses:{},rows:[],at
 
 async function startRun(){$("runBtn").disabled=true;$("runNote").innerHTML="";
   const r=await post("/api/run",{rules_url:($("rulesUrl")||{}).value||""});if(!r.ok){$("runBtn").disabled=false;$("runNote").innerHTML=`<div class="note warn">${esc(r.error)}</div>`;return}
-  run=r.run;resetRun();watching=true;go("check");status(true,"Agents working");
+  run=r.run;showAgentMode(r.model);resetRun();watching=true;go("check");status(true,"Agents working");
   appear("conductor");lit("conductor","Starting");
   if(preview)tell("<strong>Local preview</strong> · Simulated events for UI testing.");
   else if(r.model!=="live")tell("<strong>Note:</strong> the AI models have no key on this server yet, so the detectives are playing from a script.")}
