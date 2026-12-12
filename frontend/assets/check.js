@@ -4,15 +4,40 @@ function build(){const map=$("map");map.querySelectorAll(".node").forEach(n=>n.r
   for(const [k,[x,y,name,role,cls,n]] of Object.entries(NODES)){const d=document.createElement("div");d.className="node hid "+(cls||"");d.id="n-"+k;d.style.left=x+"%";d.style.top=y+"%";
     d.innerHTML=`<b>${name}</b><small>${role}</small>`+(n?`<div class="pips" id="pips-${k}">${"<i></i>".repeat(n)}</div>`:"")+`<div class="st" id="st-${k}"></div>`;map.appendChild(d)}
   $("wires").innerHTML=""}
-function wires(){const box=$("map").getBoundingClientRect();if(!box.width)return;
-  const vis=k=>!$("n-"+k).classList.contains("hid"),c=k=>{const r=$("n-"+k).getBoundingClientRect();return [r.left-box.left+r.width/2,r.top-box.top+r.height/2]};
-  const hot=new Set([...document.querySelectorAll(".map path.hot")].map(p=>p.id));
-  $("wires").innerHTML=WIRES.filter(([a,b])=>vis(a)&&vis(b)).map(([a,b])=>{const [x1,y1]=c(a),[x2,y2]=c(b),id=`w-${a}-${b}`;return `<path id="${id}" class="${hot.has(id)?"hot":""}" d="M${x1},${y1} L${x2},${y2}"/>`}).join("")}
+// Keep the same SVG paths as nodes appear and resize. Replacing a hot path
+// would restart its moving dashes on every message.
+function wires(){
+  const map=$("map"), box=map.getBoundingClientRect();
+  if(!box.width)return;
+  const centers=new Map();
+  for(const node of map.querySelectorAll(".node:not(.hid)")){
+    const r=node.getBoundingClientRect();
+    centers.set(node.id.slice(2),[r.left-box.left-map.clientLeft+r.width/2,r.top-box.top-map.clientTop+r.height/2]);
+  }
+  for(const [a,b] of WIRES){
+    if(!centers.has(a)||!centers.has(b))continue;
+    const id=`w-${a}-${b}`;
+    let path=$(id);
+    if(!path){
+      path=document.createElementNS("http://www.w3.org/2000/svg","path");
+      path.id=id;
+      $("wires").appendChild(path);
+    }
+    path.setAttribute("d",`M${centers.get(a)} L${centers.get(b)}`);
+  }
+}
 function appear(k){const n=$("n-"+k);if(n&&n.classList.contains("hid")){n.classList.remove("hid");wires()}}
 function lit(node,text,done){appear(node);document.querySelectorAll(".node.active").forEach(n=>n.classList.remove("active"));const n=$("n-"+node);n.classList.add("active");if(done)n.classList.add("done");if(text!==undefined)$("st-"+node).textContent=text;$("nowLine").innerHTML="<b>"+esc(NODES[node][2])+"</b>"+(text?"<span>"+esc(text)+"</span>":"");wires()}
-function wire(a,b){appear(a);appear(b);const id=$(`w-${a}-${b}`)?`w-${a}-${b}`:`w-${b}-${a}`,w=$(id);if(!w)return;w.classList.add("hot");setTimeout(()=>{const x=$(id);x&&x.classList.remove("hot")},1800)}
+function wire(a,b){
+  appear(a);appear(b);
+  const path=$(`w-${a}-${b}`)||$(`w-${b}-${a}`);
+  if(!path)return;
+  path.classList.add("hot");
+  clearTimeout(path.cooldown);
+  path.cooldown=setTimeout(()=>path.classList.remove("hot"),1800);
+}
 function tell(html,sub){const st=$("story");st.querySelectorAll("li.new").forEach(l=>l.classList.remove("new"));
-  const li=document.createElement("li");li.className="new";li.innerHTML=`<span class="n">${++S.n}</span><div><p>${html}</p><p class="sub">${sub||""}</p></div>`;st.appendChild(li);st.scrollTop=st.scrollHeight;return li}
+  const li=document.createElement("li");li.className="new";li.innerHTML=`<span class="n">${++S.n}</span><div><p>${html}</p><p class="sub">${sub||""}</p></div>`;st.appendChild(li);st.scrollTop=st.scrollHeight;globalThis.deskMotion?.enter(li,0,-5,200);return li}
 function pip(group,i,cls){const p=$("pips-"+group);if(p&&p.children[i])p.children[i].className=cls}
 function resetRun(){S={flagged:0,total:0,round:0,best:null,guesses:{},rows:[],roundCases:0,roundWon:0,n:0,rule:"",bt:null,question:null};answerState=null;seen=0;
   build();$("story").innerHTML="";$("storyAsk").innerHTML="";$("guessRows").innerHTML="";$("logRows").innerHTML="";$("workBody").innerHTML=""}
@@ -172,6 +197,7 @@ function offerRetry(){
   $("storyAsk").innerHTML=`<div role="status" class="note warn">${esc(S.stopReason||"The check ended without a rule to review.")}</div>
     <div class="actions"><button class="primary" id="retryCheck">Retry check</button>
     ${canUseScript?'<button id="scriptedCheck">Retry with scripted replies</button>':""}</div>`;
+  globalThis.deskMotion?.enter($("storyAsk"));
   $("retryCheck").onclick=()=>startRun({scripted:checkModel==="scripted"});
   if(canUseScript)$("scriptedCheck").onclick=()=>startRun({scripted:true});
 }

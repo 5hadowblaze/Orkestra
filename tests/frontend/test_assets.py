@@ -23,6 +23,9 @@ def test_ui_assets(monkeypatch):
             assert f"/assets/{feature}.css" in files
             assert f"<!-- {feature} -->" not in html
         assert files[-1] == "/assets/preview.js"
+        assert files.count("/assets/motion.js") == 1
+        assert files.index("/assets/motion.js") < files.index("/assets/app.js")
+        assert "/assets/transitions.js" not in files
 
         # The agent tracker and the claims system are pages of the same app, each with its own address.
         assert html == app.get("/agents").text == app.get("/claims").text
