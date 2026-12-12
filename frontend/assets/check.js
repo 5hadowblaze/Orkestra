@@ -75,7 +75,7 @@ function showApprovedPlan(approval){
 async function startRun(options={}){
   // A native click can start the saved sample only. Recorded runs must carry
   // the server's approval for exactly the steps shown on the agent page.
-  const {scripted=false,approval,saved=false}=options.type ? {} : options;
+  const {scripted=false,approval,saved=false,explicit=false}=options.type ? {} : options;
   const walkthrough=learned;
   const button=$("runBtn");
   if(starting)return;
@@ -104,6 +104,7 @@ async function startRun(options={}){
   }
   const body=saved?{walkthrough_id:walkthrough.walkthrough_id,saved_sample:true}:{rules_url:($("rulesUrl")||{}).value||"",scripted,
     walkthrough_id:walkthrough?.walkthrough_id,...approval};
+  if(saved&&explicit)body.explicit_sample=true;
   const r=await post("/api/run",body).catch(()=>null);
   if(starting!==attempt)return;
   starting=null;
@@ -113,7 +114,7 @@ async function startRun(options={}){
     lit("conductor","Waiting for the queue reset");
     $("storyAsk").innerHTML=`<div role="status" class="note">Harbourline is still resetting the fictional queue. Refresh this check in a moment.</div>
       <div class="actions"><button id="retryCheck">Refresh status</button></div>`;
-    $("retryCheck").onclick=()=>{if(walkthrough===learned)return startRun({approval,saved})};
+    $("retryCheck").onclick=()=>{if(walkthrough===learned)return startRun({approval,saved,explicit})};
     return;
   }
   if(r?.ok!==true||!Number.isInteger(r.run)||saved&&(
@@ -125,7 +126,7 @@ async function startRun(options={}){
       lit("conductor","Start unconfirmed");
       $("storyAsk").innerHTML=`<div role="alert" class="note warn">${message}</div>
         <div class="actions"><button id="retryCheck">Retry connection</button><button id="teachAnother">Teach another job</button></div>`;
-      $("retryCheck").onclick=()=>{if(walkthrough===learned)return startRun({approval,saved})};
+      $("retryCheck").onclick=()=>{if(walkthrough===learned)return startRun({approval,saved,explicit})};
       $("teachAnother").onclick=teachAgain;
     }else{
       button.disabled=false;

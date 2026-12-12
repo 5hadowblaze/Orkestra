@@ -318,15 +318,32 @@ async function loadWalkthrough(recording,owner){
   }
   const video=owner?.video;
   if(owner)discardClip();
-  const {origin,target,walkthrough_id}=r.learned;
+  const {origin,target,demo_target,walkthrough_id}=r.learned;
   if(!preview&&recording&&origin===recording.origin&&["upload","recording"].includes(origin)&&
-     target==="harbourline_claims"&&walkthrough_id){
-    learned={origin:"sample",walkthrough_id};
-    window.jobName=$("crumb").textContent="Harbourline claims check";
-    return startRun({saved:true});
+     (demo_target==="harbourline_claims"||target==="harbourline_claims")&&walkthrough_id){
+    return startSavedCheck(r.learned);
   }
   show(r.learned,recording ? recording.origin||"recording" : "sample");
   if(video)loadStepFrames(video,recording.frame_timestamps_ms,r.learned);
+}
+
+function startSavedCheck(source,explicit=false){
+  if(explicit){
+    if(learned!==source)return;
+    clearWalkthrough();
+  }
+  learned={origin:"sample",walkthrough_id:source.walkthrough_id};
+  window.jobName=$("crumb").textContent="Harbourline claims check";
+  return startRun({saved:true,explicit});
+}
+
+function offerSavedCheck(source){
+  if(preview||!source?.walkthrough_id||!["upload","recording"].includes(source.origin))return;
+  const actions=$("learnedActions");
+  actions.insertAdjacentHTML("beforeend",`
+    <p class="sublabel" id="savedScope" style="width:100%">The saved example uses its own steps and resets the fictional queue. You start payments separately.</p>
+    <button id="savedCheck" class="primary" aria-describedby="savedScope">Run saved Harbourline example</button>`);
+  $("savedCheck").onclick=()=>startSavedCheck(source,true);
 }
 
 function approvedActions(sample,approval){
@@ -343,6 +360,7 @@ function approvedActions(sample,approval){
     : '<div class="banner yes">Steps approved for reference. No run started.</div><button id="teachAnother">Teach another job</button>';
   if(!approval){
     $("teachAnother").onclick=teachAgain;
+    offerSavedCheck(learned);
     return;
   }
   $("viewCheck").onclick=()=>go("check");
@@ -385,6 +403,7 @@ function show(l,origin){
      <div class="actions" id="learnedActions"><button class="primary" id="okBtn"${sample?"":' aria-describedby="runScope"'}>${target?"Approve and run on Harbourline":"Approve selected steps"}</button><button id="againBtn">${preview?"Back to sample":"Record again"}</button></div><div id="runNote" role="alert"></div>`;
   setupRegulations(l.walkthrough_id);
   $("againBtn").onclick=teachAgain;
+  if(!sample&&!target)offerSavedCheck(l);
   reviewSteps(l,sample,target);
   go("learned");
 }
@@ -532,9 +551,11 @@ function reviewSteps(l,sample,target){
     const step_indices=picked.map(card=>card.index);
     $("runNote").innerHTML="";
     saving=approve.disabled=$("againBtn").disabled=add.disabled=list.inert=true;
+    if($("savedCheck"))$("savedCheck").disabled=true;
     const r=await post("/api/confirm-steps",{steps,step_indices,learned:{walkthrough_id:l.walkthrough_id}}).catch(()=>null);
     if(learned!==l)return;
     saving=$("againBtn").disabled=add.disabled=list.inert=false;
+    if($("savedCheck"))$("savedCheck").disabled=false;
     if(!r?.ok||!Array.isArray(r.steps)||r.steps.length!==steps.length||steps.some((text,i)=>text!==r.steps[i])){
       update();
       return warn(r?.error||"Could not confirm the steps. Check your connection and try again.");
