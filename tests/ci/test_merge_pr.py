@@ -15,7 +15,7 @@ def git(*args):
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    git("init", "-q", "-b", "main")
+    git("init", "-q", "-b", "staging")
     git("config", "user.name", "Test")
     git("config", "user.email", "test@example.org")
     git("config", "commit.gpgsign", "false")
@@ -25,7 +25,7 @@ def repo(tmp_path, monkeypatch):
     git("commit", "-qm", "start")
     git("branch", "task")
     file.write_text("A\nb\nc\nd\n")
-    git("commit", "-qam", "main")
+    git("commit", "-qam", "staging")
     git("switch", "-q", "task")
     return file
 
@@ -36,8 +36,8 @@ def finish_task(file, content):
     else:
         file.write_text(content)
     git("commit", "-qam", "task")
-    git("switch", "-q", "main")
-    return git("rev-parse", "main"), git("rev-parse", "task")
+    git("switch", "-q", "staging")
+    return git("rev-parse", "staging"), git("rev-parse", "task")
 
 
 @pytest.mark.parametrize("edit,expected,repair", [
@@ -61,11 +61,12 @@ def test_ambiguous_conflicts_stop(repo, edit):
 
 @pytest.mark.parametrize("change", [
     {"isDraft": True}, {"isCrossRepository": True}, {"state": "CLOSED"},
+    {"baseRefName": "main"}, {"headRefName": "main"}, {"headRefName": "staging"},
     {"baseRefName": "other"}, {"labels": [{"name": "Hold"}]},
     {"reviewDecision": "REVIEW_REQUIRED"}, {"latestReviews": [{"state": "CHANGES_REQUESTED"}]},
 ])
 def test_ineligible_pr(monkeypatch, change):
-    pr = dict(state="OPEN", isDraft=False, isCrossRepository=False, baseRefName="main",
+    pr = dict(state="OPEN", isDraft=False, isCrossRepository=False, baseRefName="staging",
               headRefName="task", labels=[], latestReviews=[], reviewDecision="")
     monkeypatch.setattr(subprocess, "check_output", lambda args: json.dumps(pr | change))
     with pytest.raises(SystemExit, match="not ready"):
@@ -119,7 +120,7 @@ def test_publish_only_tested_resolution(repo, monkeypatch):
 
 @pytest.mark.parametrize("permission", ["admin", "maintain", "write", "triage", "read", "none"])
 def test_same_repo_still_requires_writer(monkeypatch, permission):
-    pr = dict(state="OPEN", isDraft=False, isCrossRepository=False, baseRefName="main",
+    pr = dict(state="OPEN", isDraft=False, isCrossRepository=False, baseRefName="staging",
               headRefName="task", labels=[], latestReviews=[], reviewDecision="",
               author={"login": "teammate"})
 

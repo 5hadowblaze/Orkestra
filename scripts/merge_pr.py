@@ -88,7 +88,7 @@ def read_pr(number):
               "headRefOid,labels,latestReviews,reviewDecision")
     pr = json.loads(subprocess.check_output(["gh", "pr", "view", str(number), "--json", fields]))
     if (pr["state"] != "OPEN" or pr["isDraft"] or pr["isCrossRepository"] is not False
-            or pr["baseRefName"] != "main" or pr["headRefName"] == "main"
+            or pr["baseRefName"] != "staging" or pr["headRefName"] in ("staging", "main")
             or any(label["name"].lower() == "hold" for label in pr["labels"])
             or pr["reviewDecision"] in ("CHANGES_REQUESTED", "REVIEW_REQUIRED")
             or any(review["state"] == "CHANGES_REQUESTED" for review in pr["latestReviews"])):
@@ -128,7 +128,7 @@ def main(publish):
     pr = read_pr(number)
     base, head = pr["baseRefOid"], pr["headRefOid"]
     if git("rev-parse", "HEAD").decode().strip() != base:
-        raise SystemExit("main moved. Queue the PR again.")
+        raise SystemExit("staging moved. Queue the PR again.")
     tree, repaired = combine(base, head)
     if git("diff", "--name-only", base, tree, "--", ".github/workflows", "scripts/merge_pr.py"):
         raise SystemExit("Workflow and merge automation changes require a maintainer merge")
@@ -141,14 +141,14 @@ def main(publish):
         return
 
     if candidate != os.environ["TESTED"]:
-        raise SystemExit("PR or main changed after tests. Queue the PR again.")
+        raise SystemExit("PR or staging changed after tests. Queue the PR again.")
     if repaired:
         # Fast-forward only the source branch. The normal PR merge still
         # enforces repository rules and checks the exact new head SHA.
         head = git("-c", "user.name=github-actions[bot]", "-c",
                    "user.email=41898282+github-actions[bot]@users.noreply.github.com",
                    "commit-tree", tree, "-p", head, "-p", base,
-                   "-m", "Merge main and combine independent edits").decode().strip()
+                   "-m", "Merge staging and combine independent edits").decode().strip()
         git("push", "origin", f"{head}:refs/heads/{pr['headRefName']}")
         for _ in range(10):
             time.sleep(2)
@@ -156,7 +156,7 @@ def main(publish):
                 break
     current = read_pr(number)
     if (current["baseRefOid"], current["headRefOid"]) != (base, head):
-        raise SystemExit("PR or main moved. Queue the PR again.")
+        raise SystemExit("PR or staging moved. Queue the PR again.")
     result = json.loads(subprocess.check_output([
         "gh", "api", "--method", "PUT", f"repos/{{owner}}/{{repo}}/pulls/{number}/merge",
         "-f", "merge_method=merge", "-f", f"sha={head}",
