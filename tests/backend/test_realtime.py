@@ -73,6 +73,38 @@ def test_one_exchange_only(demo):
     post.assert_called_once()
 
 
+def test_cooldown_hint_only_for_fresh_current_question(demo, monkeypatch):
+    from backend import realtime
+    app, post, work, _ = demo
+    clock = Mock()
+    clock.monotonic.return_value = 100
+    monkeypatch.setattr(realtime, "time", clock)
+    assert app.post(SESSION, json=BODY).is_success
+    assert app.get(READY + "?run=4").json() == dict(
+        available=False, run=None, voice_context=None, reason="session_used")
+
+    work.board["run"] = 5
+    work.flow["question"] = dict(voice_context=SCRIPT, voice_available=True)
+    path = READY + "?run=5"
+    assert app.get(path).json() == dict(available=False, run=None, voice_context=None,
+                                        reason="cooldown", retry_after_ms=60000)
+    assert app.get(READY + "?run=4").json() == dict(
+        available=False, run=None, voice_context=None, reason="not_waiting")
+    for attr, value in [("confirmed", False), ("answer", {"decision": "no"})]:
+        with monkeypatch.context() as m:
+            m.setitem(work.flow, attr, value)
+            assert "retry_after_ms" not in app.get(path).json()
+    with monkeypatch.context() as m:
+        m.setenv("ORKESTRA_STAGING_WORKSPACE", "staging")
+        assert "retry_after_ms" not in app.get(path).json()
+    clock.monotonic.return_value = 159.9998
+    assert app.get(path).json()["retry_after_ms"] == 1
+    assert app.post(SESSION, json={**BODY, "run": 5}).status_code == 429
+    clock.monotonic.return_value = 160
+    assert app.get(path).json() == dict(available=True, run=5, voice_context=SCRIPT)
+    post.assert_called_once()
+
+
 @pytest.mark.parametrize("origin,configured,retry", [
     ("sample", False, False), ("sample", True, True), ("sample", True, False), ("recording", True, False),
 ])

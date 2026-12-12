@@ -20,20 +20,26 @@
   const reasons = new Set(["preview", "unconfigured", "not_waiting", "session_used", "unavailable"]);
   const unavailable = reason => ({available:false, reason:reasons.has(reason) ? reason : "unavailable"});
 
-  async function readyRun(signal) {
+  async function readyRun(signal, run) {
     const {preview, staging} = document.documentElement.dataset;
     if (preview === "1" || staging === "1") return unavailable("preview");
     if (!window.isSecureContext || !window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) {
       return unavailable();
     }
     try {
-      const response = await fetch("/api/realtime/available", {
+      const scoped = Number.isSafeInteger(run);
+      const response = await fetch("/api/realtime/available" + (scoped ? "?run=" + run : ""), {
         signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]),
         cache: "no-store", redirect: "error"
       });
       if (!response.ok) return unavailable();
       const data = await response.json();
+      if (scoped && data.available === false && data.reason === "cooldown" &&
+          Number.isSafeInteger(data.retry_after_ms) && data.retry_after_ms > 0 && data.retry_after_ms <= 60000) {
+        return {available:false, reason:"cooldown", retry_after_ms:data.retry_after_ms};
+      }
       if (data.available === false) return unavailable(data.reason);
+      if (scoped && data.run !== run) return unavailable("not_waiting");
       return data.available === true && Number.isSafeInteger(data.run) && words(data.voice_context)
         ? data : unavailable();
     } catch {
@@ -41,9 +47,9 @@
     }
   }
 
-  async function availability() {
+  async function availability({run} = {}) {
     if (busy) return unavailable();
-    const ready = await readyRun(new AbortController().signal);
+    const ready = await readyRun(new AbortController().signal, run);
     return ready.available ? {available:true} : ready;
   }
 
