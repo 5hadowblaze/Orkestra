@@ -1,14 +1,14 @@
 const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])), cap=s=>s?s[0].toUpperCase()+s.slice(1):s;
 const NODES={
   expert:[12,11,"You","The person who knows the job","outside"],
-  watcher:[36,11,"Watcher","Learns the job from your recording"],
+  watcher:[36,11,"Watcher",preview?"Loads the sample walkthrough":"Uses the confirmed walkthrough"],
   conductor:[60,11,"Conductor","Decides who works next","lead"],
   explorer:[85,11,"Explorer","Finds past records"],
-  records:[85,37,"Company records","Every past payment","outside"],
+  records:[85,37,preview?"Simulated records":"Company records","Payment history","outside"],
   questioner:[12,40,"Questioner","Asks you to decide"],
   reader:[12,63,"Reader","Reads the written rules"],
-  detectives:[50,45,"Detectives","Guess what went wrong before","",5],
-  scoring:[85,63,"Scoring code","Checks every guess on real records"],
+  detectives:[50,45,preview?"Detective":"Detectives",preview?"One simulated proposal":"Guess what went wrong before","",preview?1:5],
+  scoring:[85,63,"Scoring code",preview?"Shows simulated scores":"Checks guesses against history"],
   worker:[12,86,"Worker","Does the job once approved"],
   fixer:[40,86,"Fixer","Turns the best guess into a rule"],
   attackers:[66,86,"Attackers","Try to beat the rule","",5],

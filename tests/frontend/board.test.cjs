@@ -5,24 +5,38 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-function board() {
+function page(preview = false) {
   const nodes = {};
+  const story = [];
   const context = vm.createContext({
-    $: id => nodes[id] ??= {appendChild() {}},
+    $: id => nodes[id] ??= {appendChild() {}, children: [], querySelector: () => ({})},
     document: {createElement: () => ({})},
-    setInterval() {}, addEventListener() {}, cap: String, esc: String,
-    S: {}, learned: null, answerState: null
+    setInterval() {}, addEventListener() {}, cap: String, esc: s => String(s).replaceAll("<","&lt;"),
+    preview, run: 1, learned: null, answerState: null
   });
   const source = ["check", "work"].map(name =>
     fs.readFileSync(path.join(__dirname, "../../frontend/assets/" + name + ".js"), "utf8")
   ).join("\n");
   vm.runInContext(source, context);
-  for (const fn of ["lit", "wire", "tell"]) context[fn] = () => {};
-  return (data) => {
-    const event = {agent:"code", kind:"backtest", t:0.1, ...data};
-    context.apply(event);
-    context.apply({agent:"questioner", kind:"question", t:0.2, text:"Approve?", plain:"Approve?"});
+  for (const fn of ["lit", "wire", "appear", "build", "offerCall"]) context[fn] = () => {};
+  context.tell = (...args) => {
+    story.push(...args);
+    return {querySelector: () => ({})};
+  };
+  context.resetRun();
+  function emit(agent, kind, text, data) {context.apply({agent, kind, text, t:0.1, ...data})}
+  function ask(evidence = {}) {
+    emit("questioner","question","Approve?",{plain:"Approve?",...evidence});
     return nodes.storyAsk.innerHTML;
+  }
+  return {emit, ask, story, nodes};
+}
+
+function board() {
+  const {emit, ask} = page();
+  return data => {
+    emit("code","backtest",data.text,data);
+    return ask();
   };
 }
 
@@ -36,4 +50,153 @@ test("older backtest events still render", () => {
   const html = board()({text:"Hold: stopped 4 of 4 (900), missed 0, wrongly blocked 0 of 96 normal"});
   assert.match(html, /4 of 4/);
   assert.match(html, /class="good">0</);
+});
+
+test("partial coverage and a skipped duel do not imply every payment matched or false holds", () => {
+  const {emit, ask, story} = page();
+  emit("explorer","history","History",{flagged:4,total:100,amount:1200});
+  emit("fixer","rule","Hold the payment when an investigation is open.",{code:"hold"});
+  emit("conductor","decision","No duel: the rule is not clean, so it goes to a person.");
+  emit("code","backtest","New wording",{stopped:3,flagged:4,wrongly_blocked:0,normal:96});
+  const html = ask();
+  assert.match(html,/caught 3 of 4 flagged payments and missed 1/);
+  assert.match(html,/No stress test completed/);
+  assert.doesNotMatch(html + story.join(" "),/every one|also holds normal records|would repeat them/i);
+  assert.match(board()({text:"No totals"}),/Backtest totals unavailable/);
+});
+
+test("the decision distinguishes unresolved attacks, a repair and a new test", () => {
+  const {emit, ask} = page();
+  emit("conductor","decision","Duel round 1: 5 attackers design cases to beat the rule.");
+  emit("attacker 1","attack","Failure",{won:true,cases:3,story:"Missing <end> date"});
+  emit("attacker 2","attack","Failure",{won:true,cases:2});
+  emit("conductor","decision","Duel round 1: 2 of 5 attackers beat the rule.");
+  emit("code","backtest","Perfect history",{stopped:4,flagged:4,wrongly_blocked:0,normal:96});
+  assert.match(ask(),/Unresolved failures.*2 attackers.*Missing &lt;end> date/);
+  emit("fixer","rule","Repaired the rule: handle blank dates.",{repaired:true,code:"updated"});
+  assert.doesNotMatch(ask(),/Unresolved failures|Missing/);
+  assert.match(ask(),/repair remains unverified/);
+  emit("conductor","decision","Duel round 2: 5 attackers design cases to beat the rule.");
+  emit("attacker 1","attack","Passed",{won:false,cases:3});
+  assert.match(ask(),/repair remains unverified/);
+  assert.match(ask({duel_verified:false,attacker_wins:1}),/Unresolved failures.*1 attacker found errors/);
+  assert.match(ask({duel_verified:true,attacker_wins:0}),/Stress test verified. No unresolved failures/);
+});
+
+test("a partial round or incomplete question cannot certify the final rule", () => {
+  const {emit, ask} = page();
+  emit("conductor","decision","Duel round 1: 5 attackers design cases to beat the rule.");
+  emit("attacker 1","attack","Passed",{won:false,cases:2});
+  emit("conductor","decision","Duel round 1: 0 of 5 attackers beat the rule.");
+  for(const fields of [{},{duel_verified:true},{attacker_wins:0},
+    {duel_verified:false,attacker_wins:0},{duel_verified:"true",attacker_wins:0}]){
+    assert.match(ask(fields),/tested 2 cases. Full stress test unverified/);
+  }
+});
+
+function rankedPage() {
+  const {nodes, emit} = page();
+  emit("explorer","history","History",{flagged:4,total:100});
+  function score(id, stopped, wrongly_blocked) {
+    const by = "detective " + id;
+    emit(by,"guess","A guess");
+    emit("code","score","Scored",{by,stopped,missed:4-stopped,wrongly_blocked});
+  }
+  function chosen() {
+    emit("fixer","rule","Hold the payment when an investigation is open.",{code:"hold"});
+    return nodes.guessRows.innerHTML.split("</tr>").filter(row => row.includes("Chosen"));
+  }
+  return {score, chosen, emit, nodes};
+}
+
+test("the table and the map agree when fewer false holds outweigh a missed payment", () => {
+  const {score, chosen, nodes} = rankedPage();
+  score(1,4,10);
+  score(2,3,0);
+  assert.match(nodes["st-detectives"].textContent,/Detective 2/);
+  assert.doesNotMatch(nodes.guessRows.innerHTML,/Chosen/);
+  const rows = chosen();
+  assert.equal(rows.length,1);
+  assert.match(rows[0],/Detective 2/);
+});
+
+test("equal F1 scores prefer fewer false holds and then the first guess", () => {
+  const {score, chosen, emit, nodes} = rankedPage();
+  score(1,4,4);
+  emit("conductor","decision","Round 2: 5 detectives, what do the flagged records have in common?");
+  score(2,2,0);
+  score(3,2,0);
+  assert.match(nodes["st-detectives"].textContent,/Detective 2/);
+  assert.match(chosen()[0],/Detective 2 \(round 2\)/);
+});
+
+test("a winning combination supersedes single guesses and zero catches never lead", () => {
+  const {score, chosen, emit, nodes} = rankedPage();
+  score(1,0,0);
+  assert.doesNotMatch(nodes.guessRows.innerHTML,/Leading|Chosen/);
+  score(2,3,0);
+  emit("code","combine","A better pair",{tested:12,stopped:4,missed:0,wrongly_blocked:0});
+  assert.match(nodes["st-detectives"].textContent,/Combined guess/);
+  const rows = chosen();
+  assert.equal(rows.length,1);
+  assert.match(rows[0],/Combined guess/);
+});
+
+test("attack examples distinguish false holds from missed holds", () => {
+  for (const [should_hold, label] of [
+    [false,"False hold"], [true,"Missed hold"], [undefined,"Rule failed"]
+  ]) {
+    const {emit, ask} = page();
+    emit("attacker 1","attack","New wording",{won:true,cases:2,story:"Dates overlap",should_hold});
+    assert.ok(ask({duel_verified:false,attacker_wins:1}).includes(label + " — Dates overlap"));
+  }
+});
+
+test("no verified match leaves policy open and retains any verified limits", () => {
+  const {emit, story, ask} = page();
+  emit("reader","written","The written rules say nothing about this.",{
+    via:"a direct read",same:[],limits:[{quote:"Escalate within one day.",heading:"Review deadlines"}]
+  });
+  const html = ask();
+  assert.match(story.join(" "),/No matching passage was verified/);
+  assert.doesNotMatch(story.join(" ") + html,/nothing in writing|say nothing/i);
+  assert.match(html,/No matching passage was verified/);
+  assert.match(html,/Escalate within one day.*Review deadlines/);
+});
+
+test("a verified quote preserves exceptions without claiming the whole proposed rule matches", () => {
+  const {emit, story, ask} = page();
+  const quote="Indemnity is not released while an SIU referral is open unless the SIU lead approves.";
+  emit("reader","written","The written rules already say this: "+quote,{
+    via:"the bundled private handbook",same:[{quote,heading:"Claims standard"}],limits:[]
+  });
+  const html=ask();
+  assert.ok(story.join(" ").includes(quote));
+  assert.ok(html.includes(quote));
+  assert.match(html,/Claims standard/);
+  assert.doesNotMatch(story.join(" ")+html,/already say this|past payments broke it/i);
+});
+
+test("an unavailable handbook is distinct from a check without a handbook", () => {
+  const {emit, ask} = page();
+  assert.doesNotMatch(ask(),/Handbook unavailable/);
+  emit("reader","written","Could not read the written rules.",{via:"",same:[],limits:[]});
+  assert.match(ask(),/Handbook unavailable/);
+});
+
+test("preview identifies the sample, one simulated proposal and simulated payments", () => {
+  const {emit, story, ask, nodes} = page(true);
+  emit("watcher","steps","Loaded the sample job.",{steps:["Check", "Pay"]});
+  emit("conductor","decision","Before doing the job, check historical cases.");
+  emit("explorer","history","Simulated history of 100 payments.",{total:100,flagged:4,amount:1200});
+  emit("conductor","decision","Round 1: look for a common cause.");
+  emit("detective 1","guess","An investigation was open.");
+  emit("code","score","Four flagged records caught.",{by:"detective 1",stopped:4,missed:0,wrongly_blocked:0});
+  emit("fixer","rule","Hold the payment when an investigation is open.",{code:"preview"});
+  emit("code","backtest","Preview only.",{stopped:4,flagged:4,wrongly_blocked:0,normal:96});
+  const html = ask();
+  assert.match(story.join(" "),/sample walkthrough.*100 simulated records.*one simulated detective/);
+  assert.match(html,/Simulated payment history/);
+  assert.match(nodes.guessRows.innerHTML,/Detective 1.*Chosen/);
+  assert.doesNotMatch(story.join(" ") + html,/your recording|five detectives|company's systems|real records|you never opened/i);
 });
