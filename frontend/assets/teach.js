@@ -1,5 +1,5 @@
 /* ---------- 1. record the screen ---------- */
-let stream=null,frames=[],grab=null,t0=0,lastSig="",ear=null,said=[],listening=false;
+let stream=null,frames=[],grab=null,t0=0,lastSig="",ear=null,said=[],listening=false,mic=null,tape=null,sound=[];
 function note(html,warn){$("teachNote").innerHTML=html?`<div class="note${warn?" warn":""}">${html}</div>`:""}
 $("recBtn").onclick=async()=>{
   if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){note("This browser cannot record the screen. Open Orkestra in Chrome on a laptop, or use a saved recording.",true);return}
@@ -15,7 +15,7 @@ $("recBtn").onclick=async()=>{
     const sx=small.getContext("2d");sx.drawImage(v,0,0,32,18);const d=sx.getImageData(0,0,32,18).data;let sig="";for(let i=0;i<d.length;i+=16)sig+=(d[i]>>4).toString(16);
     if(sig!==lastSig){lastSig=sig;frames.push(c.toDataURL("image/jpeg",.6))}   // keep a frame only when the screen changed
     $("recText").textContent=`Recording · ${Math.round((Date.now()-t0)/1000)}s · ${frames.length} screens seen`};
-  grab=setInterval(shoot,700);hear();
+  grab=setInterval(shoot,700);hear();record();
   stream.getVideoTracks()[0].onended=finish;
   $("teachActions").style.display="none";$("recbar").classList.add("on");
 };
@@ -28,14 +28,33 @@ function hear(){   // Chrome's built-in speech recognition: what you say while y
   ear.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){listening=false;$("heard").textContent="Microphone not allowed, so only the screen is used."}};
   ear.onend=()=>{if(listening&&stream){try{ear.start()}catch(x){}}};
   try{ear.start();$("heard").textContent="Listening. Say what you are doing as you go."}catch(x){}}
+async function record(){   // keep the sound of your voice, so the server can turn it into text
+  sound=[];tape=null;
+  try{mic=await navigator.mediaDevices.getUserMedia({audio:true});if(!stream){mic.getTracks().forEach(t=>t.stop());mic=null;return}
+    tape=new MediaRecorder(mic);tape.ondataavailable=e=>{if(e.data.size)sound.push(e.data)};tape.start(1000)}catch(x){mic=null;tape=null}}
+async function spoken(){   // stop the microphone and return what it recorded, or "" when there is nothing usable
+  if(!tape)return "";
+  try{if(tape.state!=="inactive")await new Promise(ok=>{tape.onstop=ok;tape.stop();setTimeout(ok,2000)});
+    mic.getTracks().forEach(t=>t.stop());
+    return sound.length?await wavFrom(await new Blob(sound,{type:tape.mimeType}).arrayBuffer()):""}catch(x){return ""}finally{mic=null;tape=null;sound=[]}}
+async function wavFrom(bytes){   // any sound the browser can read, as 16 kHz mono WAV in base64 (ten minutes at most)
+  const AC=window.AudioContext||window.webkitAudioContext,ctx=new AC(),buf=await ctx.decodeAudioData(bytes);ctx.close();
+  const n=Math.min(Math.floor(buf.duration*16000),16000*600);if(n<8000)return "";
+  const off=new OfflineAudioContext(1,n,16000),src=off.createBufferSource();src.buffer=buf;src.connect(off.destination);src.start();
+  const pcm=(await off.startRendering()).getChannelData(0),wav=new DataView(new ArrayBuffer(44+pcm.length*2)),w=(o,t)=>{for(let i=0;i<t.length;i++)wav.setUint8(o+i,t.charCodeAt(i))};
+  w(0,"RIFF");wav.setUint32(4,36+pcm.length*2,true);w(8,"WAVEfmt ");wav.setUint32(16,16,true);wav.setUint16(20,1,true);wav.setUint16(22,1,true);wav.setUint32(24,16000,true);wav.setUint32(28,32000,true);wav.setUint16(32,2,true);wav.setUint16(34,16,true);w(36,"data");wav.setUint32(40,pcm.length*2,true);
+  for(let i=0;i<pcm.length;i++)wav.setInt16(44+i*2,Math.max(-1,Math.min(1,pcm[i]))*32767,true);
+  const u8=new Uint8Array(wav.buffer);let bin="";for(let i=0;i<u8.length;i+=32768)bin+=String.fromCharCode.apply(null,u8.subarray(i,i+32768));return btoa(bin)}
 $("doneBtn").onclick=finish;
 async function finish(){
   if(!stream)return;listening=false;try{ear&&ear.stop()}catch(x){}clearInterval(grab);stream.getTracks().forEach(t=>t.stop());stream=null;$("recbar").classList.remove("on");
+  const audio=await spoken();
   if(!frames.length){$("teachActions").style.display="flex";note("Nothing was recorded. Try again and choose the payments desk tab.",true);return}
   let pick=frames;if(pick.length>12){const k=(pick.length-1)/11;pick=Array.from({length:12},(_,i)=>frames[Math.round(i*k)])}
-  note(`Watching your recording (${pick.length} screens). This takes about fifteen seconds.`);
+  note(`Watching your recording (${pick.length} screens${audio?" and your voice":""}). This takes about twenty seconds.`);
   await new Promise(z=>setTimeout(z,600));   // let the last words arrive
-  await loadWalkthrough({frames:pick,narration:said.join(". ")});
+  const heard=said.join(". ");
+  await loadWalkthrough(audio?{frames:pick,narration:"",audio,heard}:{frames:pick,narration:heard});
 }
 /* ---------- 1b. upload a screen video recorded earlier ---------- */
 $("savedBtn").onclick=()=>$("upFile").click();
@@ -56,12 +75,7 @@ $("upFile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f
   if(!got.length)return fail("No picture could be read from that video.");
   let pick=got;if(pick.length>12){const k=(pick.length-1)/11;pick=Array.from({length:12},(_,i)=>got[Math.round(i*k)])}
   let audio="";note("Reading your voice from the video.");
-  try{const AC=window.AudioContext||window.webkitAudioContext,ctx=new AC(),buf=await ctx.decodeAudioData(await f.arrayBuffer());ctx.close();
-    const n=Math.min(Math.floor(buf.duration*16000),16000*600),off=new OfflineAudioContext(1,n,16000),src=off.createBufferSource();src.buffer=buf;src.connect(off.destination);src.start();
-    const pcm=(await off.startRendering()).getChannelData(0),wav=new DataView(new ArrayBuffer(44+pcm.length*2)),w=(o,t)=>{for(let i=0;i<t.length;i++)wav.setUint8(o+i,t.charCodeAt(i))};
-    w(0,"RIFF");wav.setUint32(4,36+pcm.length*2,true);w(8,"WAVEfmt ");wav.setUint32(16,16,true);wav.setUint16(20,1,true);wav.setUint16(22,1,true);wav.setUint32(24,16000,true);wav.setUint32(28,32000,true);wav.setUint16(32,2,true);wav.setUint16(34,16,true);w(36,"data");wav.setUint32(40,pcm.length*2,true);
-    for(let i=0;i<pcm.length;i++)wav.setInt16(44+i*2,Math.max(-1,Math.min(1,pcm[i]))*32767,true);
-    const u8=new Uint8Array(wav.buffer);let bin="";for(let i=0;i<u8.length;i+=32768)bin+=String.fromCharCode.apply(null,u8.subarray(i,i+32768));audio=btoa(bin)}catch(x){audio=""}
+  try{audio=await wavFrom(await f.arrayBuffer())}catch(x){audio=""}
   note(`Watching your video (${pick.length} screens${audio?" and your voice":", no voice found"}). This takes up to a minute.`);
   await loadWalkthrough({frames:pick,narration:"",audio});
 };
