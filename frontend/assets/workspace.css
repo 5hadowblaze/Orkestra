@@ -1,0 +1,47 @@
+/* Agent tracker and claims system pages */
+.side .sidelabel.ws{margin-top:22px;padding-top:20px;border-top:1px solid var(--line)}
+.side a.nav.ws i{border-radius:3px}
+.side a.nav.ws.reached i{background:#B9B8B2}
+.side a.nav.ws.on i{background:var(--play)}
+.ws-stats{display:flex;gap:14px;flex-wrap:wrap;margin:0 0 18px}
+.ws-stats>div{background:var(--sheet);border:1px solid #DCE1E8;border-radius:14px;padding:14px 18px;min-width:132px}
+.ws-stats strong{display:block;font-size:30px;font-weight:400;letter-spacing:-.04em;line-height:1.1;font-variant-numeric:tabular-nums}
+.ws-stats strong.good{color:var(--good)}.ws-stats strong.hold{color:#B26A00}
+.ws-stats span{font-size:13.5px;color:var(--soft)}
+.ws-stats .ws-host{margin-left:auto;display:flex;flex-direction:column;gap:6px;justify-content:center}
+.ws-rule{font-weight:500;font-size:15px;padding:3px 12px;border-radius:999px;background:#F1F0EC;color:var(--soft);align-self:flex-start}
+.ws-rule.on{background:var(--goodbg);color:var(--good)}
+.ws-panel{padding:6px 0;overflow-x:auto}
+.ws-table{min-width:720px}
+.ws-table th{font-size:13px;font-weight:500;color:var(--soft);text-align:left;padding:12px 22px;border-bottom:1px solid var(--line)}
+.ws-table td{padding:13px 22px;border-bottom:1px solid #F0EFEB;vertical-align:middle}
+.ws-table tr:last-child td{border-bottom:0}
+.ws-table th.num,.ws-table td.num{text-align:right;font-variant-numeric:tabular-nums}
+.ws-table td b{font-weight:500}
+.ws-table td small{display:block;color:var(--soft);font-size:13px;margin-top:1px}
+.ws-table tr.working td{background:#F6F9FF}
+.ws-table tr.idle td:first-child b{color:#8A8985}
+.ws-logos{display:flex;gap:12px;flex-wrap:wrap}
+.ws-logo{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.ws-logo img{border-radius:6px;display:block}
+.ws-logo b{font-weight:500;font-size:14.5px}
+.ws-state{display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:999px;background:#F1F0EC;color:var(--soft);font-size:13.5px;font-weight:500;white-space:nowrap}
+.ws-state i{width:7px;height:7px;border-radius:50%;background:#B9B8B2}
+.ws-state.working{background:var(--playbg);color:var(--play)}.ws-state.working i{background:var(--play);animation:pulse 1.1s ease-in-out infinite}
+.ws-state.done{background:var(--goodbg);color:var(--good)}.ws-state.done i{background:var(--good)}
+.ws-last{max-width:420px;font-size:14px}.ws-last span,.ws-empty{color:#A3A29D}
+.ws-sys{display:flex;gap:24px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.ws-sys small{display:inline-block;font-size:13px;color:#24507F;background:#E5EDF7;border-radius:999px;padding:3px 12px;margin-bottom:12px}
+.ws-sys .btn{white-space:nowrap}
+.ws-tabs{display:flex;gap:6px;margin:0 0 12px}
+.ws-tabs button{border-radius:999px;padding:7px 16px;font-size:14.5px}
+.ws-tabs button.on{background:#111;border-color:#111;color:#fff}
+.ws-tag{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:500;white-space:nowrap}
+.ws-tag.queue{background:#F1F0EC;color:var(--soft)}.ws-tag.paid{background:var(--goodbg);color:var(--good)}
+.ws-tag.held{background:#FBEAD0;color:#8A4B00}.ws-tag.sent{background:#EFE7F7;color:#5B3A8C}
+/* landing: links and the companies it is built with */
+#welcome .top .links{display:flex;gap:26px;margin-left:34px;margin-right:auto;font-size:15.5px}
+#welcome .top .links a{color:inherit;text-decoration:none;cursor:pointer}
+#welcome .top .links a:hover{text-decoration:underline;text-underline-offset:5px}
+.ws-built{display:flex;gap:26px;align-items:center;flex-wrap:wrap;margin-top:34px;color:var(--soft);font-size:14px}
+@media(max-width:760px){#welcome .top .links{display:none}.ws-stats .ws-host{margin-left:0}}
