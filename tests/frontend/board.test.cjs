@@ -243,15 +243,21 @@ test("saved walkthroughs stay distinct from recording and from preview execution
   assert.doesNotMatch(page(true,{...legacy,origin:"upload"}).ask(),/Saved sample/);
 });
 
-test("the static landing artwork labels illustrative results even without motion",()=>{
+test("the onboarding example separates the illustrative workflow from the claims demo",()=>{
   const shell=fs.readFileSync(path.join(__dirname,"../../frontend/index.html"),"utf8");
-  assert.match(shell,/id="heroTitle">Sample workflow/);
-  assert.match(shell,/Illustrative scores[\s\S]*1,284/);
-  assert.match(shell,/Example question[\s\S]*Illustrative regulation timeline[\s\S]*Proposed retest/);
-  assert.equal((shell.match(/<svg class="logo"/g)||[]).length,2);
-  assert.match(shell,/Example backtest[\s\S]*312,650/);
-  assert.match(shell,/Example stress test[\s\S]*Closed the day before<\/span><b[^>]*>Allowed/);
-  assert.doesNotMatch(shell,/your own history|your company's own history|your real system|done right forever/i);
+  const welcome=shell.split('<div class="app"')[0];
+  assert.match(welcome,/Show it once\.<br>Put it to work\.<br>And it always works\.[\s\S]*Employee onboarding example/);
+  assert.match(welcome,/Your people do less grind and take no blame; your company spends less, loses less and can prove every decision/);
+  assert.match(welcome,/Microphone narration[\s\S]*Spoken rule[\s\S]*Ask the manager/);
+  assert.doesNotMatch(welcome,/Toggle approval to try|Review the steps, then decide|Try now opens|Illustrative estimate|Tasks per week|pauseMotion/);
+  assert.match(welcome,/Fictional claims demo[\s\S]*Illustrative scores[\s\S]*Example backtest[\s\S]*Simulated call/);
+  const captions = [...welcome.matchAll(/class="txt"><i>\d{2}<\/i><h3>[^<]+<\/h3><p>([^<]+)<\/p>/g)];
+  assert.equal(captions.length, 7);
+  assert.ok(captions.every(([, caption]) => caption.length <= 65));
+  assert.doesNotMatch(welcome,/data-open="(agents|claims)"|heroTry|heroStage|Sample workflow|replayStory|story-intro|story-title/);
+  assert.match(shell,/data-page="agents"[\s\S]*data-page="claims"/);
+  for(const name of ["turingdb","gemini","firecrawl","polyai","modal","fal","pano"])
+    assert.ok(welcome.includes("/assets/logos/"+name+".svg"));
 });
 
 test("the technical log explains the fixed comparison before showing agent messages",()=>{
