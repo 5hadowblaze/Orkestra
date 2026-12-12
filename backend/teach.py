@@ -57,13 +57,12 @@ def api_recording(body: dict):
     if not frames:
         return {"ok": False, "error": "No frames arrived. Record again, or use the saved recording."}
     if not _key():
-        return {"ok": False, "error": "The vision model has no key on this server yet, so I cannot watch a new recording. "
+        return {"ok": False, "error": "Live vision is not configured on this server. "
                                       "Use the saved recording for now."}
     folder = Path(tempfile.mkdtemp(prefix="recording-"))
     for i, f in enumerate(frames):
         (folder / f"frame_{i:02d}.jpg").write_bytes(base64.b64decode(f.split(",", 1)[1]))
     try:
-        os.environ.setdefault("FEATHERLESS_API_KEY", _key())
         from orkestra.watcher import watch
         narration = str(body.get("narration") or "")[:3000]
         provider = "supplied transcript" if narration.strip() else None

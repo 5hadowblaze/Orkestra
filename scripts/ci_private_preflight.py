@@ -15,7 +15,8 @@ def main():
         raise SystemExit("Private demo authentication is missing")
     password = secrets.token_urlsafe(32)
     for name in MODEL_SETTINGS:
-        os.environ.pop(name, None)
+        os.environ[name] = ""
+    os.environ["ORKESTRA_KEYS_FILE"] = os.devnull
     os.environ.update(ORKESTRA_PRIVATE="1", ORKESTRA_PREVIEW="0", DEMO_PASSWORD=password,
                       DESK_URL="https://offline--harbourline-payments.modal.run")
     for module, function, label in SERVICES:

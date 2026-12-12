@@ -1,9 +1,4 @@
-"""The language model behind the agents. One setting: swap the provider without touching the agents.
-
-LiveModel talks to any OpenAI-compatible endpoint (Featherless by default). ScriptedModel is a
-stand-in with canned replies: it proves the agents hand work to each other correctly, and proves
-nothing about how well a real model plays each role.
-"""
+"""Explicit chat-completions configuration for live agents and offline scripted replies."""
 from __future__ import annotations
 
 import json
@@ -12,30 +7,65 @@ import re
 import threading
 import time
 import urllib.request
+from pathlib import Path
+from urllib.parse import urlsplit
 
 
-def _key_from_file() -> str | None:
-    """Read the key from keys.env (KEY=value lines). The key is never printed or logged."""
-    for path in (os.getenv("ORKESTRA_KEYS_FILE"), "keys.env", ".env"):
-        if path and os.path.exists(path):
-            for line in open(path):
-                name, _, value = line.partition("=")
-                if name.strip() in ("FEATHERLESS_API_KEY", "ORKESTRA_MODEL_KEY") and value.strip():
-                    return value.strip().strip('"').strip("'")
-    return None
+def settings() -> dict[str, str]:
+    """Read the first configured file, then apply environment overrides."""
+    values = {}
+    files = [os.environ["ORKESTRA_KEYS_FILE"]] if os.getenv("ORKESTRA_KEYS_FILE") else ["keys.env", ".env"]
+    for file in files:
+        path = Path(file)
+        if path.is_file():
+            for line in path.read_text(encoding="utf-8").splitlines():
+                name, sep, value = line.partition("=")
+                if sep and name.strip().startswith("ORKESTRA_"):
+                    values[name.strip()] = value.strip().strip('"').strip("'")
+            break
+    values.update({k: v.strip() for k, v in os.environ.items() if k.startswith("ORKESTRA_")})
+    return values
+
+
+def connection(config, base_url=None, key=None):
+    """No automatic provider selection. Allow HTTP only for local development."""
+    base = (base_url or config.get("ORKESTRA_MODEL_URL", "")).rstrip("/")
+    key = key or config.get("ORKESTRA_MODEL_KEY", "")
+    try:
+        url = urlsplit(base)
+        local = url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}
+        if (not url.hostname or (url.scheme != "https" and not local) or url.username is not None
+                or url.query or url.fragment or url.port == 0 or re.search(r"\s", base)
+                or not re.fullmatch(r"[!-~]+", key) or key.lower() == "missing"):
+            return None
+    except ValueError:
+        return None
+    return base, key
 
 
 class LiveModel:
-    def __init__(self, base_url: str | None = None, key: str | None = None, model: str | None = None):
-        self.base_url = (base_url or os.getenv("ORKESTRA_MODEL_URL", "https://api.featherless.ai/v1")).rstrip("/")
-        self.key = key or os.getenv("ORKESTRA_MODEL_KEY") or os.getenv("FEATHERLESS_API_KEY") or _key_from_file()
-        self.model = model or os.getenv("ORKESTRA_MODEL_NAME", "Qwen/Qwen3.8-27B")
-        self.name = self.model
+    def __init__(self, base_url=None, key=None, model=None, *, role=None):
+        config = settings()
+        pair = connection(config, base_url, key)
+        if not pair:
+            raise RuntimeError("Configure ORKESTRA_MODEL_URL and ORKESTRA_MODEL_KEY for live agents.")
+        self.base_url, self.key = pair
+        override = config.get(f"ORKESTRA_{role}_MODEL") if role else None
+        self.model = model or override or config.get("ORKESTRA_MODEL_NAME")
+        self.name = self.model or "endpoint default"
         self.requests = self.tokens_in = self.tokens_out = 0
         self.timeout = int(os.getenv("ORKESTRA_MODEL_TIMEOUT", "45"))
         self._lock = threading.Lock()
-        if not self.key:
-            raise RuntimeError("no model key: put FEATHERLESS_API_KEY=... in keys.env")
+
+    def complete(self, messages, *, temperature, max_tokens, timeout=None):
+        payload = {"temperature": temperature, "max_tokens": max_tokens, "messages": messages}
+        if self.model:
+            payload["model"] = self.model
+        req = urllib.request.Request(self.base_url + "/chat/completions", data=json.dumps(payload).encode(),
+                                     headers={"Content-Type": "application/json"})
+        req.add_unredirected_header("Authorization", f"Bearer {self.key}")
+        with urllib.request.urlopen(req, timeout=timeout or self.timeout) as resp:
+            return json.load(resp)
 
     def ask(self, role: str, instructions: str, payload: dict) -> dict:
         """One retry: busy servers and chatty replies are common, and a lost turn is a lost guess."""
@@ -46,13 +76,9 @@ class LiveModel:
             return self._ask(instructions, payload)
 
     def _ask(self, instructions: str, payload: dict) -> dict:
-        body = json.dumps({"model": self.model, "temperature": 0.8, "max_tokens": 6000, "messages": [
+        out = self.complete([
             {"role": "system", "content": instructions + "\nReply with one JSON object and nothing else."},
-            {"role": "user", "content": json.dumps(payload)}]}).encode()
-        req = urllib.request.Request(self.base_url + "/chat/completions", data=body, headers={
-            "Authorization": f"Bearer {self.key}", "Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-            out = json.load(resp)
+            {"role": "user", "content": json.dumps(payload)}], temperature=0.8, max_tokens=6000)
         usage = out.get("usage") or {}
         with self._lock:
             self.requests += 1
@@ -65,14 +91,12 @@ class LiveModel:
 
 
 class Ensemble:
-    """Different seats play different instruments: each seat gets its own model, so guesses differ and one slow
-    or busy model cannot hold up the round. Names come from ORKESTRA_MODELS (comma-separated) or the default mix."""
-    DEFAULT = ("deepseek-ai/DeepSeek-V4.1-Flash,MiniMaxAI/MiniMax-M3.1-Flash,openai/gpt-oss-120b,"
-               "Qwen/Qwen4-35B-A3B,zai-org/GLM-5.3-Flash")
+    """Rotate through explicit model IDs, or use the shared endpoint for every seat."""
 
     def __init__(self, names: str | None = None):
-        self.models = [LiveModel(model=n.strip()) for n in (names or os.getenv("ORKESTRA_MODELS", self.DEFAULT)).split(",")]
-        self.name = "ensemble of " + ", ".join(m.model.split("/")[-1] for m in self.models)
+        selected = names or settings().get("ORKESTRA_MODELS", "")
+        self.models = [LiveModel(model=n.strip()) for n in selected.split(",") if n.strip()] or [LiveModel()]
+        self.name = "ensemble of " + ", ".join(m.name.split("/")[-1] for m in self.models)
 
     def seat(self, i: int) -> LiveModel:
         return self.models[i % len(self.models)]

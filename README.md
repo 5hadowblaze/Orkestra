@@ -31,7 +31,13 @@ python -m playwright install chromium
 cp -n keys.env.example keys.env
 ```
 
-Set the model key in the ignored `keys.env` file. The template uses Featherless for the Watcher, ensemble and worker. Check model availability before a live demo. Use environment variables for model overrides. Optional `FAL_KEY` enables transcription of uploaded audio. Optional `FIRECRAWL_API_KEY` enables retrieval of an HTTPS handbook. Use only sample material suitable for those providers.
+No model provider is selected. To enable live agents, set both `ORKESTRA_MODEL_URL` and `ORKESTRA_MODEL_KEY` in the ignored `keys.env` file or the server environment. Environment values override the file. Use the trusted HTTPS base URL of a compatible chat completions API, including any version prefix. Orkestra appends `/chat/completions` and authenticates with a bearer token. Local development also accepts HTTP on loopback.
+
+Set `ORKESTRA_MODEL_NAME` if the service requires a model ID. Otherwise requests omit that field and rely on the endpoint's default. Set `ORKESTRA_WATCHER_MODEL` for image inputs, `ORKESTRA_WORKER_MODEL` for claims, and optionally `ORKESTRA_MODELS` for a comma-separated rotation across the five detective seats. Without overrides, all roles share the same model setting.
+
+Without a valid URL and key pair, the saved walkthrough and scripted investigation remain available. New recordings and live queue work are disabled. For a simulated end-to-end run without a graph, use the local preview.
+
+Optional `FAL_KEY` enables transcription of uploaded audio. Optional `FIRECRAWL_API_KEY` enables retrieval of an HTTPS handbook. Use only sample material suitable for those providers.
 
 Load the `insurance_claims` graph using the TuringDB dataset instructions, or set `ORKESTRA_DATASETS` to the absolute path of the dataset checkout for local startup. Stop the preview, then run each command in its own terminal with the environment activated.
 

@@ -38,8 +38,6 @@ def desk(path: str, body: dict | None = None):
 def _key() -> str | None:
     if PREVIEW:
         return None
-    k = os.getenv("FEATHERLESS_API_KEY") or os.getenv("ORKESTRA_MODEL_KEY")
-    if k and k != "missing":
-        return k
-    from orkestra.model import _key_from_file
-    return _key_from_file()
+    from orkestra.model import connection, settings
+    pair = connection(settings())
+    return pair[1] if pair else None

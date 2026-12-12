@@ -103,6 +103,7 @@ def rehearse(browser, client, runtime, case, approve):
 def main():
     os.environ.update(ORKESTRA_PRIVATE="1", ORKESTRA_PREVIEW="0", DEMO_PASSWORD=secrets.token_urlsafe(),
                       ORKESTRA_MODEL_KEY=secrets.token_urlsafe(), ORKESTRA_MODEL_URL=ORIGIN,
+                      ORKESTRA_KEYS_FILE=os.devnull,
                       POLY_API_KEY=secrets.token_urlsafe(),
                       POLY_REGION="studio", POLY_AGENT_ID="AGENT-demo", POLY_ENVIRONMENT="sandbox",
                       POLY_DEMO_NUMBER="+" + "1" * 11, POLY_CALLS_ENABLED="1", DESK_URL=ORIGIN)
@@ -120,7 +121,7 @@ def main():
         for case in ("queued", "timeout", "stale", "disconnect", "scripted", "disabled"):
             if case == "disabled":
                 os.environ.pop("POLY_CALLS_ENABLED")
-            with patch.object(check, "_key", return_value=None if case == "scripted" else os.environ["ORKESTRA_MODEL_KEY"]):
+            with patch.dict(os.environ, ORKESTRA_MODEL_URL="" if case == "scripted" else ORIGIN):
                 rehearse(browser, client, runtime, case, case in {"queued", "stale"})
         browser.close()
 

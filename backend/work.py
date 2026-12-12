@@ -1,5 +1,4 @@
 """Approval, worker actions, payment decisions and audit."""
-import os
 import threading
 import time
 from datetime import datetime, timezone
@@ -77,6 +76,9 @@ def api_work_pay(body: dict):
     """The worker handles one claim: reads it as the clerk would, decides as taught, then acts through the payment system's own gate."""
     if not can_work(body):
         return {"ok": False, "error": "Answer the current run’s question before starting work."}
+    key = None if PREVIEW else _key()
+    if not PREVIEW and not key:
+        return {"ok": False, "error": "Live worker unavailable. Configure a model URL and key. The queue is unchanged."}
     claim = body["claim"]
     view = runtime.desk(f"/api/claim/{claim}")
     if PREVIEW:
@@ -84,7 +86,7 @@ def api_work_pay(body: dict):
         d = decide(view)
     else:
         from orkestra.claim_worker import decide
-        d = decide(view, flow["learned"] or {}, _key())
+        d = decide(view, flow["learned"] or {}, key)
     if d["action"] == "send_back":
         r = runtime.desk("/api/send-back", {"claim": claim, "by": "Orkestra worker", "reason": d["reason"]})
     else:
@@ -139,7 +141,7 @@ def api_work_screen(body: dict):
     if not can_work(body):
         return {"ok": False, "error": "Answer the current run’s question before starting work."}
     if not _key():
-        return {"ok": False, "error": "No model key on this server, so the browser agent cannot run."}
+        return {"ok": False, "error": "Configure a live model URL and key before running the browser agent."}
     claim = body.get("claim") or next((c["claim"] for c in runtime.desk("/api/queue") if c["status"] == "in queue"), None)
     if not claim:
         return {"ok": False, "error": "Nothing is left in the queue."}
@@ -149,10 +151,9 @@ def api_work_screen(body: dict):
 
     def go():
         try:
-            os.environ.setdefault("FEATHERLESS_API_KEY", _key())
             from orkestra import screen
             from orkestra.model import LiveModel
-            model = LiveModel(model=os.getenv("ORKESTRA_WORKER_MODEL", "deepseek-ai/DeepSeek-V4.1-Flash"))
+            model = LiveModel(role="WORKER")
             out = screen.run(DESK_URL, claim, learned, model,
                              lambda img, caption, kind: run["frames"].append({"img": img, "caption": caption, "kind": kind}),
                              http_credentials=runtime.desk_credentials(DESK_URL) if runtime.PRIVATE else None,
