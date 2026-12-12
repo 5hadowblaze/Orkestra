@@ -52,6 +52,8 @@ jobs:
           ORKESTRA_MODEL_URL: ${{ secrets.ORKESTRA_MODEL_URL }}
           FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}
           FAL_KEY: ${{ secrets.FAL_KEY }}
+          ORKESTRA_REALTIME_ENABLED: ${{ secrets.ORKESTRA_REALTIME_ENABLED }}
+          OPENAI_API_KEY: ${{ secrets.ORKESTRA_REALTIME_ENABLED == '1' && secrets.OPENAI_API_KEY || '' }}
           POLY_API_KEY: ${{ secrets.POLY_API_KEY }}
           POLY_REGION: ${{ secrets.POLY_REGION }}
           POLY_AGENT_ID: ${{ secrets.POLY_AGENT_ID }}
