@@ -94,6 +94,7 @@ def _run_orchestra(procedure: dict, live: bool):
                       validate_proposal=_require_desk_rule)
         if res.get("question"):
             question = {"job": procedure["job"], "spoken": res["question"], "if_yes": res.get("rule", ""),
+                        "voice_available": live and runtime.PRIVATE,
                         "call_token": secrets.token_urlsafe(20) if live and runtime.PRIVATE else None}
     except Exception as exc:  # noqa: BLE001
         b.post("conductor", "error", f"The run stopped: {str(exc)[:200]}")

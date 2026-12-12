@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from .realtime import router as realtime_router
 from . import teach, check, work, regulations
 from .runtime import FRONTEND, PREVIEW, DESK_URL, flow, board, _key
 
@@ -12,6 +13,7 @@ web = FastAPI(title="Orkestra")
 web.mount("/assets", StaticFiles(directory=FRONTEND / "assets"), name="assets")
 for feature in (teach, check, work, regulations):
     web.include_router(feature.router)
+web.include_router(realtime_router)
 
 
 @web.get("/", response_class=HTMLResponse)
