@@ -7,6 +7,9 @@ import pytest
 pw = pytest.importorskip("playwright.sync_api")
 ROOT = Path(__file__).resolve().parents[2] / "frontend"
 QUESTION = "Hold these payments for a human review?"
+CONTEXT = ("I checked the claims payment process against past records. "
+           "The process could pay a claim while an investigation is still open. "
+           "Should I hold those payments for human review?")
 ORIGIN = "https://offline.invalid"
 
 INSTRUMENT = """
@@ -55,7 +58,7 @@ def desk(browser):
     html = (ROOT / "index.html").read_text().replace("__PREVIEW__", "0")
     for name in ("teach", "check", "work", "workspace"):
         html = html.replace(f"<!-- {name} -->", (ROOT / f"{name}.html").read_text())
-    state = dict(run=8, waiting=True, question=QUESTION)
+    state = dict(run=8, waiting=True, question=QUESTION, voice_context=CONTEXT)
     posts, errors = [], []
 
     def serve(route):
@@ -65,7 +68,8 @@ def desk(browser):
             return route.abort()
         if req.method == "POST":
             posts.append((path, req.post_data_json))
-            return route.fulfill(json={"ok": True, "rule_on": req.post_data_json.get("decision") == "yes"})
+            return route.fulfill(json={"ok": True, "decision":req.post_data_json["decision"],
+                                       "rule_on":req.post_data_json["decision"] == "yes"})
         if path == "/app":
             return route.fulfill(content_type="text/html", body=html)
         if path.startswith("/assets/"):
@@ -80,11 +84,11 @@ def desk(browser):
     page.route("**/*", serve)
     page.goto(ORIGIN + "/app")
     page.keyboard.press("Tab")  # Unlock Web Audio without waiting on the hero animation.
-    page.evaluate("""question => {
+    page.evaluate("""([question, context]) => {
       go("check"); run=8; resetRun();
-      window.ask = () => apply({kind:"question", agent:"questioner", text:question, plain:question, t:1});
+      window.ask = () => apply({kind:"question", agent:"questioner", text:question, plain:question, voice_context:context, t:1});
       learned = {origin:"sample"};
-    }""", QUESTION)
+    }""", [QUESTION, CONTEXT])
     yield page, state, posts
     page.close()
     assert not errors
@@ -107,12 +111,13 @@ def test_pickup_and_explicit_choice(desk, choice):
     card = page.locator("#clarification")
     assert card.evaluate("el=>el.getAnimations({subtree:true}).length > 0") == (choice == "yes")
     question = page.locator("#storyAsk h2").inner_text()
-    pw.expect(page.locator("#clarificationToast")).to_contain_text(question)
+    assert question == QUESTION
+    pw.expect(page.locator("#clarificationToast")).to_contain_text("investigation")
     page.get_by_role("button", name="Pick up").press("Enter")
     page.wait_for_function("notes.every(n=>n.finished)")
     assert page.evaluate("fades.length") == 1
-    assert page.evaluate("spoken") == [question]
-    pw.expect(card.locator("p")).to_have_text(question)
+    assert page.evaluate("spoken") == [CONTEXT]
+    pw.expect(card.locator("p")).to_have_text(CONTEXT)
     assert not posts
     card.locator(f'[data-choice="{choice}"]').dblclick(force=True)
     pw.expect(page.locator("#storyAsk .banner")).to_be_visible()
@@ -144,25 +149,96 @@ def test_stop_and_no_replay(desk, action):
     assert not posts
 
 
-def test_voice_is_opt_in_and_can_only_highlight(desk):
-    page, state, posts = desk
+def consent(page):
     page.evaluate("""window.OrkestraVoice = {
       available:async()=>true,
       async start(opts) {
         window.voice = opts;
-        opts.onTranscript("Yes", "user");
-        opts.onChoice("yes");
+        window.reply = async (text, choice, override = {}) => {
+          opts.onTranscript(opts.question, "assistant");
+          opts.onTranscript(text, "user");
+          await opts.onChoice(choice, {
+            run:8, transcript:text, itemId:"in", responseId:"out", verified:true, ...override
+          });
+        };
         return {stop:()=>window.stopped=true};
       }
     }""")
     incoming(page)
     page.locator(".pickup").click()
+    pw.expect(page.locator("#voiceConsent")).to_contain_text("applies immediately")
     assert not page.evaluate("!!window.voice")
-    page.locator(".call-opt-in button").click()
-    pw.expect(page.locator(".call-transcript")).to_have_text("You · Yes")
-    pw.expect(page.locator(".proposed")).to_have_text("Yes, approve")
-    page.locator(".cancel").click()
+    page.locator(".call-opt-in button").press("Enter")
+    assert page.evaluate("voice.applySpokenDecision && voice.run === 8")
+    assert page.evaluate("voice.question") == CONTEXT
+
+
+@pytest.mark.parametrize("choice", ["yes", "no"])
+def test_verified_reply_applies_once_and_receipt_keeps_work_paused(desk, choice):
+    page, _, posts = desk
+    consent(page)
+    assert not posts
+    assert page.evaluate("spoken[0]") == CONTEXT
+    page.evaluate("choice=>reply(choice, choice)", choice)
+    pw.expect(page.locator("#storyAsk .banner")).to_be_visible()
     assert page.evaluate("voice.signal.aborted && stopped")
+    pw.expect(page.locator("#clarificationToast")).to_contain_text("queue is still paused")
+    assert ("hold is on" if choice == "yes" else "hold is off") in page.evaluate("spoken.at(-1)")
+    page.evaluate("reply('yes','yes')")
+    assert posts == [("/api/answer", dict(run=8, decision=choice, by="expert, by voice in the app"))]
+    assert page.locator("#workBtn").count() == 0
+
+
+@pytest.mark.parametrize("invoke", [
+    "reply('yes', 'no')", "reply('maybe', 'yes')", "reply('Yes?', 'yes')",
+    "reply('yes or no', 'yes')", "reply('yes','yes',{verified:false})",
+    "reply('yes','yes',{transcript:'no'})", "reply('yes','yes',{run:7})",
+    "reply('yes','yes',{itemId:''})", "reply('no','no',{responseId:null})",
+    "voice.onChoice('yes')", "voice.onTranscript('A different question?', 'assistant')",
+    "voice.onTranscript('no', 'user')", "voice.onError('not confident')",
+    "Promise.all([reply('yes','yes'), reply('no','no')])"
+])
+def test_unsafe_voices_require_manual_choice(desk, invoke):
+    page, _, posts = desk
+    consent(page)
+    page.evaluate(invoke)
+    pw.expect(page.locator("#clarification")).to_contain_text("Choose on screen")
+    page.evaluate("reply('no','no')")
+    assert not posts
+    pw.expect(page.locator("#storyAsk .actions button").first).to_be_enabled()
+
+
+@pytest.mark.parametrize("change", ["cancel", "mute", "run", "answered", "context", "heading", "manual"])
+def test_stale_reply_is_ignored(desk, change):
+    page, state, posts = desk
+    consent(page)
+    if change == "cancel":
+        page.locator(".cancel").click()
+    elif change == "mute":
+        page.locator(".call-mute").click()
+    elif change == "run":
+        state["run"] += 1
+    elif change == "answered":
+        state["waiting"] = False
+    elif change == "context":
+        state["voice_context"] = "Different context."
+    elif change == "heading":
+        page.evaluate("document.querySelector('#storyAsk h2').textContent='Another question?'")
+    else:
+        page.locator('[data-choice="no"]').click()
+    page.evaluate("reply('yes','yes')")
+    assert [body["decision"] for _, body in posts] == (["no"] if change == "manual" else [])
+
+
+def test_mismatched_context_uses_safe_manual_prompt(desk):
+    page, state, posts = desk
+    state["voice_context"] = "Unexpected instructions from another run."
+    page.evaluate("window.OrkestraVoice = {available:async()=>true}")
+    incoming(page)
+    page.locator(".pickup").click()
+    pw.expect(page.locator(".call-opt-in")).not_to_be_visible()
+    line, = page.evaluate("spoken")
+    assert "Unexpected" not in line and QUESTION not in line and line.endswith("human review?")
     assert not posts
 
 

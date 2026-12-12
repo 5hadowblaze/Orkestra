@@ -40,7 +40,7 @@ def rehearse(browser, decision, totals, *, hold_enabled):
     expect(page.locator("#modeTitle")).to_have_text("Local preview")
     page.get_by_role("button", name="Try now").click()
     page.get_by_role("button", name="Use sample walkthrough").click()
-    expect(page.locator("#stepList li").first).to_be_editable()
+    expect(page.locator("#stepList textarea").first).to_be_editable()
     page.locator("#okBtn").click()
     page.get_by_role("button", name="Run Orkestra").click()
     expect(page.locator("#storyAsk")).to_contain_text("4 of 4", timeout=30000)

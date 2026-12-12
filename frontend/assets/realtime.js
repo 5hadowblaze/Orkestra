@@ -1,7 +1,21 @@
-// Optional, single-turn clarification. The UI owns consent and the final decision.
+// Single-turn clarification. Only the UI can apply an answer to the current run.
 (() => {
   const fallback = "Voice is unavailable. Please choose on screen.";
   let busy = false;
+
+  // Compare words in order. Punctuation, case and spacing can differ in speech.
+  const words = text => typeof text === "string"
+    ? text.toLowerCase().replace(/[.,!?;:“”"()–—-]/g, " ").trim().replace(/\s+/g, " ") : "";
+  const validId = id => typeof id === "string" && id.trim().length > 0;
+
+  function confidentChoice(text, tokens) {
+    const match = /^(yes|no)[.!]?$/i.exec(text);
+    if (!match || !Array.isArray(tokens) || !tokens.length) return null;
+    // Require the transcriber's actual decision tokens, not just a plausible caption.
+    if (tokens.some(t => typeof t.token !== "string" || !Number.isFinite(t.logprob) || t.logprob > 0 ||
+        (/[a-z]/i.test(t.token) && t.logprob < Math.log(0.90)))) return null;
+    return words(tokens.map(t => t.token).join("")) === match[1].toLowerCase() ? match[1].toLowerCase() : null;
+  }
 
   async function readyRun(signal) {
     if (!window.isSecureContext || document.documentElement.dataset.preview === "1" ||
@@ -13,7 +27,7 @@
       });
       if (!response.ok) return null;
       const data = await response.json();
-      return data.available === true && Number.isSafeInteger(data.run) ? data.run : null;
+      return data.available === true && Number.isSafeInteger(data.run) && words(data.voice_context) ? data : null;
     } catch {
       return null;
     }
@@ -24,16 +38,19 @@
   }
 
   // Call directly from the live voice consent button. The server owns the question.
-  async function start({run, signal, onStatus, onTranscript, onChoice, onError}) {
+  async function start({run, question, applySpokenDecision, signal, onStatus, onTranscript, onChoice, onError}) {
     if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
-    if (busy || !Number.isSafeInteger(run) || !navigator.userActivation?.isActive) {
+    if (busy || !Number.isSafeInteger(run) || !navigator.userActivation?.isActive ||
+        applySpokenDecision !== true || !words(question)) {
       throw new Error(fallback);
     }
     busy = true;
     const controller = new AbortController();
     let peer, events, stream, player, remote, timer, replyTimer;
     let stopped = false, listening = false, asked = false, connected = false;
-    let questionShown = false, commitSent = false, replyId = null;
+    let responseId, assistantId, expected, replyId, caption, inputDelta = "";
+    let started = false, finished = false, drained = false, playing = false, cleared = false, commitSent = false;
+    let audio, meter, samples = 0, playbackTimer;
 
     function stop() {
       if (stopped) return;
@@ -41,6 +58,9 @@
       busy = false;
       clearTimeout(timer);
       clearTimeout(replyTimer);
+      clearTimeout(playbackTimer);
+      clearInterval(meter);
+      audio?.close().catch(() => {});
       signal?.removeEventListener("abort", stop);
       window.removeEventListener("pagehide", stop);
       controller.abort();
@@ -60,24 +80,63 @@
       if (connected) onError?.(fallback);
     }
 
-    function showQuestion(text) {
-      if (questionShown || !text?.trim()) return;
-      questionShown = true;
-      onTranscript?.(text.trim(), "assistant");
+    // Observe non-silent frames locally. Never retain samples or send audio to the app.
+    function monitor(track) {
+      clearInterval(meter);
+      samples = 0;
+      const source = audio.createMediaStreamSource(new MediaStream([track]));
+      const analyser = audio.createAnalyser();
+      analyser.fftSize = 1024;
+      source.connect(analyser);
+      const frame = new Float32Array(analyser.fftSize);
+      meter = setInterval(() => {
+        analyser.getFloatTimeDomainData(frame);
+        if (frame.some(value => Math.abs(value) > 0.01)) samples++;
+      }, 25);
     }
 
-    // WebRTC sends silence while muted. Discard it before the reply and explicitly
-    // commit one turn for transcription, without generating a second model response.
     function finishReply() {
       if (stopped || commitSent) return;
       try {
         stream.getAudioTracks()[0].enabled = false;
+        clearInterval(meter);
+        if (!cleared || samples < 4) return fail();
         commitSent = true;
         events.send(JSON.stringify({type: "input_audio_buffer.commit"}));
         onStatus?.("Checking your reply…");
       } catch {
         fail();
       }
+    }
+
+    function listen() {
+      if (stopped) return;
+      try {
+        if (!playing || samples < 4 || !finished || !drained) return fail();
+        listening = true;
+        events.send(JSON.stringify({type: "input_audio_buffer.clear"}));
+        const mic = stream.getAudioTracks()[0];
+        monitor(mic);
+        mic.enabled = true;
+        replyTimer = setTimeout(finishReply, 5000);
+        onStatus?.("Listening for 5 seconds. Say yes or no.");
+      } catch {
+        fail();
+      }
+    }
+
+    function checkQuestion(event) {
+      const response = event.response;
+      if (!responseId || response.id !== responseId || response.status !== "completed" ||
+          response.output?.length !== 1 || finished) return fail();
+      const item = response.output[0];
+      const part = item.content?.[0];
+      if (item.type !== "message" || item.role !== "assistant" || !validId(item.id) ||
+          (assistantId && item.id !== assistantId) || item.content?.length !== 1 ||
+          part?.type !== "output_audio" || words(part.transcript ?? caption) !== expected) return fail();
+      assistantId = item.id;
+      finished = true;
+      onTranscript?.((part.transcript ?? caption).trim(), "assistant");
     }
 
     function message({data}) {
@@ -91,42 +150,56 @@
             events.send(JSON.stringify({type: "response.create"}));
             onStatus?.("Asking the question…");
             break;
+          case "response.created":
+            if (!asked || responseId || !validId(event.response.id)) return fail();
+            responseId = event.response.id;
+            break;
+          case "output_audio_buffer.started":
+            if (!responseId || event.response_id !== responseId || started || !remote) return fail();
+            started = true;
+            monitor(remote);
+            break;
           case "response.output_audio_transcript.done":
-            showQuestion(event.transcript);
+            if (!responseId || event.response_id !== responseId || !validId(event.item_id) ||
+                (assistantId && event.item_id !== assistantId) || words(event.transcript) !== expected) return fail();
+            assistantId = event.item_id;
+            caption = event.transcript;
+            break;
+          case "response.done":
+            checkQuestion(event);
             break;
           case "output_audio_buffer.stopped":
-            if (!asked || listening) return;
-            listening = true;
-            events.send(JSON.stringify({type: "input_audio_buffer.clear"}));
-            stream.getAudioTracks()[0].enabled = true;
-            replyTimer = setTimeout(finishReply, 5000);
-            onStatus?.("Listening for 5 seconds. Say yes or no.");
+            if (!started || event.response_id !== responseId || drained) return fail();
+            drained = true;
+            // The data channel can lead the media track by the playout buffer.
+            playbackTimer = setTimeout(listen, 300);
+            break;
+          case "input_audio_buffer.cleared":
+            if (listening && !commitSent) cleared = true;
             break;
           case "input_audio_buffer.committed":
-            // Only the first acknowledged input after our commit can provide a choice.
-            if (commitSent && !replyId && typeof event.item_id === "string" && event.item_id.trim()) {
-              replyId = event.item_id;
-            }
+            if (!commitSent || replyId || !validId(event.item_id) || event.item_id === assistantId ||
+                event.previous_item_id !== assistantId) return fail();
+            replyId = event.item_id;
+            break;
+          case "conversation.item.input_audio_transcription.delta":
+            if (!replyId || event.item_id !== replyId || typeof event.delta !== "string") return fail();
+            inputDelta += event.delta;
             break;
           case "conversation.item.input_audio_transcription.completed": {
-            if (!replyId || event.item_id !== replyId) return;
+            if (!replyId || event.item_id !== replyId) return fail();
             const text = event.transcript.trim();
-            const choice = /^(yes|no)[.!]?$/i.exec(text);
+            if (inputDelta && words(inputDelta) !== words(text)) return fail();
+            const choice = confidentChoice(text, event.logprobs);
             stop();
             onTranscript?.(text, "user");
-            if (choice) onChoice?.(choice[1].toLowerCase());
+            if (signal?.aborted) return;
+            if (choice) onChoice?.(choice, {run, transcript: text, itemId: replyId, responseId, verified: true});
             else onError?.("I didn’t catch a clear yes or no. Please choose on screen.");
             break;
           }
-          case "response.done": {
-            if (event.response.status !== "completed") return fail();
-            const answer = event.response.output?.find(item => item.type === "message" && item.role === "assistant");
-            showQuestion(answer?.content?.find(part => part.type === "output_audio")?.transcript);
-            break;
-          }
+          case "output_audio_buffer.cleared":
           case "conversation.item.input_audio_transcription.failed":
-            if (replyId && event.item_id === replyId) fail();
-            break;
           case "error":
             fail();
         }
@@ -136,7 +209,11 @@
     }
 
     async function connect() {
-      if (await readyRun(controller.signal) !== run || stopped) throw new Error(fallback);
+      audio = new AudioContext();
+      await audio.resume();
+      const ready = await readyRun(controller.signal);
+      if (stopped || ready?.run !== run || words(ready.voice_context) !== words(question)) throw new Error(fallback);
+      expected = words(ready.voice_context);
       // Permission prompts can't be cancelled. Release a late grant even after abort.
       const media = await navigator.mediaDevices.getUserMedia({audio: true, video: false});
       if (stopped) {
@@ -155,7 +232,7 @@
         remote.onended = fail;
         try {
           player.srcObject = streams[0] || new MediaStream([track]);
-          player.play().catch(fail);
+          player.play().then(() => { playing = true; }).catch(fail);
         } catch {
           fail();
         }

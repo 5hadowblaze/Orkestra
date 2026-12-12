@@ -92,13 +92,17 @@ Configure the agent to read `orkestra_question` from the call metadata for `orke
 
 ### Optional OpenAI voice clarification
 
-Voice is off by default. The private HTTPS app needs a live investigation provider, a server-only `OPENAI_API_KEY` with access to `gpt-realtime-2.1` and `gpt-4o-mini-transcribe`, and `ORKESTRA_REALTIME_ENABLED=1`. Leave the flag unset to disable it. Preview, staging and scripted runs always use the visual fallback.
+Voice is off by default. The private HTTPS app needs a live investigation provider, a server-only `OPENAI_API_KEY` with access to `gpt-realtime-2.1` and `gpt-4o-mini-transcribe`, and `ORKESTRA_REALTIME_ENABLED=1`. Leave the flag unset to disable it. Preview, staging and scripted runs use the on-screen explanation and a local English voice when available. They never capture a spoken decision.
 
 Set both as GitHub **environment secrets** in `private-demo`, then run the confirmed [main deployment](.github/workflows/deploy.yml). Only the Orkestra app receives them through `orkestra-keys`. Staging, payments, the handbook and browser assets receive neither.
 
 To disable voice, remove the flag or set it to `0` and redeploy. The [deployment script](scripts/ci_deploy_private.py) clears both app settings even if the key remains in GitHub. An invalid flag or an enabled flag with a missing or malformed key stops deployment before Modal changes. The previous deployment remains unchanged.
 
-For a trusted presenter with an unanswered run, **Use microphone with OpenAI** starts one [WebRTC exchange](https://developers.openai.com/api/docs/guides/voice-webrtc?voice-api=realtime). The server sends a fixed fictional question and the browser sends reply audio directly to OpenAI. Voice and transcription may cost credits. When the question finishes, the microphone sends up to five seconds of audio. Say only yes or no. The browser mutes the track and requests one transcription. Confirm the suggestion on screen, then start work separately. Orkestra stores no audio or transcript on its server. The browser closes the connection on completion, cancellation or a 30-second timeout. The server allows one attempt per question and one per minute per instance, including failures.
+**Pick up** explains what Orkestra checked, the risk of paying during an open investigation and any caution from the current test, then asks whether to hold those payments for human review. The browser can read this locally without opening a microphone.
+
+**Use microphone with OpenAI** authorises one [WebRTC exchange](https://developers.openai.com/api/docs/guides/voice-webrtc?voice-api=realtime) and lets a spoken answer apply immediately. The server selects a short script from fixed sentences. It sends no claim details, recording, walkthrough text or handbook content to the voice model. Reply audio goes directly from the browser to OpenAI and may cost credits. Use a quiet room and a single consenting presenter. After the question, you have five seconds to say only **yes** to enable the hold or **no** to leave it off.
+
+A verified reply applies to the current waiting question without another click. The browser announces the result after the server confirms it. If the prompt, reply or run cannot be verified, choose on screen. Starting the queue always requires a separate action. Orkestra records the decision and its source without storing reply audio or the transcript on its server. The browser closes the connection on completion, cancellation or a 30-second timeout. The server permits one attempt per question and one per minute per instance, including failures.
 
 ## Checks
 

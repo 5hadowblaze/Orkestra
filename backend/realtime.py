@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from . import runtime, work
 from .check import lock
+from .voice_context import LIVE_SCRIPTS
 
 router = APIRouter(prefix="/api/realtime", tags=["clarification"])
 # One shared presenter and one process, like the run board. Guarded by the run lock.
@@ -18,11 +19,7 @@ _LIMIT = 32768
 _SESSION = {
     "type": "realtime",
     "model": "gpt-realtime-2.1",
-    "instructions": (
-        'Read this question aloud exactly once in English: '
-        '"Should Orkestra hold payments for human review when an investigation is open?" '
-        'Then stop speaking. The presenter answers, never you.'
-    ),
+    "include": ["item.input_audio_transcription.logprobs"],
     "audio": {
         "input": {
             "transcription": {"model": "gpt-4o-mini-transcribe", "language": "en"},
@@ -31,7 +28,7 @@ _SESSION = {
         },
         "output": {"voice": "marin"},
     },
-    "max_output_tokens": 128,
+    "max_output_tokens": 384,
 }
 
 
@@ -44,7 +41,8 @@ def _enabled(request):
 
 def _waiting(run):
     return (work.current_run({"run": run}) and work.flow["answer"] is None
-            and work.flow["question"].get("voice_available") is True)
+            and work.flow["question"].get("voice_available") is True
+            and work.flow["question"].get("voice_context") in LIVE_SCRIPTS)
 
 
 @router.get("/available")
@@ -53,7 +51,8 @@ def available(request: Request, response: Response):
     with lock:
         run = work.board["run"]
         ready = _enabled(request) and _waiting(run) and time.monotonic() >= _next_attempt
-        return {"available": ready, "run": run if ready else None}
+        return {"available": ready, "run": run if ready else None,
+                "voice_context": work.flow["question"]["voice_context"] if ready else None}
 
 
 def _valid_sdp(value):
@@ -93,15 +92,19 @@ def session(body: dict = Depends(_offer)):
             raise HTTPException(429)
         # Consume even on timeout. Release the lock before contacting the provider.
         question = work.flow["question"]
+        script = question["voice_context"]
         question["voice_available"] = False
         _next_attempt = time.monotonic() + 60
 
     try:
+        config = {**_SESSION, "instructions": (
+            "Read the following English script verbatim once. No greeting, additions or answers. "
+            "Stop speaking after the question.\n" + script)}
         result = httpx.post(
             "https://api.openai.com/v1/realtime/calls",
             headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"].strip()},
             files={"sdp": (None, body["sdp"], "application/sdp"),
-                   "session": (None, json.dumps(_SESSION), "application/json")},
+                   "session": (None, json.dumps(config), "application/json")},
             timeout=8, follow_redirects=False, trust_env=False,
         )
         if not result.is_success or not _valid_sdp(result.text):

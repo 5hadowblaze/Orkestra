@@ -28,11 +28,11 @@
     <filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="4"/>
       <feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1.5 0 0 0 -0.72"/></filter></defs>
     <rect width="1200" height="800" filter="url(#cloud)"/><rect width="1200" height="800" filter="url(#grain)" opacity=".55"/></svg></div>
-  <div class="top"><div class="mark"><svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12.5V21M12 12.5L5.5 5M12 12.5L18.5 5" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><circle cx="12" cy="3.6" r="1.9" fill="currentColor"/></svg>Orkestra</div><nav class="links" aria-label="Pages"><a href="#how">How it works</a><a href="/agents" data-open="agents">Agents</a><a href="/claims" data-open="claims">Claims system</a></nav><button class="primary" id="tryBtn">Try now</button></div>
+  <div class="top"><div class="mark"><svg class="logo" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="4.6" r="2.4" fill="currentColor" stroke="none"/><path d="M9 9.6V15M9 15l-3 6.2M9 15l3 6.2" stroke-width="2.3"/><path d="M9 10.4 3.4 7.6M9 10.4l5.2-2.2" stroke-width="2.3"/><path d="M14.2 8.2 19.4 2.6" stroke-width="1.5"/><g fill="currentColor" stroke="none"><circle cx="18.6" cy="9.4" r="1.25"/><circle cx="20.6" cy="13.6" r="1.25"/><circle cx="18.6" cy="17.8" r="1.25"/></g></svg>Orkestra</div><nav class="links" aria-label="Pages"><a href="#how">How it works</a><a href="/agents" data-open="agents">Agents</a><a href="/claims" data-open="claims">Claims system</a></nav><button class="primary" id="tryBtn">Try now</button></div>
   <div class="in">
     <div class="left">
       <h1>Show the work.<br>Check the rules.</h1>
-      <p>Turn a walkthrough into steps your team can review. Try a payment rule on Harbourline’s fictional claims.</p>
+      <p>Show Orkestra a job once. Its agents learn the steps and ask before they act. Try it with Harbourline’s fictional claims.</p>
       <button class="primary big" id="heroTry">Try the sample job</button>
       <div class="ws-built"><span>Built with</span><span class="ws-logo"><img src="/assets/logos/turingdb.svg" alt="" width="22" height="22"><b>TuringDB</b></span><span class="ws-logo"><img src="/assets/logos/gemini.svg" alt="" width="22" height="22"><b>Gemini</b></span><span class="ws-logo"><img src="/assets/logos/firecrawl.svg" alt="" width="22" height="22"><b>Firecrawl</b></span><span class="ws-logo"><img src="/assets/logos/polyai.svg" alt="" width="22" height="22"><b>PolyAI</b></span><span class="ws-logo"><img src="/assets/logos/modal.svg" alt="" width="22" height="22"><b>Modal</b></span></div>
     </div>
@@ -56,7 +56,7 @@
         </div><div class="txt"><i>01</i><h3>Show it the task</h3><p>Record a walkthrough, upload a video or try the saved claims example.</p></div></div>
       <div class="hc"><div class="art" aria-hidden="true">
           <div class="mini"><small>Is this right?</small><div class="ls"><div class="an d1"><span>1</span>Open the claim</div><div class="an d2"><span>2</span>Check the decision is approved</div><div class="an d3"><span>3</span>Check the bank account</div><div class="an d4"><span>4</span>Issue the payment</div></div><div class="yn an d5"><b class="press">Yes, these steps are right</b></div></div>
-        </div><div class="txt"><i>02</i><h3>Approve the steps</h3><p>Review the steps and rules. Correct them before you confirm.</p></div></div>
+        </div><div class="txt"><i>02</i><h3>Approve the steps</h3><p>The watcher agent turns your walkthrough into steps and rules. Check what it heard and saw, correct any mistakes and confirm the steps.</p></div></div>
       <div class="hc"><div class="art" aria-hidden="true">
           <div class="par"><div class="parh"><span>Illustrative scores</span><span>caught</span><span>wrongly held</span></div>
             <div class="prow win5"><i></i><span class="res">An investigation was open</span><b class="res">1,284</b><b class="res">0</b></div>
@@ -65,10 +65,10 @@
             <div class="prow"><i></i><span class="res">A complaint came first</span><b class="res">96</b><b class="res">700</b></div>
             <div class="prow"><i></i><span class="res">Paid within a day</span><b class="res">0</b><b class="res">0</b></div>
           </div>
-        </div><div class="txt"><i>03</i><h3>Check a known issue</h3><p>The demo starts with payments made during open investigations. Detectives propose ways to flag them.</p></div></div>
+        </div><div class="txt"><i>03</i><h3>Check a known issue</h3><p>The demo starts with payments made during open investigations. Five detective agents propose rules to catch them. The preview shows one simulated proposal.</p></div></div>
       <div class="hc"><div class="art" aria-hidden="true">
           <div class="mini"><small>Example backtest</small><div class="nums"><div><strong class="good">1,284 of 1,284</strong><span>bad payments stopped</span></div><div><strong>0</strong><span>good ones held, of 312,650</span></div></div></div>
-        </div><div class="txt"><i>04</i><h3>Backtest the rule</h3><p>Compare how many flagged payments each rule catches and how often it holds a normal payment.</p></div></div>
+        </div><div class="txt"><i>04</i><h3>Backtest the rule</h3><p>Code replays each proposed rule against past claims. The detectives get feedback on how many bad payments they caught and how many good ones they held.</p></div></div>
       <div class="hc"><div class="art" aria-hidden="true">
           <div class="par atk"><div class="parh"><span>Example stress test</span><span class="rr"><em class="r1">Round 1</em><em class="r2">Round 2</em></span></div>
             <div class="prow"><i></i><span class="res">Opened the same day</span><b class="res ok">Held</b></div>
@@ -78,9 +78,17 @@
             <div class="prow"><i></i><span class="res">Opened a day later</span><b class="res ok">Allowed</b></div>
             <div class="fixline">Fixer repaired the rule. All tried again.</div>
           </div>
-        </div><div class="txt"><i>05</i><h3>Attack it</h3><p>Attackers try difficult cases on a copy of the data. Review any unresolved failures before deciding.</p></div></div>
+        </div><div class="txt"><i>05</i><h3>Attack it</h3><p>Five attacker agents try difficult cases on a copy of the data. A fixer agent can repair the rule and test it again. Review any failures that remain.</p></div></div>
       <div class="hc"><div class="art" aria-hidden="true">
-          <div class="mini line" style="padding:8px 14px"><span>Hold payments under investigation</span><em>Approved</em></div>
+          <div class="mini pill ask"><u></u>Simulated call<s>to your claims lead</s></div>
+          <div class="mini"><small>Example question</small>Should I hold payments while an investigation is open?<div class="askfacts"><span><b class="good">1,284 of 1,284</b> caught</span><span><b>0</b> wrongly held</span><span>Handbook §4.2 checked</span></div><div class="yn"><b>Yes, add the check</b><b>No, keep it as taught</b></div></div>
+        </div><div class="txt"><i>06</i><h3>Ask the expert</h3><p>Orkestra shows the evidence and asks whether to add the hold. Your claims lead can review the question in the app. Nothing changes without a yes.</p></div></div>
+      <div class="hc wide"><div class="art" aria-hidden="true">
+          <div class="mini tl"><small>Illustrative regulation timeline</small>
+            <div class="tlrow"><i></i><span>2024 · Original claims rule</span><b>Passed</b></div>
+            <div class="tlrow"><i></i><span>2025 · Fraud referral amendment</span><b>Re-tested · passed</b></div>
+            <div class="tlrow"><i></i><span>2026 · Payment hold guidance</span><b>Re-tested · passed</b></div>
+            <div class="tlrow next"><i></i><span>Next change</span><b>Proposed retest</b></div></div>
           <div class="mscr agent"><div class="mtop"><b>Claim 10482</b><span>Payment queue</span></div>
             <div class="mtabs"><span>Summary</span><span class="t1">Decision</span><span class="t2">Bank account</span></div>
             <div class="mbody"><div class="pane p0"><div><span>Claimant</span><b>R. Okafor</b></div><div><span>Claim type</span><b>Rear-end collision</b></div></div>
@@ -88,14 +96,14 @@
               <div class="pane p2"><div><span>Account holder</span><b>R. Okafor</b></div><div><span>Payment method</span><b>Bank transfer</b></div></div></div>
             <div class="mfoot"><span class="mbtn">Issue payment</span><span class="mdone">Payment made</span></div>
             <div class="cur"><svg viewBox="0 0 16 20" width="15" height="19"><path d="M1 1v15l4-3.6 2.6 6 2.4-1-2.6-6H13z" fill="#111" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/></svg><em>Orkestra</em></div></div>
-        </div><div class="txt"><i>06</i><h3>Choose whether to hold</h3><p>Choose whether to pause payments during open investigations. Start the demo queue when you’re ready.</p></div></div>
+        </div><div class="txt"><i>07</i><h3>Run it, and keep it current</h3><p>Start the fictional queue when you’re ready and review each decision in the audit trail. The timeline illustrates how automatic retesting could work when regulations change. The demo checks regulations only on request.</p></div></div>
     </div>
   </div></div>
 </section>
 
 <div class="app" id="app">
   <header class="bar">
-    <a class="brand" href="/app"><span class="tile"><svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12.5V21M12 12.5L5.5 5M12 12.5L18.5 5" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><circle cx="12" cy="3.6" r="1.9" fill="currentColor"/></svg></span>Orkestra</a><span class="slash">/</span><span id="crumb">New job</span>
+    <a class="brand" href="/app"><span class="tile"><svg class="logo" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="4.6" r="2.4" fill="currentColor" stroke="none"/><path d="M9 9.6V15M9 15l-3 6.2M9 15l3 6.2" stroke-width="2.3"/><path d="M9 10.4 3.4 7.6M9 10.4l5.2-2.2" stroke-width="2.3"/><path d="M14.2 8.2 19.4 2.6" stroke-width="1.5"/><g fill="currentColor" stroke="none"><circle cx="18.6" cy="9.4" r="1.25"/><circle cx="20.6" cy="13.6" r="1.25"/><circle cx="18.6" cy="17.8" r="1.25"/></g></svg></span>Orkestra</a><span class="slash">/</span><span id="crumb">New job</span>
     <div class="status" id="status"><i></i><span id="statusText">No agents running</span></div>
   </header>
   <nav class="side" aria-label="Steps">

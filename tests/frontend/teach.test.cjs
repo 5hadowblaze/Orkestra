@@ -8,16 +8,17 @@ const source = fs.readFileSync(path.join(__dirname, "../../frontend/assets/teach
 
 function teach(post) {
   const elements = {};
-  const $ = id => elements[id] ??= {style:{}};
-  const rows = [{textContent:"  "}, {textContent:""}];
+  const $ = id => elements[id] ??= {
+    style:{},replaceChildren(){},remove(){},focus(){},closest:()=>({classList:{toggle(){}}})
+  };
   const context = vm.createContext({
     $, post, window:{}, preview:false, configuredMode:"scripted",
-    document:{querySelectorAll:() => rows},
+    document:{querySelector:()=>null},reached:new Set(),
     cap:String, esc:String, renderMode:()=>{}, startRun:()=>{},
     go:page => { elements.page = page; }
   });
   vm.runInContext(source, context);
-  return {context, $, rows, elements};
+  return {context, $, elements};
 }
 
 test("failed and empty walkthroughs leave the sample available for retry", async () => {
@@ -34,28 +35,53 @@ test("failed and empty walkthroughs leave the sample available for retry", async
   assert.equal(elements.page, undefined);
 });
 
-test("a failed approval preserves edits and retry shows only confirmed steps", async () => {
-  let attempts = 0;
-  const {context, $, rows} = teach(async (path, body) => {
-    if (path === "/api/saved-recording") return {ok:true, learned:{steps:["Original","Other"]}};
+test("only selected edits go to confirmation, even after reorder, failure and retry", async () => {
+  const requests=[];
+  const {context, $} = teach(async (path, body) => {
+    if (path === "/api/saved-recording") return {ok:true, learned:{
+      steps:["Original","Other","Original"],walkthrough_id:"example"
+    }};
     assert.equal(path, "/api/confirm-steps");
-    if (++attempts === 1) throw Error("connection lost");
+    requests.push(JSON.parse(JSON.stringify(body)));
+    if (requests.length===1) throw Error("connection lost");
+    if (requests.length===2) return {ok:true,steps:[...body.steps,"Other"]};
     return {ok:true, steps:body.steps};
   });
   await context.window.sample();
+  function include(i,value){
+    const box=$("include"+i);
+    box.checked=value;
+    box.onchange();
+  }
+  $("stepText0").value=" Check approval. ";
+  $("stepText0").oninput();
+  for(let i=0;i<3;i++)include(i,false);
+  assert.equal($("okBtn").disabled,true);
   await $("okBtn").onclick();
-  assert.equal(attempts, 0);
-  assert.match($("runNote").innerHTML, /at least one step/);
-  rows[0].textContent = " Check approval. ";
+  assert.equal(requests.length,0);
+  include(0,true);
+  include(2,true);
+  $("later0").onclick();
+  $("later1").onclick();
+  assert.equal($("stepText2").value," Check approval. ");
+  $("addStep").onclick();
+  assert.equal($("okBtn").disabled,true);
+  $("stepText3").value="Next";
+  $("stepText3").oninput();
+  assert.equal($("stepCount").textContent,"3 of 4 selected");
+  for(let i=0;i<2;i++){
+    await $("okBtn").onclick();
+    assert.match($("runNote").innerHTML, /try again/);
+    assert.equal($("okBtn").disabled,false);
+    assert.equal($("stepList").inert,false);
+  }
   await $("okBtn").onclick();
-  assert.match($("runNote").innerHTML, /try again/);
-  assert.equal($("okBtn").disabled, false);
-  assert.equal(rows[0].contentEditable, "true");
-  await $("okBtn").onclick();
-  assert.equal($("runNote").innerHTML, "");
-  assert.equal($("stepList").innerHTML, "<li>Check approval.</li>");
-  assert.deepEqual([...context.learned.steps], ["Check approval."]);
-  assert.match($("learnedActions").innerHTML, /Steps approved/);
+  const steps=["Original","Check approval.","Next"];
+  assert.deepEqual(requests,Array(3).fill({steps,step_indices:[2,0,null],learned:{walkthrough_id:"example"}}));
+  assert.equal($("runNote").innerHTML,"");
+  assert.doesNotMatch($("stepList").innerHTML,/Other|textarea/);
+  assert.deepEqual([...context.learned.steps],steps);
+  assert.match($("learnedActions").innerHTML,/Steps approved/);
 });
 
 function lookup(post, preview=false, walkthroughId) {

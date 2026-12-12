@@ -4,7 +4,7 @@ Three teammates can use several coding assistants in parallel. Read [AGENTS.md](
 
 ## What to demonstrate
 
-1. **Teach.** Show a clerk processing a fictional claim. The Watcher extracts steps and spoken rules from the walkthrough. Correct and approve the steps. Supply the team's handbook link.
+1. **Teach.** Show a clerk processing a fictional claim. The Watcher extracts steps and spoken rules from the walkthrough. Edit the steps, uncheck unrelated actions and approve the selection. Supply the team's handbook link.
 2. **Investigate.** The Explorer reads the insurer graph. Five detective seats propose explanations. Code tests each hypothesis on history. A Conductor can ask a model for the next move within fixed limits. Show the top guess and a rejected alternative.
 3. **Try to break the rule.** Five testing seats propose unusual claims. The test harness uses a TuringDB draft, checks expected outcomes independently and retests repairs. Show a worked example such as a missing investigation end date. Show unresolved failures honestly.
 4. **Decide.** The Reader verifies handbook quotations. The Questioner asks whether to enable the hold. Explain caught payments, missed cases, false holds and any remaining uncertainty. A person chooses. Only yes enables the new rule.
@@ -14,11 +14,17 @@ The design brief describes 17 agents. The implementation mixes model calls, dete
 
 Check the top bar before presenting. Green **Live AI confirmed** means a vision model read the new recording or Orkestra scored a live model’s proposal for this check. Each check starts fresh. A configured model alone stays grey. Amber **Scripted mode** means the agents use prewritten replies while code checks the records. Blue **Local preview** means the investigation is simulated. If the bar says **Mode unknown**, verify the server before describing the run.
 
+### Review a walkthrough
+
+For a recording or upload, choose **Analyse recording** to send sampled frames and any audio. Check each action against its timestamped screenshot. The browser reads that image from the local video at the sampled time the Watcher linked to the step. A missing match or unavailable screenshot leaves the text editable. The built-in sample has no video.
+
+Try editing a step, unchecking it and checking it again. Its wording and screenshot stay together when you move it with the arrows. **Add step** creates a manual step without a screenshot. **Approve selected steps** sends only the checked actions in their displayed order. For your own clip, testing the fixed Harbourline workflow still requires a separate opt-in.
+
 ### Rehearse the Questioner
 
-A waiting question shows one simulated incoming call and a Slack-style preview. The chime and three short rings play locally after an earlier interaction. **Mute sound** stops them. **Decline** or Escape dismisses the call without answering. **Pick up** shows the question and reads it if the browser has a local English voice. Use **Ask me out loud** to reopen it quietly. The notification sends nothing to Slack.
+A waiting question shows one simulated incoming call and a Slack-style preview. The chime and three short rings play locally after an earlier interaction. **Mute sound** stops them. **Decline** or Escape dismisses the call without answering. **Pick up** explains the check, the risk and the hold decision in three or four sentences. A local English voice reads the same words when available. **Ask me out loud** replays this without ringing. The notification sends nothing to Slack.
 
-The on-screen buttons decide. When optional OpenAI voice is available, its separate microphone button requests consent to send audio. A spoken answer only highlights a suggestion. Confirm on screen or cancel. Starting work remains separate. The PolyAI phone request has its own confirmation.
+Choose on screen or, in the private app, select **Use microphone with OpenAI** to authorise a spoken decision. After the question, say only **yes** to enable the hold or **no** to leave it off. A verified answer applies immediately. Listen for the server-confirmed result. If speech is unavailable or uncertain, use the buttons. The queue stays paused until you start work separately. The PolyAI phone request has its own confirmation.
 
 ## Partner checks
 
@@ -29,7 +35,7 @@ The on-screen buttons decide. When optional OpenAI voice is available, its separ
 | fal | Transcribe narrated video uploads | Check `learned.transcribed_by`. Local Whisper can take over. Live recording uses the browser. |
 | Firecrawl | Search for UK regulations on request or retrieve an external HTTPS handbook | Check the provider activity for each search and page read. For a handbook, compare the written event’s `via` field with the verified quotes. The private handbook uses the bundled copy. |
 | PolyAI | Optional call to explain the current question | [Configure a consenting team phone](README.md#optional-polyai-question-call) and verify the agent and credits first. The presenter confirms one request. A queued call is unverified until answered. Use the on-screen buttons to decide. Browser speech is separate. |
-| OpenAI Realtime | Optional spoken hold question in the private app | [Enable voice](README.md#optional-openai-voice-clarification) only for a consenting presenter. Wait for “Listening”, then say yes or no within five seconds. Confirm any highlighted choice on screen. If no suggestion appears, use the visual prompt. |
+| OpenAI Realtime | Optional spoken hold question in the private app | [Enable voice](README.md#optional-openai-voice-clarification) only for a consenting presenter. Use a quiet room. A clear, verified yes or no applies without another click. The app asks for a manual choice if verification fails. |
 | Brox and VASA PANO | Optional product feedback and design references | Use during development if helpful. Keep both out of the critical demo path. |
 
 The live demo uses Gemini 3.1 Flash-Lite directly with `GEMINI_API_KEY`. Five detective seats share one model. In a live rehearsal, verify that the Watcher reads the fictional frames, detective replies arrive within the 12-second round and the worker explains its decision. A configured key alone proves none of these. If quota or access blocks a run, use the offline preview and identify it as simulated.
@@ -64,8 +70,8 @@ Try the sample job → confirm → Run Orkestra → Approve the rule → Put it 
 | --- | ---: | ---: | ---: | ---: |
 | Preview, hold enabled | 17 | 5 | 2 | 0 |
 | Preview, original taught workflow | 19 | 5 | 0 | 2 |
-| Click copier, dry-run comparison | 24 | 0 | 0 | 7 |
+| Basic replay bot, dry-run comparison | 24 | 0 | 0 | 7 |
 
-These are the bundled queue's expected results. The click copier ignores approval status, unlike the taught workflow. The preview uses 100 simulated history records. Never present them as a live backtest.
+These are the bundled queue's expected results. The replay bot only repeats recorded clicks, so it ignores approval status, unlike the taught workflow. The preview uses 100 simulated history records. Never present them as a live backtest.
 
 **Historical evidence.** In the supplied [raw runs](bench/runs.jsonl) for the investigation rule, all five caught 144 of 144 flagged payments with zero false holds among 15,452 others. Four of five also passed the stress tests. One had two unresolved counterexamples. These are pre-event benchmarks, not a claim about the current build. Consult [the results](bench/RESULTS.md) and report any fresh run separately.

@@ -28,7 +28,8 @@ def api_question(request: Request):
     signed_in = getattr(request.state, "demo_authenticated", False)
     token = q.get("call_token") if waiting and signed_in and polyai.configured() else None
     return {"run": board["run"], "waiting": waiting, "job": q and q["job"],
-            "question": q and q["spoken"], "if_yes": q and q["if_yes"], "call_token": token}
+            "question": q and q["spoken"], "if_yes": q and q["if_yes"], "call_token": token,
+            "voice_context": q.get("voice_context") if waiting else None}
 
 
 _call_lock = threading.Lock()
