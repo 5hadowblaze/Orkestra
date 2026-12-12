@@ -8,7 +8,7 @@ test("navigation leaves edits alone and reduced motion cancels pending entrances
   let change;
   const media = {matches:false, addEventListener(type, fn){change=fn}};
   const context = vm.createContext({matchMedia:()=>media, window:{}});
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../../frontend/assets/transitions.js"), "utf8"), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../../frontend/assets/motion.js"), "utf8"), context);
   const {deskMotion} = context;
   const started = [], cancelled = [];
   function element() {

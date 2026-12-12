@@ -45,7 +45,7 @@ Use one presenter at a time. In a fresh browser profile, sign in as `demo` on th
 
 From [setup](README.md) run `python -m backend.preview`. Open the [start](http://127.0.0.1:8765/app), [Teach](http://127.0.0.1:8765/app?start=teach), [Check](http://127.0.0.1:8765/app?start=check) or [Work](http://127.0.0.1:8765/app?start=work) view. Check and Work start a simulated run and reset that instance's queue. Work stops at the question. Run one session per instance. Preview does not place calls or use live models.
 
-Try now → Use sample walkthrough → confirm → Run Orkestra → Approve the rule → Put it to work → work the queue. On a fresh run, repeat with **Keep the job as taught**.
+Try the sample job → confirm → Run Orkestra → Approve the rule → Put it to work → work the queue. A bar at the bottom of the screen keeps the current step’s button in reach. It never answers the question: it only scrolls to it. The sidebar's Workspace group opens two read-only pages at any time: Agents (`/agents`) lists every agent, its state and the partner technology it runs on, and Claims system (`/claims`) shows what the separate Harbourline desk has recorded. The partner marks in `frontend/assets/logos` are simplified stand-ins: replace them with official logo files of the same name if the partner allows it. On a fresh run, repeat with **Keep the job as taught**.
 
 | Scenario | Paid | Sent back | Held | Incorrect payments |
 | --- | ---: | ---: | ---: | ---: |

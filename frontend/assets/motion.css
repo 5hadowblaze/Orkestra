@@ -1,3 +1,32 @@
+/* Shared shell and workspace styling. */
+:root{--canvas:#F6F7F9}
+
+/* ---------- shell: one quiet canvas, a sticky sidebar, pill buttons ---------- */
+.app.on{background:var(--canvas)}
+.app > .bar{background:rgba(252,252,252,.82);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px)}
+.side{position:sticky;top:calc(var(--mode-height,0px) + 63px);align-self:start;height:calc(100vh - var(--mode-height,0px) - 63px);overflow-y:auto;background:var(--canvas);border-right:1px solid #E6E8EC}
+main{background:var(--canvas)}
+.side a.nav.on{background:#fff;border-color:#E1E5EB;box-shadow:0 1px 2px rgba(16,24,40,.04),0 6px 18px rgba(16,24,40,.06)}
+.side a.nav.on i{background:#111;box-shadow:0 0 0 4px #E8E8E6}
+button,a.btn{border-radius:999px}
+button.big{border-radius:999px}
+#welcome .top button{border-radius:999px}
+.panel{border:1px solid #E6E8EC;border-radius:18px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 12px 32px rgba(16,24,40,.05)}
+h1.t{font-size:clamp(30px,3vw,44px);letter-spacing:-.04em;font-weight:400}
+.facts{background:var(--canvas)}
+.ws-stats>div{border-color:#E6E8EC;border-radius:16px}
+.ws-stats{flex-wrap:wrap}.ws-stats .ws-host{margin-left:0}
+@media(min-width:1500px){.ws-stats .ws-host{margin-left:auto}}
+
+/* Agent tracker */
+.ws-table tr td{transition:background .4s}
+.ws-table tr.working td{background:#F3F7FF}
+.ws-table tr.working td:first-child{box-shadow:inset 3px 0 0 var(--play)}
+.ws-state{transition:background .3s,color .3s}
+
+@media (max-width:760px){.side{position:static;height:auto}}
+.facts{position:relative;z-index:6}
+
 @keyframes arrive {
   from { opacity: 0; translate: 0 var(--lift, 7px) }
 }
@@ -23,6 +52,7 @@
   #heroStage .lead { animation: settle 310ms 225ms var(--glide) backwards }
   #heroCap b { animation: arrive 210ms var(--glide) }
   .ws-logo img, .ws-stats > div { transition: transform 180ms var(--glide) }
+  .hc { transition: box-shadow 200ms }
   #welcome .links a { transition: translate 160ms var(--glide) }
 
   #app.on > .bar, #app.on > .side, #app.on > .facts,
@@ -46,6 +76,7 @@
       translate: 0 -2px;
       box-shadow: 0 5px 12px rgb(31 49 78 / 12%);
     }
+    .hc:hover { box-shadow: 0 18px 40px rgb(16 24 40 / 8%) }
     #welcome .links a:hover { translate: 0 -1px }
     .ws-logo:hover img { transform: rotate(-5deg) scale(1.06) }
     .ws-stats > div:hover { transform: translateY(-2px) }

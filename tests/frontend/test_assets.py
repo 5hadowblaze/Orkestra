@@ -23,3 +23,13 @@ def test_ui_assets(monkeypatch):
             assert f"/assets/{feature}.css" in files
             assert f"<!-- {feature} -->" not in html
         assert files[-1] == "/assets/preview.js"
+        assert files.count("/assets/motion.js") == 1
+        assert files.index("/assets/motion.js") < files.index("/assets/app.js")
+        assert "/assets/transitions.js" not in files
+
+        # The agent tracker and the claims system are pages of the same app, each with its own address.
+        assert html == app.get("/agents").text == app.get("/claims").text
+        assert 'id="p-agents"' in html and 'id="p-claims"' in html and "<!-- workspace -->" not in html
+        assert "/assets/workspace.js" in files and "/assets/workspace.css" in files
+        for partner in ("gemini", "turingdb", "firecrawl", "polyai", "modal"):
+            assert app.get(f"/assets/logos/{partner}.svg").text.startswith("<svg")

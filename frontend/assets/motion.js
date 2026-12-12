@@ -57,7 +57,7 @@ globalThis.deskMotion = (() => {
         delay = Math.min(delay + 50, 100);
       }
     });
-    document.querySelectorAll("#welcome .hc").forEach(card => cards.observe(card));
+    document.querySelectorAll("#welcome .how h2, #welcome .hc").forEach(card => cards.observe(card));
   }
   // Optional workspace pages replace whole groups. Compare semantic values
   // inside each group so unchanged neighbours stay still after a refresh.
