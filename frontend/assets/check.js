@@ -7,8 +7,8 @@ function walkthroughSource(){
 }
 function build(){const map=$("map");map.querySelectorAll(".node").forEach(n=>n.remove());
   if(preview)$("guessRows").closest(".panel").querySelector("p").textContent="This preview shows one simulated proposal and its score on simulated payments.";
-  for(const [k,[x,y,name,role,cls,n]] of Object.entries(NODES)){const d=document.createElement("div");d.className="node hid "+(cls||"");d.id="n-"+k;d.style.left=x+"%";d.style.top=y+"%";
-    d.innerHTML=`<b>${name}</b><small>${k==="watcher"?walkthroughSource().label:role}</small>`+(n?`<div class="pips" id="pips-${k}">${"<i></i>".repeat(n)}</div>`:"")+`<div class="st" id="st-${k}"></div>`;map.appendChild(d)}
+  for(const [k,[x,y,name,role,cls,n,team]] of Object.entries(NODES)){const d=document.createElement("div");d.className="node hid "+(cls||"");d.id="n-"+k;d.style.left=x+"%";d.style.top=y+"%";
+    d.innerHTML=`<b>${name}</b><small>${k==="watcher"?walkthroughSource().label:role}</small>`+(n?`<div class="pips" id="pips-${k}">${"<i></i>".repeat(n)}</div>`:"")+`<div class="st" id="st-${k}"></div>`+(team?`<div class="orbit ${k}" aria-hidden="true">${[...Array(team)].map((_,i)=>`<i style="--k:${i}"></i>`).join("")}</div>`:"");map.appendChild(d)}
   $("wires").innerHTML=""}
 // Keep the same SVG paths as nodes appear and resize. Replacing a hot path
 // would restart its moving dashes on every message.

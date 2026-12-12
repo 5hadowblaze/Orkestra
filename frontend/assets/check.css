@@ -61,3 +61,14 @@
   #n-explorer { order:-1 }
   #n-detectives { order:-1 }
 }
+
+/* A team node shows its members: small agents circle the box, faster while the team is working. */
+.node .orbit { position:absolute; inset:-13px; pointer-events:none }
+.node .orbit i { position:absolute; left:0; top:0; width:9px; height:9px; margin:-4.5px; border-radius:50%; background:var(--play);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--play) 18%,transparent); offset-path:inset(0 round 20px); offset-rotate:0deg;
+  offset-distance:calc(var(--k) * 20%); animation:orbit 14s linear infinite }
+.node .orbit.attackers i { background:var(--bad); box-shadow:0 0 0 3px color-mix(in srgb,var(--bad) 18%,transparent) }
+.node.active .orbit i { animation-duration:5s }
+.node.hid .orbit { display:none }
+@keyframes orbit { to { offset-distance:calc(var(--k) * 20% + 100%) } }
+@media (prefers-reduced-motion:reduce) { .node .orbit i { animation:none } }
