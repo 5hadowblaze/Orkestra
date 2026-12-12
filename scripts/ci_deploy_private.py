@@ -90,6 +90,11 @@ def check_access(client, label, password, *, expected_model="scripted", wait_for
         response = client.get(path, headers=headers, **options)
         if response.status_code != 200:
             raise SystemExit(f"{label} failed its authenticated read")
+        if label == DESK:
+            # Read a bundled fictional claim without submitting a form or touching the queue.
+            page = client.get("/claim/CM000869", headers=headers)
+            if page.status_code != 200 or page.headers.get("referrer-policy") != "same-origin":
+                raise SystemExit("Desk claim page did not preserve the same-origin form policy")
         if label != "orkestra":
             return
         # Model mode reports configuration only. No provider request is made here.

@@ -58,7 +58,10 @@ def private_demo(app):
             if message["type"] == "http.response.start":
                 response = MutableHeaders(scope=message)
                 response["Cache-Control"] = "no-store"
-                response["Referrer-Policy"] = "no-referrer"
+                # Chromium sends Origin: null on native form POSTs under no-referrer.
+                # Keep the real origin on claim forms without sharing it across sites.
+                claim_page = scope["path"].startswith("/claim/")
+                response["Referrer-Policy"] = "same-origin" if claim_page else "no-referrer"
                 response["X-Frame-Options"] = "DENY"
             await send(message)
 
