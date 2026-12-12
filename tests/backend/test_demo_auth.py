@@ -43,6 +43,7 @@ def test_all_services_require_login(key):
                                  client.get(path, headers={"Authorization": "Bearer " + key})):
                     assert response.status_code == 200
                     assert response.headers["cache-control"] == "no-store"
+                    assert response.headers["referrer-policy"] == "no-referrer"
                     assert key not in response.text
 
 
@@ -53,6 +54,47 @@ def test_write_access(key):
         for headers in ({"Origin": "https://other.test"}, {"Sec-Fetch-Site": "cross-site"}):
             assert client.post("/api/reset", auth=("demo", key), headers=headers).status_code == 403
         assert client.post("/api/reset", auth=("demo", key), headers={"Origin": "https://demo.test"}).json()["ok"]
+
+
+def test_authenticated_claim_forms_preserve_origin(key, monkeypatch):
+    from backend import payments
+    monkeypatch.setattr(payments, "state", {"gate": True, "log": []})
+    origin = "https://team--harbourline-payments.us-east.modal.run"
+    headers = {"Origin": origin, "Sec-Fetch-Site": "same-origin"}
+    held = next(c for c, row in payments.CLAIMS.items() if row["investigation"])
+    returned = next(iter(payments.NOT_APPROVED))
+    with TestClient(private_demo(payments.site), base_url=origin, follow_redirects=False) as client:
+        client.auth = ("demo", key)
+        for path, claim in [("/pay", held), ("/held", held), ("/send-back", returned)]:
+            page = client.get(f"/claim/{claim}?tab=bank")
+            assert page.headers["referrer-policy"] == "same-origin"
+            assert f'action="{path}"' in page.text
+            assert client.post(path, data={"claim": claim}, headers=headers).status_code == 303
+    assert [entry["result"] for entry in payments.state["log"]] == ["held", "held", "sent back"]
+
+
+@pytest.mark.parametrize("path", ["/pay", "/send-back", "/held", "/api/held-decision", "/api/confirm-steps"])
+def test_private_writes_reject_invalid_browser_origins(key, path):
+    from backend.payments import site
+    from backend.server import web
+    origin = "https://demo.test"
+    app = web if path == "/api/confirm-steps" else site
+    with TestClient(private_demo(app), base_url=origin) as client:
+        client.auth = ("demo", key)
+        for headers in (
+            {"Origin": "null", "Sec-Fetch-Site": "same-origin"},
+            {"Origin": "https://other.test", "Sec-Fetch-Site": "same-origin",
+             "X-Forwarded-Host": "other.test", "Forwarded": "host=other.test"},
+            {"Origin": origin, "Sec-Fetch-Site": "cross-site"},
+            {"Origin": origin, "Sec-Fetch-Site": "same-site"},
+            {"Origin": "http://demo.test"},
+            {"Origin": origin + ".invalid"},
+        ):
+            assert client.post(path, headers=headers).status_code == 403
+        if app is web:
+            # The empty steps reach application validation without starting work.
+            response = client.post(path, json={"steps": []}, headers={"Origin": origin})
+            assert response.status_code == 200 and not response.json()["ok"]
 
 
 @pytest.mark.parametrize("domain", ["modal.run", "us-east.modal.run"])

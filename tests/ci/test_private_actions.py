@@ -144,6 +144,15 @@ def test_reject_public_or_redirected_services(anonymous):
     assert seen == ([False, True] if anonymous == 401 else [False])
 
 
+def test_deployment_rejects_broken_desk_form_policy():
+    client = Mock()
+    client.get.side_effect = [httpx.Response(401), httpx.Response(200),
+                              httpx.Response(200, headers={"Referrer-Policy": "no-referrer"})]
+    with pytest.raises(SystemExit, match="form policy"):
+        deploy.check_access(client, deploy.DESK, secrets.token_urlsafe())
+    assert client.get.call_args.args[0] == "/claim/CM000869"
+
+
 @pytest.mark.parametrize("existing", [False, True])
 @pytest.mark.parametrize("with_poly", ["absent", "key_only", "complete"])
 @pytest.mark.parametrize("with_model", [None, "custom", "gemini"])
@@ -187,6 +196,8 @@ def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly,
         if "authorization" not in request.headers:
             return httpx.Response(401)
         assert request.headers["authorization"] == "Bearer " + keys["DEMO_PASSWORD"]
+        if calls[-1] == deploy.DESK and request.url.path == "/claim/CM000869":
+            return httpx.Response(200, headers={"Referrer-Policy": "same-origin"})
         if calls[-1] == "orkestra":
             return graph_status(next(graph_states), desk=desk, model="live" if with_model else "scripted")
         return httpx.Response(200)
