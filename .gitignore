@@ -14,3 +14,5 @@ __pycache__/
 keys.env.*
 !keys.env.example
 .local/
+
+.inspiration-out/
