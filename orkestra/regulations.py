@@ -1,5 +1,7 @@
 """Advisory UK candidates only. A person must check scope, dates and exceptions."""
+from ipaddress import ip_address
 import re
+import socket
 from urllib.parse import urlsplit
 
 import httpx
@@ -41,6 +43,17 @@ def _candidate(value):
     return url._replace(fragment="").geturl()
 
 
+def _public_host(url):
+    # Check all local DNS answers before sharing a secondary URL with Firecrawl.
+    # Firecrawl resolves independently. We never send it a user-specified target.
+    try:
+        answers = socket.getaddrinfo(urlsplit(url).hostname + ".", 443, type=socket.SOCK_STREAM)
+        addresses = [ip_address(answer[4][0]) for answer in answers]
+    except (OSError, ValueError):
+        return False
+    return bool(addresses) and all(ip.is_global and not ip.is_multicast for ip in addresses)
+
+
 def _source(url, text):
     # Require the whole numbered provision, including any intervening qualifications.
     if url == FCA:
@@ -56,7 +69,8 @@ def _source(url, text):
                    r".{1,900}?\(5\).{1,600}?or otherwise\)\s*\.")
     match = re.search(pattern, text)
     if match:
-        return {"title": title, "url": url, "quote": match.group(), "date": ""}
+        return {"title": title, "url": url, "quote": match.group(), "date": "",
+                "provenance": "official"}
 
 
 def _post(client, endpoint, body):
@@ -86,7 +100,7 @@ def _sources(client, hits):
         return [source for url in primary if (source := _source(url, _read(client, url)))]
 
     link = next((url for url in candidates if url and url not in primary), None)
-    text = _read(client, link) if link else ""
+    text = _read(client, link) if link and _public_host(link) else ""
     if primary:
         official = primary[0]
     elif "handle claims promptly and fairly" in text:
@@ -100,7 +114,8 @@ def _sources(client, hits):
     if not source:
         return []
     if link and source["quote"] in text:
-        copy = {**source, "url": link, "title": "Copy of " + source["title"]}
+        copy = {**source, "url": link, "title": "Copy of " + source["title"],
+                "provenance": "secondary"}
         return [source, copy]
     return [source]
 

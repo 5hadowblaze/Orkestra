@@ -24,6 +24,7 @@ def demo(monkeypatch):
     from backend.server import web
     monkeypatch.setattr(runtime, "PREVIEW", False)
     monkeypatch.setattr(reg, "secret", lambda name: "test-only")
+    monkeypatch.setattr(reg.socket, "getaddrinfo", lambda *a, **kw: [(0, 0, 0, "", ("1.1.1.1", 443))])
     requests, responses = [], []
 
     def respond(request):
@@ -117,6 +118,7 @@ def test_public_search_and_verified_copy(demo, url, official, quote):
     assert result["status"] == "found"
     primary, copy = result["sources"]
     assert primary["url"] == official and copy["url"] == url
+    assert primary["provenance"] == "official" and copy["provenance"] == "secondary"
     assert copy["title"].startswith("Copy of ")
     assert primary["quote"] == copy["quote"] == quote
 
@@ -147,3 +149,13 @@ def test_outside_host_cannot_supply_redirect_or_search_snippet(demo):
                       search(url), page(url, RULE, url=reg.FCA)])
     assert app.post(PATH, json=GB).json() == {"status": "none", "sources": []}
     assert app.post(PATH, json=GB).json() == {"status": "unavailable", "sources": []}
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "10.3.2.1", "169.254.169.254", "::1", "fd00::1"])
+def test_no_scrape_for_mixed_dns_answers(demo, monkeypatch, address):
+    app, requests, responses, _ = demo
+    answers = [(0, 0, 0, "", (ip, 443)) for ip in ("1.1.1.1", address)]
+    monkeypatch.setattr(reg.socket, "getaddrinfo", lambda *a, **kw: answers)
+    responses.append(search("https://journal.example.org/guide"))
+    assert app.post(PATH, json=GB).json() == {"status": "none", "sources": []}
+    assert len(requests) == 1
