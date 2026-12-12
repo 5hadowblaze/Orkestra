@@ -36,6 +36,11 @@ LOOK = """() => {
     else if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') item.value = el.value;
     if (el.disabled || el.readOnly) item.locked = true;
     if (here) item.here = true;
+    if (el.tagName === 'A') item.path = el.pathname;
+    if (el.tagName === 'BUTTON' && el.form) {
+      item.submit = el.form.getAttribute('action');
+      item.claim = el.form.elements.namedItem('claim')?.value;
+    }
     out.push(item);
   });
   const main = document.querySelector('main') || document.body;
@@ -78,8 +83,24 @@ def _shot(page) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(page.screenshot(type="jpeg", quality=55)).decode()
 
 
+def check_target(target: dict, claim: str, address: str):
+    """Limit the worker to its claim and the two clerk actions. Held decisions belong to a person."""
+    path = f"/claim/{claim}"
+    if target["kind"] == "a" and target.get("path") not in ("/", path):
+        raise ValueError(f"Only open the assigned claim {claim}")
+    if target["kind"] == "button" and (
+        address.partition("?")[0] != path or target.get("claim") != claim
+        or target.get("submit") not in ("/pay", "/send-back")
+    ):
+        raise ValueError("This is not an available action for the assigned claim")
+
+
+class Stopped(Exception):
+    """A cancelled run or uncertain desk submission must not be retried by the model."""
+
+
 def run(base: str, claim: str, learned: dict, model, on_frame, max_actions: int = 18, operator: str = "Orkestra browser agent",
-        finished=None, http_credentials=None) -> dict:
+        *, submit, active, http_credentials=None) -> dict:
     """Handle one claim in the browser. `on_frame(picture, caption, kind)` is called after every look and action."""
     from playwright.sync_api import sync_playwright
     done, t0, why_stopped = [], time.time(), ""
@@ -96,6 +117,8 @@ def run(base: str, claim: str, learned: dict, model, on_frame, max_actions: int 
         bad, opened = 0, set()
         steps = [str(x) for x in learned.get("steps", [])]
         for _ in range(max_actions):
+            if not active():
+                raise Stopped("The run changed. Check the current queue.")
             seen = page.evaluate(LOOK)
             opened |= {t["label"].lower() for t in seen["things"] if t.get("here")}
             try:
@@ -105,14 +128,12 @@ def run(base: str, claim: str, learned: dict, model, on_frame, max_actions: int 
                 kind = str(act.get("action", "")).lower()
                 why = str(act.get("why", "")).strip()[:140]
                 if kind == "done":
-                    if finished and not finished():
-                        raise ValueError("not finished: the payment system still shows this claim waiting in the queue")
-                    why_stopped = why
-                    break
+                    raise ValueError("not finished: no payment or return has been submitted")
                 ids = {t["id"]: t for t in seen["things"]}
                 target = ids.get(int(act.get("id", -1)))
                 if kind not in ("click", "type", "select") or target is None or target.get("locked") and kind != "click":
                     raise ValueError("not possible on this page")
+                check_target(target, claim, seen["address"])
                 sel = f'[data-iid="{target["id"]}"]'
                 page.evaluate(MARK, target["id"])
                 label = target["label"] or target["kind"]
@@ -126,6 +147,12 @@ def run(base: str, claim: str, learned: dict, model, on_frame, max_actions: int 
                     on_frame(_shot(page), caption, "act")
                     if target.get("locked"):
                         raise ValueError("that button is switched off")
+                    if target["kind"] == "button":
+                        submit(lambda: page.click(sel, timeout=5000))
+                        done.append({"did": caption, "why": why})
+                        on_frame(None, why, "why")
+                        why_stopped = "Submitted. Checking the payment log."
+                        break
                     page.click(sel, timeout=5000)
                 elif kind == "type":
                     text = str(act.get("text", ""))[:80]
@@ -143,6 +170,8 @@ def run(base: str, claim: str, learned: dict, model, on_frame, max_actions: int 
                 done.append({"did": caption, "why": why})
                 on_frame(None, why, "why")
                 bad = 0
+            except Stopped:
+                raise
             except Exception as exc:  # noqa: BLE001  an impossible action costs a turn; three in a row hands the claim to a person
                 bad += 1
                 done.append({"did": "nothing", "why": f"that was not possible ({str(exc)[:60]})"})
