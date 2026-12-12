@@ -91,21 +91,17 @@ def harbourline_demo_target(learned) -> bool:
     if not {"payments and returns", "special investigations"} <= labels:
         return False
 
-    # A missing or abbreviated title is common on a cropped recording. Do
-    # not override evidence that the recording is of a different application.
+    # Watcher may describe the active page instead of naming the application.
+    # The navigation pair plus the task is enough unless the evidence conflicts.
     system = learned.get("system", "")
-    if not isinstance(system, str) or len(system) > 120 or not system.isprintable():
-        return False
-    name = re.sub(r"[ ·:|–—()-]+", " ", system.casefold()).strip().removeprefix("staging ")
-    if name not in ("", "unknown", "harbourline", "harbourline mutual") and not re.fullmatch(
-        r"(?:harbourline(?: mutual)? )?(?:insurance )?(?:claims?|payments?)"
-        r"(?: (?:claims?|payments?|processing|management|queue|desk|portal|system|app|dashboard|cm[0-9]{6}))*",
-        name,
-    ):
-        return False
     job = learned.get("job", "")
-    return isinstance(job, str) and (job.strip().casefold() in ("", "the job", "unknown")
-                                     or bool(re.search(r"\b(?:claims?|pay|payments?)\b", job, re.I)))
+    if not isinstance(system, str) or not isinstance(job, str):
+        return False
+    if re.search(r"\b(?:payroll|leave|salaries|salary|(?:other|another|different) insurer)\b",
+                 f"{system} {job}", re.I):
+        return False
+    task = system if job.strip().casefold() in ("", "the job", "unknown") else job
+    return bool(re.search(r"\b(?:claims?|pay|paying|payments?|payouts?)\b", task, re.I))
 
 
 def _parse(text):
