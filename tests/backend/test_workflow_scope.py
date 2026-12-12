@@ -209,3 +209,45 @@ def test_saved_start_rejects_stale_unmatched_pending_and_replayed_resets(review,
     assert not check.api_run(request)["ok"]
     assert not check.api_run(request)["ok"]
     check.runtime.desk.assert_called_once_with("/api/reset", {})
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_unmatched_clip_requires_explicit_saved_example_even_after_reference_approval(review, monkeypatch, approved):
+    check, teach, work = review
+    monkeypatch.setattr(check, "PREVIEW", False)
+    monkeypatch.setattr(check, "threading", Mock())
+    original = check.flow["learned"]
+    original.update(origin="upload", target=None, demo_target=None)
+    if approved:
+        result = teach.api_confirm_steps({"steps": ["Open claim CM000869."], "learned": original})
+        assert result["ok"] and not result["execution"]["supported"]
+    request = {"walkthrough_id": "inventory", "saved_sample": True}
+    manual = dict(request, explicit_sample=True)
+    for invalid in (request, dict(request, demo_target="harbourline_claims"), dict(request, explicit_sample="yes"),
+                    dict(manual, walkthrough_id="old"), dict(manual, approved_steps=["Pay"])):
+        assert not check.api_run(invalid)["ok"]
+    check.runtime.desk.assert_not_called()
+    result = check.api_run(manual)
+    assert result["ok"] and result["sample"]["steps"] == check.runtime.saved_walkthrough()["steps"]
+    assert not check.flow["confirmed"] and not check.flow["approval_id"] and not work.can_work({"run": 8})
+    assert check.api_run(manual) == result
+    check.runtime.desk.assert_called_once_with("/api/reset", {})
+    check.threading.Thread.assert_called_once()
+
+
+def test_demo_only_target_can_start_saved_check_but_not_replay(review, monkeypatch):
+    check, _, _ = review
+    monkeypatch.setattr(check, "PREVIEW", False)
+    monkeypatch.setattr(check, "threading", Mock())
+    check.flow["learned"].update(origin="recording", target=None, demo_target="harbourline_claims",
+                                 visible_but_never_opened=["Payments and returns", "Special investigations"])
+    assert not check.api_run({"walkthrough_id": "inventory", "adapter": "harbourline_claims"})["ok"]
+    result = check.api_run({"walkthrough_id": "inventory", "saved_sample": True})
+    assert result["ok"] and result["sample"]["origin"] == "sample" and not check.board["batches"]
+    check.runtime.desk.assert_called_once_with("/api/reset", {})
+
+
+def test_manual_example_cannot_replace_approved_replay(review, approval):
+    check, _, _ = review
+    assert not check.api_run({"walkthrough_id": "inventory", "saved_sample": True, "explicit_sample": True})["ok"]
+    check.runtime.desk.assert_not_called()

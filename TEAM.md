@@ -24,7 +24,7 @@ For a recording or upload, choose **Analyse recording** to send sampled frames a
 
 Try editing a step, unchecking it and checking it again. Its wording and screenshot stay together when you move it with the arrows. **Add step** creates a manual step without a screenshot. Only the checked actions go to the server, in their displayed order.
 
-On a live instance, record or upload a walkthrough of the Harbourline claims desk. When analysis recognises the desk, Check starts once with the saved claims workflow and resets the fictional queue. Even incomplete actions can identify the desk. The recorded steps stay unapproved and are never replayed. Unrecognised recordings open the editor. Failed analyses keep the clip for retry. Choosing the sample manually still requires step approval and **Run Orkestra**.
+On a live instance, record or upload a walkthrough of the Harbourline claims desk. When analysis recognises the desk, Check starts once with the saved claims workflow and resets the fictional queue. Even incomplete actions can identify the desk. The recorded steps stay unapproved and are never replayed. Unrecognised recordings open the editor. Choose **Run saved Harbourline example** there or after approving steps for reference. Only that explicit choice starts the saved workflow for an unmatched clip. The example uses its own steps and resets the fictional queue. Failed analyses keep the clip for retry. Choosing the sample manually still requires step approval and **Run Orkestra**.
 
 Answer the hold question, choose **Put it to work**, then explicitly start work on a fictional claim or the queue. Check the receipt against the payment log. Answering the question alone never starts payments.
 

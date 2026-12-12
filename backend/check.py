@@ -139,8 +139,11 @@ def api_run(body: dict | None = None):
         sample_for = None
         if direct:
             sample_for = body.get("walkthrough_id")
-            if (PREVIEW or not sample_for or flow.get("pending_walkthrough")
-                    or set(body) != {"walkthrough_id", "saved_sample"}):
+            explicit = body.get("explicit_sample") is True
+            fields = {"walkthrough_id", "saved_sample"}
+            if explicit:
+                fields.add("explicit_sample")
+            if PREVIEW or not sample_for or flow.get("pending_walkthrough") or set(body) != fields:
                 return {"ok": False, "error": "Analyse the current Harbourline recording again."}
             if board.get("sample_for") == sample_for:
                 if board.get("reset_pending"):
@@ -148,8 +151,12 @@ def api_run(body: dict | None = None):
                 if board.get("reset_error"):
                     return {"ok": False, "error": board["reset_error"]}
                 return {"ok": True, "run": board["run"], "model": board["sample_model"], "sample": learned}
+            # A manual choice may replace an unmatched reference, never a
+            # replay approval, open decision or running check. Use no clip text.
+            recognised = CLAIMS_ADAPTER in (learned.get("target"), learned.get("demo_target"))
             if (learned.get("origin") not in ("recording", "upload")
-                    or learned.get("target") != CLAIMS_ADAPTER or flow.get("approval_id") or flow["confirmed"]):
+                    or flow.get("execution_approval_id") or flow.get("question") or flow.get("answer")
+                    or (not explicit and (not recognised or flow.get("approval_id") or flow["confirmed"]))):
                 return {"ok": False, "error": "This walkthrough cannot start the Harbourline check."}
             learned = dict(runtime.saved_walkthrough(), walkthrough_id=sample_for)
         approval, batches = None, None
@@ -195,7 +202,8 @@ def api_run(body: dict | None = None):
                      "date": "issued_date", "steps": list(learned["steps"])}
         model = "live" if live else "scripted"
         if direct:
-            flow.update(learned=learned, step_indices=[], claim_groups={}, review_frames=None)
+            flow.update(learned=learned, confirmed=False, approval_id=None, execution_approval_id=None,
+                        step_indices=[], claim_groups={}, review_frames=None)
         board.update(run=board["run"] + 1, entries=[], running=True, sample_for=sample_for, sample_model=model,
                      approval_id=approval, batches=batches, next_batch=0, assigned_claim=None, recorded_holds=[],
                      approved_steps=tuple(learned["steps"]) if approval else None,

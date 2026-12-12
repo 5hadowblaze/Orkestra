@@ -279,7 +279,7 @@ def test_recording_review(browser):
 
 
 @pytest.mark.parametrize("origin", ["recording", "upload"])
-@pytest.mark.parametrize("direct", [True, False])
+@pytest.mark.parametrize("direct", ["strict", "demo", "manual", "reference", None])
 def test_harbourline_handoff(browser, origin, direct):
     page = browser.new_page(service_workers="block", reduced_motion="reduce",
                             viewport={"width": 390 if origin == "upload" else 1366, "height": 844})
@@ -302,7 +302,9 @@ def test_harbourline_handoff(browser, origin, direct):
             writes.append(url.path)
         if url.path == "/api/recording":
             return route.fulfill(json={"ok": True, "learned": {"steps": ["Review an unclear action"],
-                                      "origin": origin, "target": "harbourline_claims", "walkthrough_id": "desk1"}})
+                                      "origin": origin, "walkthrough_id": "desk1",
+                                      "target": "harbourline_claims" if direct == "strict" else None,
+                                      "demo_target": "harbourline_claims" if direct == "demo" else None}})
         if url.path == "/api/confirm-steps":
             confirms.append(route.request.post_data_json)
             valid = len(confirms) > 1
@@ -327,12 +329,25 @@ def test_harbourline_handoff(browser, origin, direct):
     page.route("**/*", respond)
     page.goto("https://offline.invalid/app")
     if direct:
+        expected = {"walkthrough_id": "desk1", "saved_sample": True}
+        posts = ["/api/recording"]
         with page.expect_request("**/api/run"):
             page.evaluate("origin=>{void loadWalkthrough({origin,frames:['fixture']})}", origin)
+            if direct in ("manual", "reference"):
+                page.wait_for_selector("#savedCheck")
+                page.fill("#stepText0", "Open claim CM000869.")
+                assert not starts
+                if direct == "reference":
+                    page.click("#okBtn")
+                    page.wait_for_selector("#teachAnother")
+                    posts.append("/api/confirm-steps")
+                assert not starts and "resets the fictional queue" in page.inner_text("#savedScope")
+                page.evaluate("() => {const button=document.getElementById('savedCheck');button.click();button.click()}")
+                expected["explicit_sample"] = True
         page.wait_for_selector("#p-check")
         assert not page.locator("#okBtn,#runBtn,#useClaimsDemo").count()
-        assert starts[0].request.post_data_json == {"walkthrough_id": "desk1", "saved_sample": True}
-        assert writes == ["/api/recording", "/api/run"]
+        assert starts[0].request.post_data_json == expected
+        assert writes == posts + ["/api/run"]
         starts[0].fulfill(json={"ok": True, "run": 8, "model": "scripted", "sample": {
             "origin": "sample", "walkthrough_id": "desk1", "steps": ["Saved example"]}})
         page.locator('#storyAsk button[onclick^="answer("]').last.wait_for()
@@ -342,7 +357,7 @@ def test_harbourline_handoff(browser, origin, direct):
         page.locator('#storyAsk button[onclick^="answer("]').last.click()
         page.locator('#storyAsk button[onclick="toWork()"]').click()
         assert page.is_visible("#workBtn") and "saved Harbourline steps" in page.inner_text("#workBody")
-        assert writes == ["/api/recording", "/api/run", "/api/answer"] and not errors
+        assert writes == posts + ["/api/run", "/api/answer"] and not errors
         page.close()
         return
     page.evaluate("""origin=>show({origin,walkthrough_id:"desk1",target:"harbourline_claims",
