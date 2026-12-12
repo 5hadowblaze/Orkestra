@@ -272,7 +272,7 @@ def test_voice_failure_keeps_manual_choices_and_only_retries_when_eligible(desk,
     page.locator("#voiceBtn").click()
     pw.expect(page.locator(".pickup")).to_be_visible()
     assert not page.evaluate("attempts")
-    page.locator(".pickup").dblclick(force=True)
+    page.locator(".pickup").dblclick()
     pw.expect(page.locator("#clarification")).to_contain_text("Choose on screen")
     pw.expect(page.locator(".call-choices")).to_be_visible()
     assert page.evaluate("notes.length === 14 && attempts === 1 && !spoken.length") and not posts

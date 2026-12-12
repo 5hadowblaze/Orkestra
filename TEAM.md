@@ -22,9 +22,11 @@ Try editing a step, unchecking it and checking it again. Its wording and screens
 
 ### Rehearse the Questioner
 
-A waiting question shows one simulated incoming call and a Slack-style preview. The chime and three short rings play locally after an earlier interaction. **Mute sound** stops them. **Decline** or Escape dismisses the call without answering. **Pick up** explains the check, the risk and the hold decision in three or four sentences. A local English voice reads the same words when available. **Ask me out loud** replays this without ringing. The notification sends nothing to Slack.
+A waiting question shows one incoming call and a Slack-style preview. The chime and three short rings play locally after an earlier interaction. Nothing goes to Slack. **Mute sound** stops the cues and keeps pickup text-only. **Decline** or Escape dismisses the call without answering. **Show call** reopens the private app’s card silently.
 
-Choose on screen or, in the private app, select **Use microphone with OpenAI** to authorise a spoken decision. After the question, say only **yes** to enable the hold or **no** to leave it off. A verified answer applies immediately. Listen for the server-confirmed result. If speech is unavailable or uncertain, use the buttons. The queue stays paused until you start work separately. The PolyAI phone request has its own confirmation.
+On an eligible private call, **Pick up · Mic** starts OpenAI Realtime. Allow microphone access if the browser asks. Listen to the check, the risk and the proposed hold. When **Listening** appears, say only **yes** to enable the hold or **no** to leave it off. A verified answer applies immediately. A chime and receipt confirm the saved result. Start work separately.
+
+Preview, staging and scripted calls are simulated. **Pick up** shows the question as text. Choose on screen whenever voice is unavailable or unclear. If the card offers **Retry OpenAI mic**, check browser permission before trying again.
 
 ## Partner checks
 
@@ -34,7 +36,7 @@ Choose on screen or, in the private app, select **Use microphone with OpenAI** t
 | Modal | Host app, browser, sample documents and payment service | Check your own deployment and desk URL. Local rehearsal works without Modal. |
 | fal | Transcribe narrated video uploads | Check `learned.transcribed_by`. Local Whisper can take over. Live recording uses the browser. |
 | Firecrawl | Search for UK regulations on request or retrieve an external HTTPS handbook | Check the provider activity for each search and page read. For a handbook, compare the written event’s `via` field with the verified quotes. The private handbook uses the bundled copy. |
-| PolyAI | Optional call to explain the current question | [Configure a consenting team phone](README.md#optional-polyai-question-call) and verify the agent and credits first. The presenter confirms one request. A queued call is unverified until answered. Use the on-screen buttons to decide. Browser speech is separate. |
+| PolyAI | Separate [phone API](README.md#optional-polyai-question-call) | The decision page never requests a phone call. Offline CI tests the API with a mock provider. |
 | OpenAI Realtime | Optional spoken hold question in the private app | [Enable voice](README.md#optional-openai-voice-clarification) only for a consenting presenter. Use a quiet room. A clear, verified yes or no applies without another click. The app asks for a manual choice if verification fails. |
 | Brox and VASA PANO | Optional product feedback and design references | Use during development if helpful. Keep both out of the critical demo path. |
 
