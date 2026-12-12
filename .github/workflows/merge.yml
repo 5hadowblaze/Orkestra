@@ -1,10 +1,12 @@
 name: Merge team PR
 run-name: Merge team PR ${{ inputs.pr || github.event.number }}
 on:
-  # Metadata only. Ordinary pull_request events skip conflicted branches.
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, ready_for_review, unlabeled]
+  # GitHub omits pull_request events for already-conflicted branches.
+  schedule:
+    - cron: "4,14,24,34,44,54 * * * *"
   workflow_dispatch:
     inputs:
       pr:
@@ -20,7 +22,7 @@ concurrency:
 jobs:
   enqueue:
     if: >-
-      github.event_name == 'pull_request_target' &&
+      github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       !github.event.pull_request.draft &&
       !contains(github.event.pull_request.labels.*.name, 'hold')
@@ -33,6 +35,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.number }}
         run: gh workflow run merge.yml -R "$GITHUB_REPOSITORY" --ref main -f pr="$PR"
+
+  conflicts:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Queue only newly opened or updated conflicting team PRs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          since=$(gh run list -w merge.yml -e schedule -s success -L 1 --json createdAt --jq '.[0].createdAt // ""')
+          gh pr list --base main --limit 100 --json number,mergeable,updatedAt,isDraft,isCrossRepository,labels |
+            jq -r --arg since "$since" '.[] | select(
+              .updatedAt >= $since and .mergeable == "CONFLICTING" and
+              .isDraft == false and .isCrossRepository == false and
+              all(.labels[]; (.name | ascii_downcase) != "hold")
+            ) | .number' |
+            while read -r pr; do
+              gh workflow run merge.yml --ref main -f pr="$pr"
+            done
 
   check:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
