@@ -10,8 +10,24 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from orkestra import activity
+
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 GEMINI_MODEL = "gemini-3.1-flash-lite"
+_ROLES = {"detective", "conductor", "attacker", "fixer", "reader", "questioner", "worker", "browser", "watcher"}
+
+
+def _agent(role, payload):
+    # Callers outside the demo can supply arbitrary role names.
+    seat = payload.get("seat")
+    if role in ("detective", "attacker") and type(seat) is int and 0 <= seat < 5:
+        return f"{role} {seat + 1}"
+    return role if role in _ROLES else "other"
+
+
+def provider(client):
+    """A fixed label, even for a privately configured endpoint or model."""
+    return "Gemini" if getattr(client, "base_url", None) == GEMINI_URL else "Custom"
 
 
 def _model_setting(name: str) -> bool:
@@ -70,6 +86,8 @@ class LiveModel:
         self.requests = self.tokens_in = self.tokens_out = 0
         self.timeout = int(os.getenv("ORKESTRA_MODEL_TIMEOUT", "45"))
         self._lock = threading.Lock()
+        # Models are constructed per run before dispatching parallel seats.
+        self._scope = activity.capture()
 
     def complete(self, messages, *, temperature, max_tokens, timeout=None):
         payload = {"temperature": temperature, "max_tokens": max_tokens, "messages": messages}
@@ -85,11 +103,14 @@ class LiveModel:
 
     def ask(self, role: str, instructions: str, payload: dict) -> dict:
         """One retry: busy servers and chatty replies are common, and a lost turn is a lost guess."""
-        try:
-            return self._ask(instructions, payload)
-        except Exception:  # noqa: BLE001
-            time.sleep(3)
-            return self._ask(instructions, payload)
+        for attempt in (1, 2):
+            try:
+                with activity.start(_agent(role, payload), "model", provider(self), attempt=attempt, scope=self._scope):
+                    return self._ask(instructions, payload)
+            except Exception:
+                if attempt == 2:
+                    raise
+                time.sleep(3)
 
     def _ask(self, instructions: str, payload: dict) -> dict:
         out = self.complete([
@@ -169,7 +190,20 @@ class ScriptedModel:
                "payment the day before the investigation opened", "claim never investigated",
                "second payment on a claim already paid once"]
 
+    def __init__(self):
+        self._scope = activity.capture()
+
     def ask(self, role: str, instructions: str, payload: dict) -> dict:
+        op = activity.start(_agent(role, payload), "model", "Scripted", fallback=True, scope=self._scope)
+        try:
+            result = self._script(role, payload)
+        except Exception:
+            op.finish("failed")
+            raise
+        op.finish("fallback")
+        return result
+
+    def _script(self, role: str, payload: dict) -> dict:
         if role == "detective":
             rnd = min(payload["round"], len(self.DETECTIVES)) - 1
             return self.DETECTIVES[rnd][payload["seat"] % 5]
