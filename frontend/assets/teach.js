@@ -125,6 +125,10 @@ function show(l,fromVision=false){learned=l;note("");
 
 function setupRegulations(){
   const region=$("jurisdiction"),button=$("findRegulations"),results=$("regulationResults");
+  const officialPages=new Set([
+    "https://handbook.fca.org.uk/handbook/icobs8/icobs8s1",
+    "https://www.legislation.gov.uk/ukpga/2015/4/section/13A"
+  ]);
   const messages={
     preview:"Regulation lookup is offline in preview.",
     needs_jurisdiction:"Choose a jurisdiction first.",
@@ -155,9 +159,8 @@ function setupRegulations(){
       let count=0;
       for(const source of Array.isArray(data.sources)?data.sources:[]){
         if(![source?.title,source?.quote,source?.url].every(s=>typeof s==="string"&&s.trim()))continue;
-        let url;
-        try{url=new URL(source.url)}catch{continue}
-        if(url.protocol!=="https:"||url.username||url.password)continue;
+        if(!officialPages.has(source.url))continue;
+        const url=new URL(source.url);
         const item=document.createElement("p"),link=document.createElement("a");
         link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
         link.textContent=source.title;

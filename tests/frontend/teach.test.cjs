@@ -75,9 +75,14 @@ test("lookup is explicit, UK only and sends no walkthrough or handbook", async()
   const {region,button,results}=lookup(async (url,body)=>{
     requests.push([url,JSON.stringify(body)]);
     return {status:"found",sources:[
-      {title:"<img>",quote:"<script>",url:"https://source.invalid/rule",date:""},
+      {title:"<img>",quote:"<script>",url:"https://www.legislation.gov.uk/ukpga/2015/4/section/13A",date:""},
+      {title:"FCA",quote:"Second example",url:"https://handbook.fca.org.uk/handbook/icobs8/icobs8s1",date:"2025"},
       {title:"Unsafe",quote:"Skip",url:"javascript:alert(1)",date:""},
-      {title:"Unsafe",quote:"Skip",url:"https://user@source.invalid",date:""}
+      ...["https://example.invalid/path","https://www.legislation.gov.uk/other","https://handbook.fca.org.uk/other","https://www.legislation.gov.uk.evil.invalid/ukpga/2015/4/section/13A",
+        "https://www.legislation.gov.uk:8443/ukpga/2015/4/section/13A","http://www.legislation.gov.uk/ukpga/2015/4/section/13A",
+        "https://www.legislation.gov.uk@evil.invalid/ukpga/2015/4/section/13A","https://www.legislation.gov.uk./ukpga/2015/4/section/13A"]
+        .map(url=>({title:"Unsafe",quote:"Skip",url,date:""})),
+      {title:"Unsafe",quote:"Skip",url:"https://user@www.legislation.gov.uk/ukpga/2015/4/section/13A",date:""}
     ]};
   });
   for(const value of ["","US"]){
@@ -87,11 +92,12 @@ test("lookup is explicit, UK only and sends no walkthrough or handbook", async()
   assert.equal(requests.length,0);
   await Promise.all([button.onclick(),button.onclick()]);
   assert.deepEqual(requests,[["/api/regulations",'{"jurisdiction":"GB"}']]);
-  assert.equal(results.children.length,1);
+  assert.equal(results.children.length,2);
+  assert.equal(results.children[1].children[0].href,"https://handbook.fca.org.uk/handbook/icobs8/icobs8s1");
   const [link,metadata,,quote]=results.children[0].children;
   assert.equal(link.textContent,"<img>");
   assert.equal(link.rel,"noopener noreferrer");
-  assert.equal(link.href,"https://source.invalid/rule");
+  assert.equal(link.href,"https://www.legislation.gov.uk/ukpga/2015/4/section/13A");
   assert.match(metadata,/Date unknown/);
   assert.equal(quote,"“<script>”");
 });
