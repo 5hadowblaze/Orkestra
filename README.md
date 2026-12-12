@@ -8,6 +8,14 @@ Built for the [Orchestra hackathon](https://luma.com/qga6hf4t). The insurer and 
 
 [AI coding instructions](AGENTS.md) · [Team demo plan](TEAM.md) · [Historical benchmarks](bench/RESULTS.md)
 
+## Live demo
+
+All three sites require sign-in.
+
+- **[Start here with Orkestra](https://dzakwan1844--orkestra.us-east.modal.run/app)**
+- [Fictional Harbourline payment desk](https://dzakwan1844--harbourline-payments.us-east.modal.run/)
+- [Claims handbook](https://dzakwan1844--harbourline-docs.us-east.modal.run/d/claims-and-payments-handbook)
+
 ## Local preview
 
 From the repository root with Python 3.12 installed, run these commands.
