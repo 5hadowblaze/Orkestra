@@ -10,6 +10,7 @@ function beginClip(){
     reached.delete(page);
     document.querySelector(`.side a[data-page="${page}"]`)?.classList.remove("reached");
   }
+  globalThis.activityView?.stop();
   learned=null;
   window.jobName="";
   $("crumb").textContent="Show the job";
@@ -39,6 +40,7 @@ function discardClip(){
   const old=clip;
   clip=null;
   if(!old)return;
+  globalThis.activityView?.stop();
   old.cancel.abort();
   stopCapture(old);
   if(old.url){
@@ -281,8 +283,10 @@ async function loadWalkthrough(recording,owner){
   $("teachActions").style.display="none";
   if(!recording)note("Loading the sample walkthrough…");
   const retry=recording?"The recording could not be sent.":"The sample could not be loaded.";
+  if(recording)globalThis.activityView?.navigate("analysis");
   const r=await post(recording?"/api/recording":"/api/saved-recording",recording).catch(()=>null);
   if(owner&&owner!==clip)return;
+  if(recording)globalThis.activityView?.stop();
   $("teachActions").style.display="flex";
   if(!r?.ok)return note(esc(r?.error||retry+" Check the connection and try again."),true);
   const steps=r.learned?.steps;
@@ -348,7 +352,7 @@ function show(l,origin){
     +`<p id="editSummary" class="sublabel" role="status"></p>
      <div class="rulelink"><label for="rulesUrl">Written rules for this job, if you have any</label><input id="rulesUrl" type="url" placeholder="Paste a link to the handbook or procedure document (optional)"><small>Orkestra reads it and checks it against what it finds in your history. Leave it empty if nothing is written down.</small></div>
      <details class="regulations"><summary>Regulations for claims payments · optional</summary>
-       <p>Search public sources for UK claims rules. Only the jurisdiction is sent. Review dates, scope and exceptions before relying on a passage. Results do not change this workflow.</p>
+       <p>Search public sources for UK claims rules. Public searches use only the jurisdiction. Review dates, scope and exceptions before relying on a passage. Results do not change this workflow.</p>
        <div class="actions"><label for="jurisdiction">Jurisdiction</label>
          <select id="jurisdiction"><option value="">Choose a jurisdiction</option><option value="GB">United Kingdom</option></select>
          <button type="button" id="findRegulations" disabled>Find regulations</button>
@@ -356,7 +360,7 @@ function show(l,origin){
        <div id="regulationResults" role="status"></div>
      </details>
      <div class="actions" id="learnedActions"><button class="primary" id="okBtn">Yes, these steps are right</button><button id="againBtn">${preview?"Back to sample":"Record again"}</button></div><div id="runNote" role="alert"></div>`;
-  setupRegulations();
+  setupRegulations(l.walkthrough_id);
   $("againBtn").onclick=()=>go("teach");
   const rows=[...document.querySelectorAll("#stepList li")];
   const edits=()=>{
@@ -407,7 +411,7 @@ function publicCopyURL(source,official){
   }catch{return null}
 }
 
-function setupRegulations(){
+function setupRegulations(walkthroughId){
   const region=$("jurisdiction"),button=$("findRegulations"),results=$("regulationResults");
   const officialPages=new Set([
     "https://handbook.fca.org.uk/handbook/icobs8/icobs8s1",
@@ -438,7 +442,7 @@ function setupRegulations(){
     region.disabled=button.disabled=true;
     results.textContent="Looking for public sources…";
     try{
-      const data=await post("/api/regulations",{jurisdiction:"GB"});
+      const data=await post("/api/regulations",{jurisdiction:"GB",walkthrough_id:walkthroughId});
       if(!current())return;
       if(data?.status!=="found"){
         results.textContent=Object.hasOwn(messages,data?.status)?messages[data.status]:messages.unavailable;
@@ -477,6 +481,7 @@ function setupRegulations(){
     }catch{
       if(current())results.textContent=messages.unavailable;
     }finally{
+      if(current())globalThis.activityView?.read();
       region.disabled=false;
       button.disabled=region.value!=="GB";
     }

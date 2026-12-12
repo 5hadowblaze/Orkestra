@@ -14,6 +14,12 @@ The design brief describes 17 agents. The implementation mixes model calls, dete
 
 Check the top bar before presenting. Green **Live AI confirmed** means a vision model read the new recording or Orkestra scored a live model’s proposal for this check. Each check starts fresh. A configured model alone stays grey. Amber **Scripted mode** means the agents use prewritten replies while code checks the records. Blue **Local preview** means the investigation is simulated. If the bar says **Mode unknown**, verify the server before describing the run.
 
+### Rehearse the Questioner
+
+A waiting question shows one simulated incoming call and a Slack-style preview. The chime and three short rings play locally after an earlier interaction. **Mute sound** stops them. **Decline** or Escape dismisses the call without answering. **Pick up** shows the question and reads it if the browser has a local English voice. Use **Ask me out loud** to reopen it quietly. The notification sends nothing to Slack.
+
+The on-screen buttons decide. When optional OpenAI voice is available, its separate microphone button requests consent to send audio. A spoken answer only highlights a suggestion. Confirm on screen or cancel. Starting work remains separate. The PolyAI phone request has its own confirmation.
+
 ## Partner checks
 
 | Partner | Job | Evidence and fallback |
