@@ -272,9 +272,10 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
     rule = to_rule(top, record, date, rep.control)
     say("fixer", "rule", f"Hold the {plain(record)} when {top.spoken()}.", code=rule.code)
     duel = {"rounds": 0, "attacks": 0, "attacker_wins": 0, "repairs": 0}
+    duel_verified = False
     if top.clean and attack.supported(top):
-        tried_cases, calm = [], 0
-        while calm < 1 and duel["rounds"] < 3:
+        tried_cases, unresolved = [], []
+        while duel["rounds"] < 3:
             duel["rounds"] += 1
             say("conductor", "decision", f"Duel round {duel['rounds']}: {SEATS} attackers design cases to beat the rule.")
             jobs = {i: pool.submit(model.ask, "attacker", attack.ROLE,
@@ -309,13 +310,16 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
                 say(f"attacker {i + 1}", "attack", f"{show['story'] or 'case'}: {verdict} ({len(mine)} case(s) planted on a safe copy)",
                     won=bool(won), cases=len(mine), story=show["story"])
             duel["attacks"] += len(judged)
-            duel["attacker_wins"] += wins
+            # A repair only answers a counterexample once the same inputs pass on a draft.
+            passed = [c["linked"] for c in judged if not c["won"]]
+            unresolved = [(seat, linked) for seat, linked in unresolved if linked not in passed]
+            unresolved.extend((seat, c["linked"]) for seat, c in zip(owner, judged) if c["won"])
+            duel["attacker_wins"] = len({seat for seat, _ in unresolved})
             tried_cases += [{"story": c["story"], "linked": c["linked"], "beat_the_rule": c["won"]} for c in judged]
             say("conductor", "decision", f"Duel round {duel['rounds']}: {wins} of {SEATS} attackers beat the rule.")
             if not wins:
-                calm += 1
-                continue
-            calm = 0
+                duel_verified = len(set(owner)) == SEATS and len(judged) == len(cases) and not unresolved
+                break
             beaten = [{"story": c["story"], "linked": c["linked"], "rule_held_it": c["held"], "should_hold": c["should_hold"]}
                       for c in judged if c["won"]][:6]
             pick, fixed = {}, None
@@ -337,7 +341,6 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
                 break
             rule = fixed
             duel["repairs"] += 1
-            duel["attacker_wins"] -= wins       # those wins were answered by the repair
             say("fixer", "rule", f"Repaired the rule: {attack.REPAIRS['blank_end_is_open']}. {str(pick.get('why', '')).strip()}",
                 code=rule.code, repaired=True)
     else:
@@ -396,11 +399,11 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
         spoken += (f" Of those {bt.wrongly_blocked} unflagged ones, {alike['same_place']} involve the same {alike['places']} "
                    f"{alike['place_kind']} records as the flagged ones. That does not prove anything about them, so a person should look.")
     question = spoken
+    clean = bool(bt.passes and duel_verified)
     if desk:
         _post(desk, "/api/question", {"job": procedure["job"], "spoken": spoken, "if_yes": rule.description,
-                                      "rule": rule.code, "clean": bool(bt.passes)})
+                                      "rule": rule.code, "clean": clean})
         say("questioner", "posted", f"Question posted to the desk at {desk}. The expert can call in to answer.")
-    clean = bt.passes and duel["attacker_wins"] == 0
     plain_q = {}
     try:
         got = pool.submit(model.ask, "questioner", ROLES["questioner"],
