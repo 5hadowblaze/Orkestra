@@ -44,7 +44,7 @@
     put("agentStats",stat(AGENTS.length,"agents in the orchestra")+stat(busy,"working now",busy?"good":"")+stat(done,"finished their part")+stat(total,"messages on the board")
       +`<div class="ws-host"><span>Hosted on</span>${logo("modal")}</div>`);
     const note=$("agentNote");note.hidden=!preview;
-    if(preview)note.textContent="Local preview. Agent activity is simulated and no partner service is called. Each logo shows what that agent runs on in the live demo.";
+    if(preview)note.textContent="Preview. Agent activity is simulated and no partner service is called. Each logo shows what that agent runs on in the live demo.";
   }
 
   let tab="queue";

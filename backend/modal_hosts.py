@@ -3,6 +3,9 @@ import re
 
 DESK = "harbourline-payments"
 DOCS = "harbourline-docs"
+STAGING_DESK = "harbourline-payments-staging"
+STAGING_DOCS = "harbourline-docs-staging"
+STAGING_APP = "orkestra-staging"
 
 
 def modal_workspace(origin, label):
