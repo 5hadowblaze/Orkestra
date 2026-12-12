@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from orkestra.planner import harbourline_constraints, harbourline_plan, harbourline_target
+from orkestra.planner import harbourline_action, harbourline_constraints, harbourline_plan, harbourline_target
 
 
 PAY = ["Open the payment queue.", "Open claim CM000869.", "Review the Decision tab.",
@@ -19,8 +19,8 @@ def recording(steps=PAY, **kwargs):
 
 
 @pytest.mark.parametrize("system", [
-    "Harbourline Mutual", "Harbourline Mutual – Claims payments", "Payment queue · Harbourline Mutual",
-    "Harbourline Mutual (Claims Payments)", "Staging · Harbourline Mutual", "Harbourline Claims Payments",
+    "Claim CM000869 · Harbourline Mutual", "Harbourline Mutual – Claims payments", "Payment queue · Harbourline Mutual",
+    "Harbourline Mutual (Claims Payments)", "Staging · Claim CM000869 · Harbourline Mutual", "Harbourline Claims Payments",
 ])
 @pytest.mark.parametrize("origin", ["recording", "upload"])
 def test_visible_system_identifies_target_before_selection(system, origin):
@@ -93,6 +93,7 @@ def test_real_fictional_workflow_requires_every_selected_operation_and_its_value
     expected = ["queue", "open_claim", "decision", "bank", "reference", "confirm", "pay",
                 "open_claim", "decision", "send_back", "open_claim", "decision", "send_back", "queue"]
     assert plan["actions"] == [{"index": i, "action": action} for i, action in enumerate(expected)]
+    assert [harbourline_action(step) for step in fixture["steps"]] == expected
     constraints = [harbourline_constraints(text) for text in fixture["steps"]]
     desk = json.loads((root / "backend/desk_data.json").read_text())
     claim = next(c for c in desk["claims"] if c["claim"] == constraints[1]["claim"])
@@ -147,3 +148,40 @@ def test_edited_return_cannot_contradict_the_selected_decision():
 ])
 def test_unfinished_duplicate_or_contradictory_batches_are_ineligible(steps):
     assert not harbourline_plan(recording(steps))["actions"]
+
+
+@pytest.mark.parametrize("origin", ["recording", "upload"])
+def test_company_only_identity_is_not_permission_to_rewrite_leave_as_claims(origin):
+    observed = recording(["Open leave requests", "Approve selected leave"], origin=origin,
+                         job="Approve leave requests", decision_inputs=[], visible_but_never_opened=[])
+    assert not harbourline_target(observed)
+    # Teach freezes this result before editing. An all-manual replacement must
+    # never supply the evidence that was missing from the original walkthrough.
+    edited = {**observed, "target": None, "steps": PAY, "step_indices": [None] * len(PAY)}
+    assert not harbourline_plan(edited)["eligible"]
+    assert not harbourline_plan(dict(edited, system="Harbourline Mutual Claims payments"))["eligible"]
+
+
+def test_company_only_target_needs_claim_and_desk_evidence_from_the_original_recording():
+    assert not harbourline_target(recording([], job="Process a claim payment"))
+    assert not harbourline_target(recording(["Open the payment queue"]))
+    assert not harbourline_target(recording(["Open a claim", "Check Decision"]))
+    assert harbourline_target(recording(PAY))
+    assert harbourline_target(recording(RETURN))
+    assert harbourline_target(recording(["Open claim CM000869", "Review the Decision tab"],
+                                        decision_inputs=["Bank account"]))
+
+
+def test_generic_title_needs_independent_fields_and_distinctive_claim_evidence():
+    inputs = ["Amount approved", "Account holder"]
+    assert not harbourline_target(recording(PAY, system="Claims payments"))
+    assert not harbourline_target(recording(RETURN, system="Claims payments", decision_inputs=inputs))
+    assert harbourline_target(recording(PAY, system="Claims payments", decision_inputs=inputs))
+    assert harbourline_target(recording(RETURN, system="Staging · Harbourline Mutual"))
+
+
+def test_original_boundaries_do_not_require_a_complete_plan():
+    partial = ["Open the next claim", "Unclear", "Click Issue payment",
+               "Return to the payment queue and open claim CM002575", "Check Decision"]
+    assert not harbourline_plan(recording(partial))["eligible"]
+    assert [harbourline_action(step) for step in partial] == ["open_claim", None, "pay", "open_claim", "decision"]

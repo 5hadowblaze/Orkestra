@@ -4,8 +4,8 @@ import re
 
 # The app banner and page title use these names. A job description, transcript,
 # editable steps or client-supplied adapter cannot identify a site.
-_DESK = r"(?:claims? payments?|payment queue|claims? payment desk)"
-_SYSTEM = re.compile(rf"(?:staging )?(?:harbourline mutual(?: {_DESK})?|harbourline {_DESK}|{_DESK} harbourline mutual)")
+_DESK = r"(?:claims? payments?|payment queue|claims? payment desk|claim cm[0-9]{6})"
+_SYSTEM = re.compile(rf"(?:harbourline(?: mutual)? (?:{_DESK}|payments)|{_DESK} harbourline mutual)")
 _READ = r"(?:open|view|review|read|inspect|check|click(?: on)?|select|visit|go to|navigate to|switch to)"
 _CLICK = r"(?:click(?: on)?|press|select)"
 _QUEUE = r"(?:the )?(?:claims? )?payment queue"
@@ -29,15 +29,46 @@ _RETURN = (r"(?:(?:select|choose) (?P<reason>no decision yet|claim was denied) a
            rf"(?:{_CLICK} (?:the )?)?send (?:the claim |it )?back to (?:the )?claims team(?: button)?")
 
 
+def _observed_desk(learned, *, generic):
+    """Corroborate a weak title before Teach freezes the target for editing."""
+    steps = learned.get("steps")
+    if not isinstance(steps, list):
+        return False
+    actions = set()
+    named = False
+    for step in steps:
+        action, values = _parse(step)
+        actions.add(action)
+        named |= "claim" in values
+    inputs = learned.get("decision_inputs")
+    fields = {s.strip().lower() for s in inputs if isinstance(s, str)} if isinstance(inputs, list) else set()
+    bank = bool(fields & {"bank account", "account holder", "payment reference", "amount approved", "approved amount"})
+    if not {"open_claim", "decision"} <= actions:
+        return False
+    if generic:
+        # Common labels are used by other insurers. Require the distinctive
+        # claim format, a desk control and separate observed field evidence.
+        return named and bank and bool(actions & {"pay", "send_back", "confirm"})
+    return bank or bool(actions & {"bank", "reference", "confirm", "pay", "send_back"})
+
+
 def harbourline_target(learned) -> bool:
-    """Recognise only the server's original Watcher system field, unchanged by edits."""
+    """Inspect original Watcher observations. Never upgrade a frozen non-match."""
     if not isinstance(learned, dict) or learned.get("origin") not in ("recording", "upload"):
         return False
     system = learned.get("system")
     if not isinstance(system, str) or len(system) > 120 or not system.isprintable():
         return False
-    name = re.sub(r"[ ·:|–—()-]+", " ", system.lower()).strip()
-    return bool(_SYSTEM.fullmatch(name))
+    name = re.sub(r"[ ·:|–—()-]+", " ", system.lower()).strip().removeprefix("staging ")
+    branded = bool(_SYSTEM.fullmatch(name))
+    company = name == "harbourline mutual"
+    generic = name in ("claims payments", "claim payments", "payment queue")
+    if not (branded or company or generic):
+        return False
+    # Only Teach sets this field before selection. A null target stays null.
+    if "target" in learned and learned["target"] != "harbourline_claims":
+        return False
+    return branded or _observed_desk(learned, generic=generic)
 
 
 def _parse(text):
@@ -74,6 +105,11 @@ def _parse(text):
     if m := re.fullmatch(_RETURN, lower):
         return "send_back", {"reason": m["reason"].capitalize()} if m["reason"] else {}
     return None, {}
+
+
+def harbourline_action(text) -> str | None:
+    """Classify one original row for Teach, even in an incomplete walkthrough."""
+    return _parse(text)[0]
 
 
 def harbourline_constraints(text) -> dict:
