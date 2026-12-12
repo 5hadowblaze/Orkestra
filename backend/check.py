@@ -69,6 +69,7 @@ else:
 def _run_orchestra(procedure: dict, live: bool):
     from orkestra.board import Board
     b = Board(sink=lambda e: board["entries"].append(json.loads(json.dumps(e, default=str))))
+    question = None
     try:
         if PREVIEW:
             from backend.preview import simulate
@@ -81,12 +82,14 @@ def _run_orchestra(procedure: dict, live: bool):
                 return
             res = run(procedure, FINDING_FOR_JOB, Ensemble() if live else ScriptedModel(), b)
         if res.get("question"):
-            flow["question"] = {"job": procedure["job"], "spoken": res["question"], "if_yes": res.get("rule", ""),
-                                "call_token": secrets.token_urlsafe(20) if live and runtime.PRIVATE else None}
+            question = {"job": procedure["job"], "spoken": res["question"], "if_yes": res.get("rule", ""),
+                        "call_token": secrets.token_urlsafe(20) if live and runtime.PRIVATE else None}
     except Exception as exc:  # noqa: BLE001
         b.post("conductor", "error", f"The run stopped: {str(exc)[:200]}")
     finally:
-        board["running"] = False
+        with lock:
+            flow["question"] = question
+            board["running"] = False
 
 
 def _rules_url(url) -> str | None:
@@ -105,18 +108,19 @@ def api_run(body: dict | None = None):
         if not flow["confirmed"] or not flow["learned"]:
             return {"ok": False, "error": "Confirm the steps before starting a run."}
         learned = flow["learned"]
-        job = str(learned.get("job") or "the job").strip().rstrip(".")
+        job = str(learned.get("job") or "").strip().rstrip(".").strip() or "the job"
         procedure = {"rules_url": _rules_url((body or {}).get("rules_url")),
                      "job": job[0].upper() + job[1:], "company": "insurance_claims", "record": "ClaimPayment",
                      "date": "issued_date", "steps": learned.get("steps", [])}
         live = bool(_key()) and not (body or {}).get("scripted")
         board.update(run=board["run"] + 1, entries=[], running=True)
-        flow.update(question=None, answer=None)
+        flow.update(question=None, answer=None, pending_walkthrough=None)
     try:
         if not runtime.desk("/api/reset", {}).get("ok"):
             raise RuntimeError("Reset declined")
     except Exception:
-        board["running"] = False
+        with lock:
+            board["running"] = False
         return {"ok": False, "error": "The demo desk could not reset. Check its URL and retry."}
     threading.Thread(target=_run_orchestra, args=(procedure, live), daemon=True).start()
     return {"ok": True, "run": board["run"], "model": "live" if live else "scripted"}
