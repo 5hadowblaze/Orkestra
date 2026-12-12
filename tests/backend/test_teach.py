@@ -257,3 +257,84 @@ def test_live_recording_sound_goes_to_fal_and_the_browser_text_is_only_the_spare
     result = teach_api.api_recording({"frames": [FRAME], "audio": "stub"})["learned"]
     assert result["origin"] == "upload"
     assert result["transcribed_by"] is None and result["narration"] == ""
+
+
+def test_recorded_step_times_use_only_aligned_observed_frames(teach_api, monkeypatch):
+    requests = fake_vision(monkeypatch, {
+        "steps": ["Open stock", "...", "Scan box", "Finish", "Unknown", "Type", "Close"],
+        "step_frame_indices": [0, 1, 7, 13, None, True, 14],
+        "step_details": [{"text": "Invented", "timestamp_ms": 99}],
+    })
+    times = [i * i * 10 for i in range(16)]
+    learned = teach_api.api_recording({"frames": [FRAME] * 15 + [OTHER_FRAME],
+                                       "frame_timestamps_ms": times})["learned"]
+    assert "step_frame_indices" in requests[0][0]["text"]
+    assert requests[0][-1]["image_url"]["url"] == OTHER_FRAME
+    assert learned["step_details"] == [
+        {"text": "Open stock", "timestamp_ms": 0}, {"text": "Scan box", "timestamp_ms": times[8]},
+        {"text": "Finish", "timestamp_ms": times[-1]}, {"text": "Unknown"},
+        {"text": "Type"}, {"text": "Close"}]
+    assert learned["steps"] == [row["text"] for row in learned["step_details"]]
+
+
+@pytest.mark.parametrize("times,indices", [
+    (None, [0]), ([], [0]), ([1, 2], [0]), ([True], [0]), ([-1], [0]), ([float("inf")], [0]),
+    (["5"], [0]), ([5], []), ([5], [-1]), ([5], [0.0]), ([5], ["0"]), ([5], None),
+])
+def test_uncertain_timing_never_invents_a_position(teach_api, monkeypatch, times, indices):
+    fake_vision(monkeypatch, {"steps": ["Scan parcel"], "step_frame_indices": indices, "timestamp_ms": 5})
+    result = teach_api.api_recording({"frames": [FRAME], "frame_timestamps_ms": times})
+    assert result["learned"]["step_details"] == [{"text": "Scan parcel"}]
+
+
+def test_confirm_only_selected_edits_preserves_source_without_mutation(teach_api, monkeypatch):
+    from backend import check, runtime
+    from copy import deepcopy
+    from threading import Thread
+    from unittest.mock import Mock
+
+    fake_vision(monkeypatch, {"job": "Audit items", "steps": ["Open", "Discard me", "Count"],
+                              "step_frame_indices": [0, 1, 2]})
+    learned = teach_api.api_recording({"frames": [FRAME, FRAME, OTHER_FRAME], "origin": "upload",
+                                       "frame_timestamps_ms": [0, 200.5, 987.5]})["learned"]
+    original = deepcopy(learned)
+    selected = ["Recount stock", "Add note", "Reopen", "Sign off"]
+    request = {"learned": learned, "steps": selected, "step_indices": [2, None, 0, None],
+               "step_details": [{"text": "Discard me", "timestamp_ms": 666}]}
+    learned["step_details"][0]["timestamp_ms"] = 999
+    response = teach_api.api_confirm_steps(request)
+    assert response["steps"] == selected
+    assert response["step_details"] == [
+        {"text": "Recount stock", "timestamp_ms": 987.5}, {"text": "Add note"},
+        {"text": "Reopen", "timestamp_ms": 0}, {"text": "Sign off"}]
+    assert learned["steps"] == original["steps"]
+    assert teach_api.api_confirm_steps(request) == response
+    approved = deepcopy(teach_api.flow["learned"])
+    assert approved["step_details"] == response["step_details"]
+    assert approved["steps"] == selected and "Discard me" not in repr(approved)
+    assert approved["origin"] == "upload"
+    response["steps"].append("Extra")
+    response["step_details"][0]["text"] = "Changed"
+    assert teach_api.flow["learned"] == approved
+    assert not teach_api.api_confirm_steps({"steps": ["First", "Duplicate"], "step_indices": [0, 0]})["ok"]
+    for invalid in ([1], [False], [-1], [8], ["2"], [], [0, 2], None):
+        assert not teach_api.api_confirm_steps({"steps": ["Restore"], "step_indices": invalid})["ok"]
+        assert teach_api.flow["learned"] == approved
+    assert not check.api_run()["ok"]
+
+    class Inline(Thread):
+        start = Thread.run
+
+    monkeypatch.setattr(runtime, "desk", Mock(return_value={"ok": True}))
+    monkeypatch.setattr(check, "threading", Mock(Thread=Inline))
+    assert check.api_run({"adapter": "harbourline_claims"})["ok"]
+    assert check.board["entries"][0]["steps"] == selected
+
+
+def test_legacy_confirmation_drops_unmapped_timing_and_sample_has_none(teach_api, monkeypatch):
+    fake_vision(monkeypatch, {"steps": ["Unselected", "Pick"], "step_frame_indices": [0, 1]})
+    learned = teach_api.api_recording({"frames": [FRAME, OTHER_FRAME], "frame_timestamps_ms": [10, 50]})["learned"]
+    assert teach_api.api_confirm_steps({"steps": ["Edited"], "learned": learned})["ok"]
+    assert teach_api.flow["learned"]["step_details"] == [{"text": "Edited"}]
+    sample = teach_api.api_saved_recording()["learned"]
+    assert sample["step_details"] == [{"text": step} for step in sample["steps"]]
