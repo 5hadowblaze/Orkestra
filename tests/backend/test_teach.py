@@ -467,3 +467,49 @@ def test_company_name_and_manual_steps_cannot_authorise_a_leave_recording(teach_
                                           "steps": steps, "step_indices": [None] * len(steps)})
     assert not result["execution"]["supported"] and teach_api.flow["execution_approval_id"] is None
     assert teach_api.flow["learned"]["target"] is None
+
+
+@pytest.mark.parametrize("origin", ["recording", "upload"])
+def test_demo_match_is_frozen_from_watcher_and_cannot_approve_replay(teach_api, monkeypatch, origin):
+    from unittest.mock import Mock
+    from backend import runtime
+
+    desk = Mock(side_effect=AssertionError("Publishing a clip must not touch the desk"))
+    monkeypatch.setattr(runtime, "desk", desk)
+    pages = ["Payments and returns", "Special investigations"]
+    match = Mock(return_value=True)
+    monkeypatch.setattr(teach_api.planner, "harbourline_demo_target", match, raising=False)
+    fake_vision(monkeypatch, {"system": "Claims payments", "steps": ["Inspect payment for CM000869."],
+                              "visible_but_never_opened": pages, "decision_inputs": ["Bank account"]})
+    result = teach_api.api_recording({"origin": origin, "frames": [FRAME] * 12})
+    learned = result["learned"]
+    assert result["ok"] and learned["origin"] == origin and learned["frames"] == 12
+    assert learned["demo_target"] == "harbourline_claims" and learned["target"] is result["target"] is None
+    assert match.call_args.args[0]["visible_but_never_opened"] == pages
+    assert match.call_args.args[0]["decision_inputs"] == ["Bank account"]
+    assert not teach_api.flow["confirmed"] and teach_api.flow["approval_id"] is None
+    assert not teach_api.flow["claim_groups"]
+
+    learned.update(demo_target=None, target="harbourline_claims", visible_but_never_opened=[])
+    request = {"learned": learned, "steps": _claim_steps("CM000869"), "step_indices": [None] * 6}
+    approved = teach_api.api_confirm_steps(request)
+    assert approved["ok"] and not approved["execution"]["supported"]
+    assert teach_api.api_confirm_steps(request) == approved
+    assert teach_api.flow["learned"]["demo_target"] == "harbourline_claims"
+    assert teach_api.flow["learned"]["target"] is teach_api.flow["execution_approval_id"] is None
+    assert "demo_target" not in teach_api.api_saved_recording()["learned"]
+    match.assert_called_once()
+    desk.assert_not_called()
+
+
+def test_demo_target_ignores_client_and_model_flags_and_survives_reference_edits(teach_api, monkeypatch):
+    forged = {"target": "harbourline_claims", "demo_target": "harbourline_claims"}
+    fake_vision(monkeypatch, {"system": "Harbourline Mutual Claims payments", "steps": ["Inspect case"]},
+                {"system": "Warehouse", "steps": ["Count stock"], **forged})
+    first = teach_api.api_recording({"frames": [FRAME]})["learned"]
+    assert first["target"] == first["demo_target"] == "harbourline_claims"
+    latest = teach_api.api_recording({"frames": [FRAME], **forged})["learned"]
+    assert latest["target"] is latest["demo_target"] is None
+    request = {"learned": dict(latest, **forged), "steps": _claim_steps("CM000869"), **forged}
+    assert teach_api.api_confirm_steps(request)["ok"]
+    assert teach_api.flow["learned"]["demo_target"] is teach_api.flow["execution_approval_id"] is None
