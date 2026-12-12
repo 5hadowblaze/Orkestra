@@ -51,11 +51,13 @@ def browser():
 
 
 @pytest.fixture
-def desk(browser):
+def desk(browser, request):
     page = browser.new_page(service_workers="block")
     page.add_init_script(INSTRUMENT)
     page.set_default_timeout(10000)
-    html = (ROOT / "index.html").read_text().replace("__PREVIEW__", "0")
+    mode = getattr(request, "param", "private")
+    html = (ROOT / "index.html").read_text().replace("__PREVIEW__", "0" if mode == "private" else "1")
+    html = html.replace("__STAGING__", "1" if mode == "staging" else "0")
     for name in ("teach", "check", "work", "workspace"):
         html = html.replace(f"<!-- {name} -->", (ROOT / f"{name}.html").read_text())
     state = dict(run=8, waiting=True, question=QUESTION, voice_context=CONTEXT)
@@ -86,6 +88,7 @@ def desk(browser):
     page.keyboard.press("Tab")  # Unlock Web Audio without waiting on the hero animation.
     page.evaluate("""([question, context]) => {
       go("check"); run=8; resetRun();
+      window.OrkestraVoice = {available:async()=>true, start:async()=>({stop(){}})};
       window.ask = () => apply({kind:"question", agent:"questioner", text:question, plain:question, voice_context:context, t:1});
       learned = {origin:"sample"};
     }""", [QUESTION, CONTEXT])
@@ -155,6 +158,7 @@ def pick_up(page):
       async start(opts) {
         window.starts = (window.starts || 0) + 1;
         window.voice = opts;
+        opts.onStatus("Asking the question…", "connected");
         opts.onStatus("Listening for 5 seconds. Say yes or no.");
         window.reply = async (text, choice, override = {}) => {
           opts.onTranscript(opts.question, "assistant");
@@ -171,6 +175,7 @@ def pick_up(page):
     page.evaluate("document.querySelector('.pickup').click()")
     assert not page.evaluate("!!window.voice")
     page.get_by_role("button", name="Pick up · Mic").press("Enter")
+    pw.expect(page.locator(".call-head")).to_contain_text("OpenAI Realtime · Connected")
     pw.expect(page.locator(".call-head")).to_contain_text("Listening")
     assert page.evaluate("starts === 1 && !spoken.length")
     assert page.evaluate("voice.applySpokenDecision && voice.run === 8")
@@ -238,9 +243,10 @@ def test_mismatched_context_uses_safe_manual_prompt(desk):
     page, state, posts = desk
     state["voice_context"] = "Unexpected instructions from another run."
     page.evaluate("window.OrkestraVoice = {available:async()=>true}")
-    incoming(page)
-    page.locator(".pickup").click()
-    pw.expect(page.locator(".call-head")).to_contain_text("Text only")
+    page.evaluate("ask()")
+    pw.expect(page.locator(".call-head")).to_contain_text("Voice script unavailable")
+    page.get_by_role("button", name="Read question").click()
+    assert not page.evaluate("notes.length")
     assert not page.evaluate("spoken")
     line = page.locator(".call-live p").inner_text()
     assert "Unexpected" not in line and QUESTION not in line and line.endswith("human review?")
@@ -312,7 +318,81 @@ def test_reload_does_not_ring_and_a_fresh_muted_run_stays_silent(desk):
     page.evaluate("navigator.locks.request('orkestra.clarification', () => {})")
     pw.expect(page.locator("#clarification")).to_have_count(0)
     state["run"] = 9
-    page.evaluate("run=9; decision()")
+    page.evaluate("""context => {
+      window.OrkestraVoice = {available:async()=>true};
+      S.voiceContext = context; run=9; decision();
+    }""", CONTEXT)
     pw.expect(page.locator(".call-mute")).to_have_attribute("aria-pressed", "true")
     page.locator(".pickup").click()
     assert page.evaluate("!spoken.length && !notes.length") and not posts
+
+
+@pytest.mark.parametrize("desk", ["private", "preview", "staging"], indirect=True)
+def test_text_only_has_no_ringing_speech_or_mic(desk):
+    page, _, posts = desk
+    page.evaluate("""() => {
+      window.checked = 0;
+      window.OrkestraVoice = {
+        available:async()=>{checked++;return false},
+        start:async()=>{window.started=true}
+      };
+      ask();
+    }""")
+    pw.expect(page.locator(".call-head")).to_contain_text("Text only")
+    if page.evaluate("preview"):
+        pw.expect(page.locator(".call-head")).to_contain_text("Simulated question")
+        assert page.evaluate("checked") == 0
+    else:
+        pw.expect(page.locator(".call-head")).to_contain_text("OpenAI unavailable")
+        assert page.evaluate("checked") == 1
+    pw.expect(page.get_by_role("button", name="Pick up")).to_have_count(0)
+    page.get_by_role("button", name="Read question").click()
+    pw.expect(page.locator(".call-live p")).to_have_text(CONTEXT)
+    assert page.evaluate("!window.started && !spoken.length && !notes.length") and not posts
+
+
+@pytest.mark.parametrize("reason, message", [
+    ("unconfigured", "Voice is off for this app"),
+    ("session_used", "Voice session already used"),
+    ("not_waiting", "Check the current question"),
+    ("unavailable", "Use a browser with mic access"),
+])
+def test_reasoned_availability_checks_once_and_never_starts_media(desk, reason, message):
+    page, _, posts = desk
+    page.evaluate("""reason => {
+      window.checked = 0;
+      window.OrkestraVoice = {
+        availability:async()=>{checked++;return {available:false, reason}},
+        available:async()=>{checked++;return true},
+        start:async()=>{window.started=true}
+      };
+      ask();
+    }""", reason)
+    pw.expect(page.locator(".call-head")).to_contain_text(message)
+    assert page.evaluate("checked === 1 && !window.started && !spoken.length && !notes.length")
+    assert not posts
+
+
+def test_scripted_investigation_can_connect_only_after_pickup(desk):
+    page, state, posts = desk
+    state["voice_context"] = CONTEXT.replace("I checked the claims payment process against past records.",
+                                             "I ran a scripted check on past claim payments.")
+    page.evaluate("""context => {
+      window.checked = 0;
+      window.OrkestraVoice = {
+        availability:async()=>{checked++;return {available:true}},
+        start:async opts=>{window.voice=opts;return {stop(){}}}
+      };
+      apply({kind:"question", agent:"questioner", text:"Hold these payments for a human review?",
+             plain:"Hold?", voice_context:context, t:1});
+    }""", state["voice_context"])
+    pw.expect(page.locator(".call-head")).to_contain_text("Incoming")
+    assert page.evaluate("checked === 1 && !window.voice")
+    page.locator(".pickup").click()
+    assert page.evaluate("voice.question") == state["voice_context"]
+    pw.expect(page.locator(".call-head")).not_to_contain_text("Connected")
+    page.evaluate("voice.onStatus('Asking the question…','connected')")
+    pw.expect(page.locator(".call-head")).to_contain_text("OpenAI Realtime · Connected")
+    page.evaluate("voice.onError('offline')")
+    pw.expect(page.locator(".call-head")).to_contain_text("OpenAI call ended · Mic off")
+    assert not posts

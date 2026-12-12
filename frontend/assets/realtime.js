@@ -163,7 +163,7 @@
             if (asked) return;
             asked = true;
             events.send(JSON.stringify({type: "response.create"}));
-            onStatus?.("Asking the question…");
+            onStatus?.("Asking the question…", "connected");
             break;
           case "response.created":
             if (!asked || responseId || !validId(event.response.id)) return fail();

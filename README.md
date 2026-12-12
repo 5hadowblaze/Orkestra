@@ -92,13 +92,13 @@ Configure the agent to read `orkestra_question` from the call metadata for `orke
 
 ### Optional OpenAI voice clarification
 
-Voice is off by default. The private HTTPS app needs a live investigation provider, a server-only `OPENAI_API_KEY` with access to `gpt-realtime-2.1` and `gpt-4o-mini-transcribe`, and `ORKESTRA_REALTIME_ENABLED=1`. Leave the flag unset to disable it. Preview, staging and scripted runs show a simulated text-only call. They never request microphone access for the decision.
+Voice is off by default. The private HTTPS app needs a server-only `OPENAI_API_KEY` with access to `gpt-realtime-2.1` and `gpt-4o-mini-transcribe`, and `ORKESTRA_REALTIME_ENABLED=1`. Leave the flag unset to disable it. A private investigation can use live or scripted replies. A scripted check stays labelled as scripted even when OpenAI voices its question. Local preview and staging show a silent **Read question** card and never request microphone access for the decision.
 
 Set both as GitHub **environment secrets** in `private-demo`, then run the confirmed [main deployment](.github/workflows/deploy.yml). Only the Orkestra app receives them through `orkestra-keys`. Staging, payments, the handbook and browser assets receive neither.
 
 To disable voice, remove the flag or set it to `0` and redeploy. The [deployment script](scripts/ci_deploy_private.py) clears both app settings even if the key remains in GitHub. An invalid flag or an enabled flag with a missing or malformed key stops deployment before Modal changes. The previous deployment remains unchanged.
 
-On an eligible incoming call, **Pick up · Mic** starts one OpenAI [WebRTC exchange](https://developers.openai.com/api/docs/guides/voice-webrtc?voice-api=realtime). Allow microphone access if the browser asks. **Show call** reopens the card silently. Only a deliberate pickup or eligible retry starts voice. Muted calls stay text-only.
+On an eligible incoming call, **Pick up · Mic** starts one OpenAI [WebRTC exchange](https://developers.openai.com/api/docs/guides/voice-webrtc?voice-api=realtime). Allow microphone access if the browser asks. **OpenAI Realtime · Connected** confirms the session opened. **Show call** reopens the card silently. Only a deliberate pickup or eligible retry starts voice. Muted calls stay text-only.
 
 OpenAI reads a short server-selected script about the check, payment risk and proposed hold. No claim details, recording, walkthrough text or handbook content goes to the voice model. The microphone track stays muted through the question. When **Listening** appears, the browser sends reply audio directly to OpenAI for five seconds. Say only **yes** to enable the hold or **no** to leave it off.
 

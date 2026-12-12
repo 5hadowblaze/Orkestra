@@ -98,11 +98,35 @@ window.OrkestraClarification = (() => {
   const usedReplies = new Set();
   const words = text => text.toLowerCase().replace(/[.,?!]/g, "").replace(/\s+/g, " ").trim();
 
+  async function availability() {
+    const voice = window.OrkestraVoice;
+    try {
+      if (voice?.availability) return await voice.availability();
+      if (voice?.available) return {available:await voice.available()};
+    } catch {}
+    return {available:false};
+  }
+
+  function textOnlyReason(reason) {
+    switch (reason) {
+      case "preview": return "Simulated question";
+      case "unconfigured": return "Voice is off for this app";
+      case "not_waiting": return "Check the current question";
+      case "session_used": return "Voice session already used";
+      case "script": return "Voice script unavailable";
+    }
+    if (!window.isSecureContext) return "Voice requires HTTPS";
+    if (!window.OrkestraVoice) return "Reload to reconnect";
+    if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) return "Use a browser with mic access";
+    return "Choose on screen";
+  }
+
   async function startVoice({run, question, isCurrent, verifyWaiting, answer}, card, signal) {
     const find = selector => card.querySelector(selector);
     const status = find(".call-head span"), label = find("small");
     const log = find(".call-transcript"), retry = find(".call-retry");
     retry.hidden = true;
+    delete card.dataset.connected;
     log.textContent = "";
     const connection = new AbortController();
     const current = () => !connection.signal.aborted && !muted && currentCard();
@@ -115,12 +139,17 @@ window.OrkestraClarification = (() => {
     function fallback() {
       if (connection.signal.aborted || signal.aborted) return;
       stop();
-      label.textContent = "Mic off";
+      const connected = card.dataset.connected === "true";
+      delete card.dataset.connected;
+      label.textContent = muted ? "Muted · Mic off" : connected ? "OpenAI call ended · Mic off" : "OpenAI unavailable · Mic off";
+      card.setAttribute("aria-label", "Questioner · Mic off");
       status.textContent = "Choose on screen";
       // Permission denial can be retried. A consumed session cannot.
       if (!muted && currentCard()) {
-        window.OrkestraVoice.available().then(ready => {
-          if (ready && currentCard() && !muted) retry.hidden = false;
+        availability().then(result => {
+          if (result?.available !== true || !currentCard() || muted) return;
+          status.textContent = "Choose on screen or check mic access";
+          retry.hidden = false;
         }).catch(() => {});
       }
     }
@@ -140,7 +169,15 @@ window.OrkestraClarification = (() => {
     try {
       session = await window.OrkestraVoice.start({
         run, question, applySpokenDecision:true, signal:connection.signal,
-        onStatus(text) { if (current()) status.textContent = text; },
+        onStatus(text, phase) {
+          if (!current()) return;
+          // Only the transport's session.created event confirms the connection.
+          if (phase === "connected") {
+            label.textContent = "OpenAI Realtime · Connected";
+            card.dataset.connected = "true";
+          }
+          status.textContent = text;
+        },
         onError: fallback,
         onTranscript(text, role) {
           if (!current()) return;
@@ -214,21 +251,21 @@ window.OrkestraClarification = (() => {
     return false;
   }
 
-  function present(options, available) {
+  function present(options, eligibility) {
+    const available = eligibility?.available === true;
     const {run, question, isCurrent, answer, reopen} = options;
     if (document.hidden || !isCurrent() || (!reopen && claimed(run))) return;
     close();
     const card = document.createElement("section"), toast = document.createElement("aside");
     card.id = "clarification";
-    card.setAttribute("aria-label", "Questioner · Simulated call");
     card.innerHTML = `
       <div class="call-head">
         <div class="call-orb" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-        <div><small>Incoming call · Simulated</small><strong>Questioner</strong><span role="status">Needs clarification</span></div>
+        <div><small></small><strong>Questioner</strong><span role="status">Needs clarification</span></div>
         <button class="call-mute" aria-label="Mute sound"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="sound" d="M16 8q3 4 0 8m3-11q5 7 0 14"/><path class="silent" d="m16 10 5 5m0-5-5 5"/></svg></button>
       </div>
       <div id="micNotice" hidden>OpenAI uses your mic. Say yes to enable the hold or no to leave it off.</div>
-      <div class="call-in"><button class="decline">${phone}Decline</button><button class="pickup" aria-describedby="micNotice">${phone}Pick up</button></div>
+      <div class="call-in"><button class="decline">${phone}Decline</button><button class="pickup"></button></div>
       <div class="call-live" hidden>
         <p tabindex="-1"></p>
         <div class="call-transcript" role="log" aria-label="Voice transcript"></div>
@@ -292,12 +329,17 @@ window.OrkestraClarification = (() => {
       retry.hidden = true;
       if (find(".call-in").hidden) return;
       const live = available && !muted;
-      card.setAttribute("aria-label", live ? "Questioner · OpenAI Realtime" : "Questioner · Simulated call");
+      card.setAttribute("aria-label", live ? "Questioner · OpenAI Realtime" : "Questioner · Text only");
       label.textContent = live ? "OpenAI Realtime · Incoming" :
-        available ? "Muted · Text only" : "Simulated call · Text only";
+        available ? "Muted · Text only" : preview ? "Preview · Text only" : "OpenAI unavailable · Text only";
+      status.textContent = live ? "Needs clarification" :
+        available ? "Unmute for voice" : textOnlyReason(eligibility?.reason);
       find("#micNotice").hidden = !live;
-      pickup.classList.toggle("with-mic", live);
-      pickup.innerHTML = live ? mic + "Pick up · Mic" : phone + "Pick up";
+      if (live) pickup.setAttribute("aria-describedby", "micNotice");
+      else pickup.removeAttribute("aria-describedby");
+      pickup.innerHTML = live ? mic + "Pick up · Mic" : "Read question";
+      find(".decline").innerHTML = live ? phone + "Decline" : "Dismiss";
+      mute.hidden = !available;
     }
     updateSound();
     mute.onclick = () => {
@@ -332,19 +374,17 @@ window.OrkestraClarification = (() => {
       space.scrollIntoView({block:"center", behavior:"instant"});
       pickup.focus({preventScroll:true});
     }
-    else if (card.getBoundingClientRect().bottom > 0) ring();
+    else if (available && card.getBoundingClientRect().bottom > 0) ring();
   }
 
   addEventListener("pagehide", close);
   document.addEventListener("visibilitychange", () => { if (document.hidden) close(); });
   return {close, receipt, async show(options) {
     // Check eligibility without media access. Start synchronously from the labelled click.
-    let available = false;
-    if (!preview && options.verifyWaiting && window.OrkestraVoice) {
-      try { available = await window.OrkestraVoice.available() === true; } catch {}
-    }
+    const eligibility = preview ? {reason:"preview"} :
+      !options.verifyWaiting ? {reason:"script"} : await availability();
     // Serialise simultaneous tabs where available. Storage contains no transcript.
-    const show = () => present(options, available);
+    const show = () => present(options, eligibility);
     if (navigator.locks) navigator.locks.request("orkestra.clarification", show).catch(() => {});
     else show();
   }};
