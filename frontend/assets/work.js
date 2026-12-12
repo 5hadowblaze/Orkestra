@@ -31,6 +31,9 @@ function decision(){const b=S.bt||{};
   const state=answerState?`<div class="banner ${answerState==="yes"?"yes":"no"}">${answerState==="yes"?"Approved. The rule is on.":"Rejected. The job stays as you taught it."}</div>`:"";
   $("storyAsk").innerHTML=`<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:16px">${ask}${state}
     <div class="actions" style="margin-top:8px">${answerState?'<button class="primary" onclick="toWork()">Put it to work</button>':`<button class="primary" onclick="answer('yes')">Approve the rule</button><button onclick="answer('no')">Keep the job as taught</button><button class="text" id="voiceBtn" onclick="askAloud()">Ask me out loud</button>`}</div><div id="phoneOption" role="status"></div></div>`;
+  // Answering redraws the question. Only the receipt is new.
+  if(answerState) globalThis.deskMotion?.enter($("storyAsk").querySelector(".banner"));
+  else globalThis.deskMotion?.enter($("storyAsk"),0,12,280);
   if (!answerState && typeof preview !== "undefined" && !preview) offerCall(run);
 }
 
