@@ -55,13 +55,16 @@ def test_write_access(key):
         assert client.post("/api/reset", auth=("demo", key), headers={"Origin": "https://demo.test"}).json()["ok"]
 
 
-def test_desk_access_is_scoped(key, monkeypatch):
+@pytest.mark.parametrize("domain", ["modal.run", "us-east.modal.run"])
+def test_desk_access_is_scoped(key, monkeypatch, domain):
     from backend import runtime
-    origin = "https://team--harbourline-payments.modal.run"
+    origin = f"https://team--harbourline-payments.{domain}"
     monkeypatch.setattr(runtime, "PRIVATE", True)
     monkeypatch.setattr(runtime, "DESK_URL", origin)
     for wrong in ("http://team--harbourline-payments.modal.run", "https://team.modal.run.example.org",
-                  "https://other.modal.run", "https://a@team.modal.run"):
+                  "https://other.modal.run", "https://a@team.modal.run",
+                  origin + ".example.org", origin + "/extra", origin + "@example.org",
+                  "https://team--harbourline-payments.untrusted.modal.run"):
         with pytest.raises(RuntimeError):
             desk_credentials(wrong)
     assert desk_credentials(origin) == {"origin": origin, "username": "demo", "password": key}
@@ -77,12 +80,13 @@ def test_desk_access_is_scoped(key, monkeypatch):
     assert runtime.desk("/api/queue") == []
 
 
-def test_bundled_handbook_never_sends_credentials(key, monkeypatch):
+@pytest.mark.parametrize("domain", ["modal.run", "us-east.modal.run"])
+def test_bundled_handbook_never_sends_credentials(key, monkeypatch, domain):
     from orkestra import reader
     monkeypatch.setenv("ORKESTRA_PRIVATE", "1")
-    monkeypatch.setenv("DESK_URL", "https://team--harbourline-payments.modal.run")
+    monkeypatch.setenv("DESK_URL", f"https://team--harbourline-payments.{domain}")
     monkeypatch.setattr(reader, "secret", lambda *_: pytest.fail("unexpected provider lookup"))
     for path in ("/", "/d/claims-and-payments-handbook", "/d/claims-and-payments-handbook#rules"):
-        text, via = reader.fetch("https://team--harbourline-docs.modal.run" + path)
+        text, via = reader.fetch(f"https://team--harbourline-docs.{domain}" + path)
         assert "Claims and payments handbook" in text and key not in text
         assert via == "the bundled private handbook"

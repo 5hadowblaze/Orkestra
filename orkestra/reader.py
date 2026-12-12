@@ -47,11 +47,11 @@ def fetch(url: str) -> tuple[str, str]:
     # Use the same bundled handbook as the private docs site. Do not send
     # its URL or credentials to a scraper, even when Firecrawl is configured.
     if os.getenv("ORKESTRA_PRIVATE") == "1":
+        from backend.modal_hosts import DESK, DOCS, modal_workspace
         desk = os.environ["DESK_URL"].rstrip("/")
-        suffix = "--harbourline-payments.modal.run"
-        docs = desk.removesuffix(suffix) + "--harbourline-docs.modal.run"
+        workspace = modal_workspace(desk, DESK)
         target = urllib.parse.urlsplit(url)
-        if desk.endswith(suffix) and target.hostname == urllib.parse.urlsplit(docs).hostname:
+        if workspace and modal_workspace(f"https://{target.hostname}", DOCS) == workspace:
             if target.path.rstrip("/") not in {"", "/d/claims-and-payments-handbook"}:
                 raise ValueError("Use the private claims and payments handbook link.")
             from backend.docs import handbook
