@@ -4,9 +4,9 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
-from . import runtime
+from . import polyai, runtime
 from .runtime import PREVIEW, DESK_URL, board, flow, _key
 
 router = APIRouter(tags=["work"])
@@ -21,9 +21,33 @@ def can_work(body: dict) -> bool:
 
 
 @router.get("/api/question")
-def api_question():
+def api_question(request: Request):
     q = flow["question"]
-    return {"run": board["run"], "waiting": bool(q) and flow["answer"] is None, "job": q and q["job"], "question": q and q["spoken"], "if_yes": q and q["if_yes"]}
+    waiting = bool(q) and flow["answer"] is None and not board["running"] and flow["confirmed"]
+    signed_in = getattr(request.state, "demo_authenticated", False)
+    token = q.get("call_token") if waiting and signed_in and polyai.configured() else None
+    return {"run": board["run"], "waiting": waiting, "job": q and q["job"],
+            "question": q and q["spoken"], "if_yes": q and q["if_yes"], "call_token": token}
+
+
+_call_lock = threading.Lock()
+
+
+@router.post("/api/question/call")
+def call_expert(body: dict, request: Request):
+    """Only the team's preconfigured number. Consume consent once, even on ambiguous failure."""
+    with _call_lock:
+        q = flow["question"]
+        if (not getattr(request.state, "demo_authenticated", False) or not polyai.configured()
+                or not q or not current_run(body) or flow["answer"] is not None
+                or body.get("consent") is not True or not q.get("call_token")
+                or body.get("call_token") != q["call_token"]
+                or set(body) != {"run", "consent", "call_token"}):
+            return {"ok": False, "message": "Calling is unavailable for this question. Decide on screen."}
+        q.pop("call_token")
+    queued = polyai.request_call(body["run"], q["spoken"])
+    return {"ok": queued, "message": "PolyAI queued the call. Confirm your decision on screen."
+            if queued else polyai.FALLBACK}
 
 
 @router.post("/api/answer")

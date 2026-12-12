@@ -61,6 +61,7 @@ def private_demo(app):
             await send(message)
 
         clean = [(k, v) for k, v in scope["headers"] if k.lower() != b"authorization"]
-        await app({**scope, "headers": clean}, receive, secure_send)
+        state = {**scope.get("state", {}), "demo_authenticated": True}
+        await app({**scope, "state": state, "headers": clean}, receive, secure_send)
 
     return protected

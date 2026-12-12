@@ -20,7 +20,7 @@ The design brief describes 17 agents. The implementation mixes model calls, dete
 | Modal | Host app, browser, sample documents and payment service | Check your own deployment and desk URL. Local rehearsal works without Modal. |
 | fal | Transcribe narrated video uploads | Check `learned.transcribed_by`. Local Whisper can take over. Live recording uses the browser. |
 | Firecrawl | Retrieve an HTTPS handbook | Inspect the written event's `via` field and verified quotes. A direct read is a different retrieval path. |
-| PolyAI | Optional outbound call to explain and ask the question | The app exposes the question and answer endpoints. Browser speech does not establish a phone connection. Verify provider access, authenticated callbacks and run binding before attempting a consented test. Otherwise use the on-screen decision. |
+| PolyAI | Optional call to explain the current question | [Configure a consenting team phone](README.md#optional-polyai-question-call) and verify the agent and credits first. The presenter confirms one request. A queued call is unverified until answered. Use the on-screen buttons to decide. Browser speech is separate. |
 | Brox and VASA PANO | Optional product feedback and design references | Use during development if helpful. Keep both out of the critical demo path. |
 
 The Watcher, ensemble and worker also need a compatible model service. Check access early. Do not rely on an event credit or a configured key as evidence of a successful call.

@@ -51,6 +51,21 @@ Use a password manager to generate a unique 32-character password. The server ac
 
 The app needs the team's exact HTTPS desk origin ending in `--harbourline-payments.modal.run`. For the matching private handbook URL, the Reader uses the bundled copy. Only supply external links that can be shared with Firecrawl. The team password stays out of the model inputs and the handbook request. The local preview and local Uvicorn commands above are for loopback use only.
 
+### Optional PolyAI question call
+
+The live decision page can request one explanatory call to a fixed team phone. The [Agents API](https://docs.poly.ai/api-reference/agents/endpoint/outbound-calls/trigger-outbound-call) must be enabled for your agent. Confirm outbound access, an assigned caller number, recipient consent and available credits with the team before enabling this. Use a workspace key with access to the chosen agent. A Model API key alone is insufficient.
+
+| Server setting | Purpose |
+| --- | --- |
+| `POLY_API_KEY` | Workspace credential for the Agents API |
+| `POLY_REGION` | Workspace host prefix, one of `studio`, `uk`, `eu` or `us` |
+| `POLY_AGENT_ID` | Dialog Studio agent or project ID |
+| `POLY_ENVIRONMENT` | Explicitly select `sandbox`, `pre-release` or `live`. Any call may reach a real phone. |
+| `POLY_DEMO_NUMBER` | One consenting team recipient in E.164 format. Store as a secret. |
+| `POLY_CALLS_ENABLED` | Leave unset to disable. Set to `1` only after verifying the setup. |
+
+Forward these settings to the server before enabling the feature. Passing just the key leaves calling disabled. Configure the agent to read `orkestra_question` from the call metadata for `orkestra_run`, explain the proposed hold and direct the listener back to the app to decide. Use fictional inputs only. No transcript, recording or phone response is processed by Orkestra. A queued request does not confirm delivery. If a call times out, continue on screen and check the provider dashboard before any further attempt.
+
 ## Checks
 
 GitHub Actions runs the checks in [.github/workflows/checks.yml](.github/workflows/checks.yml).
