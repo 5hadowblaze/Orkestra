@@ -274,7 +274,7 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
     duel = {"rounds": 0, "attacks": 0, "attacker_wins": 0, "repairs": 0}
     duel_verified = False
     if top.clean and attack.supported(top):
-        tried_cases, unresolved = [], []
+        tried_cases, failures = [], []
         while duel["rounds"] < 3:
             duel["rounds"] += 1
             say("conductor", "decision", f"Duel round {duel['rounds']}: {SEATS} attackers design cases to beat the rule.")
@@ -311,11 +311,11 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
                 say(f"attacker {i + 1}", "attack", f"{show['story'] or 'case'}: {verdict} ({len(mine)} case(s) planted on a safe copy)",
                     won=bool(won), cases=len(mine), story=show["story"], **expected)
             duel["attacks"] += len(judged)
-            # A repair only answers a counterexample once the same inputs pass on a draft.
+            # Each new repair needs fresh evidence for every earlier counterexample.
+            failures.extend((seat, c["linked"]) for seat, c in zip(owner, judged) if c["won"])
             passed = [c["linked"] for c in judged if not c["won"]]
-            unresolved = [(seat, linked) for seat, linked in unresolved if linked not in passed]
-            unresolved.extend((seat, c["linked"]) for seat, c in zip(owner, judged) if c["won"])
-            duel["attacker_wins"] = len({seat for seat, _ in unresolved})
+            unresolved = {seat for seat, linked in failures if linked not in passed}
+            duel["attacker_wins"] = len(unresolved)
             tried_cases += [{"story": c["story"], "linked": c["linked"], "beat_the_rule": c["won"]} for c in judged]
             say("conductor", "decision", f"Duel round {duel['rounds']}: {wins} of {SEATS} attackers beat the rule.")
             if not wins:
@@ -342,6 +342,7 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
                 break
             rule = fixed
             duel["repairs"] += 1
+            duel["attacker_wins"] = len({seat for seat, _ in failures})
             say("fixer", "rule", f"Repaired the rule: {attack.applied(fixed)}. {str(pick.get('why', '')).strip()}",
                 code=rule.code, repaired=True)
     else:

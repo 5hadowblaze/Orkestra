@@ -21,9 +21,13 @@ from orkestra.model import ScriptedModel
     ("empty retest", False),
     ("different retest", False),
     ("verified repair", True),
+    ("two repairs missing first case", False),
+    ("two repairs verified", True),
 ])
 def test_clean_requires_a_verified_final_rule(monkeypatch, scenario, clean):
     class Model(ScriptedModel):
+        fixes = 0
+
         def ask(self, role, instructions, payload):
             if role == "attacker":
                 if scenario == "no cases" or (scenario == "empty retest" and payload["round"] == 2):
@@ -32,12 +36,17 @@ def test_clean_requires_a_verified_final_rule(monkeypatch, scenario, clean):
                     raise TimeoutError
                 if scenario == "different retest" and payload["round"] == 2 and payload["seat"] == 2:
                     payload = dict(payload, seat=1)
+                if scenario == "two repairs missing first case" and payload["round"] == 3 and payload["seat"] == 2:
+                    payload = dict(payload, seat=1)
                 if scenario == "false hold" and payload["seat"] == 0:
                     # The displayed failure is the second case. Two failures still count as one seat.
                     scripted = super().ask
                     return {"cases": [scripted(role, instructions, dict(payload, seat=i))["cases"][0] for i in (0, 1, 3)]}
             if role == "fixer" and scenario in {"unresolved", "false hold"}:
                 return {"repairs": []}
+            if role == "fixer" and scenario.startswith("two repairs"):
+                self.fixes += 1
+                return {"repairs": ["blank_end_is_open" if self.fixes == 1 else "compare_by_day"]}
             return super().ask(role, instructions, payload)
 
     def judge(graph, rule, condition, record, date, cases, tag):
@@ -45,6 +54,8 @@ def test_clean_requires_a_verified_final_rule(monkeypatch, scenario, clean):
         for case in cases:
             should_hold = orchestra.attack.auditor(case)
             missed = needs_repair and tag == "1" and case["linked"][0]["ended_blank"]
+            if scenario.startswith("two repairs"):
+                missed = (tag == "1" and case["linked"][0]["ended_blank"]) or (tag == "2" and case is cases[0])
             false_hold = scenario == "false hold" and not should_hold
             case.update(won=missed or false_hold, should_hold=should_hold, held=false_hold or (should_hold and not missed))
         if scenario == "unknown expectation":
@@ -91,3 +102,6 @@ def test_clean_requires_a_verified_final_rule(monkeypatch, scenario, clean):
         assert result["duel"]["attacker_wins"] == 1
     if scenario == "verified repair":
         assert result["duel"] == {"rounds": 2, "attacks": 10, "attacker_wins": 0, "repairs": 1}
+    if scenario.startswith("two repairs"):
+        assert result["duel"]["repairs"] == 2
+        assert question["attacker_wins"] == (0 if clean else 1)
