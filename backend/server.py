@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .realtime import router as realtime_router
 from . import teach, check, work, regulations
-from .runtime import FRONTEND, PREVIEW, DESK_URL, flow, board, _key
+from .runtime import FRONTEND, PREVIEW, STAGING, DESK_URL, flow, board, _key
 
 web = FastAPI(title="Orkestra")
 web.mount("/assets", StaticFiles(directory=FRONTEND / "assets"), name="assets")
@@ -26,6 +26,7 @@ def app_page():
         fragment = (FRONTEND / f"{name}.html").read_text(encoding="utf-8")
         page = page.replace(f"<!-- {name} -->", fragment)
     return HTMLResponse(page.replace("__PREVIEW__", "1" if PREVIEW else "0")
+                        .replace("__STAGING__", "1" if STAGING else "0")
                         .replace("__DESK_URL__", escape(DESK_URL, quote=True)))
 
 

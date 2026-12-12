@@ -12,6 +12,7 @@ invented. The only fiction is that these 24 claims are "today's queue", and the 
 from __future__ import annotations
 
 import json
+import os
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -60,10 +61,11 @@ NAV = (("queue", "Payment queue", "/"), ("log", "Payments and returns", "/log"))
 
 
 def page(title: str, nav: str, body: str, crumb: str = "") -> HTMLResponse:
+    prefix = "Staging · " if "ORKESTRA_STAGING_WORKSPACE" in os.environ else ""
     link = lambda k, n, u: f'<a id="nav-{k}" class="{"on" if k == nav else ""}" href="{u}">{n}</a>'  # noqa: E731
     return HTMLResponse(
-        f"<!doctype html><meta charset=utf-8><title>{title} · Harbourline Mutual</title><style>{CSS}</style>"
-        f"<div class=top><b>Harbourline Mutual</b><span class=sys>Claims payments</span><span class=user style='display:inline-flex;align-items:center;gap:9px'>Your account<i style='width:28px;height:28px;border-radius:7px;background:#3B5B80;color:#fff;display:inline-grid;place-items:center;font-style:normal;font-size:12px;font-weight:600'>PC</i></span></div>"
+        f"<!doctype html><meta charset=utf-8><title>{prefix}{title} · Harbourline Mutual</title><style>{CSS}</style>"
+        f"<div class=top><b>Harbourline Mutual</b><span class=sys>{prefix}Claims payments</span><span class=user style='display:inline-flex;align-items:center;gap:9px'>Your account<i style='width:28px;height:28px;border-radius:7px;background:#3B5B80;color:#fff;display:inline-grid;place-items:center;font-style:normal;font-size:12px;font-weight:600'>PC</i></span></div>"
         f"<div class=shell><nav class=nav><div>Payments</div>{''.join(link(*x) for x in NAV)}<div>Other teams</div>"
         f"{link('siu', 'Special investigations', '/investigations')}</nav>"
         f"<div class=main><div class=crumb>{crumb}</div><h1>{title}</h1>{body}</div></div>")
