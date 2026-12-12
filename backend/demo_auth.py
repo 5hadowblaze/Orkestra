@@ -7,6 +7,8 @@ import secrets
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import PlainTextResponse
 
+from .modal_hosts import DESK, modal_workspace
+
 USER = "demo"
 
 
@@ -19,7 +21,7 @@ def password():
 
 def desk_credentials(origin):
     """Scope Chromium's HTTP challenge response to the configured Modal desk."""
-    if not re.fullmatch(r"https://[a-z0-9-]+--harbourline-payments[.]modal[.]run", origin):
+    if not modal_workspace(origin, DESK):
         raise RuntimeError("DESK_URL must be the team's HTTPS Modal desk origin.")
     return {"origin": origin, "username": USER, "password": password()}
 
