@@ -22,7 +22,11 @@ Check the top bar before presenting. Green **Live AI confirmed** means a vision 
 
 For a recording or upload, choose **Analyse recording** to send sampled frames and any audio. Check each action against its timestamped screenshot. The browser reads that image from the local video at the sampled time the Watcher linked to the step. A missing match or unavailable screenshot leaves the text editable. The built-in sample has no video.
 
-Try editing a step, unchecking it and checking it again. Its wording and screenshot stay together when you move it with the arrows. **Add step** creates a manual step without a screenshot. **Approve selected steps** sends only the checked actions in their displayed order. For your own clip, testing the fixed Harbourline workflow still requires a separate opt-in.
+Try editing a step, unchecking it and checking it again. Its wording and screenshot stay together when you move it with the arrows. **Add step** creates a manual step without a screenshot. Only the checked actions go to the server, in their displayed order.
+
+On a live instance, record the Harbourline desk opening a named fictional claim, checking Decision and Bank account, entering its claim number as the reference, ticking the confirmation and clicking Issue payment. **Approve and run on Harbourline** resets the fictional queue and starts Check for a supported selection. If a step cannot be matched, correct the named card and retry. Unrecognised sites stay review-only. The saved sample still requires **Run Orkestra**.
+
+Decide on the hold, then choose **Put it to work**. Review the approved sequence and choose **Run approved steps for one claim**. Watch the browser and check the receipt against the payment log. A named claim stays pinned to its ID. An unnamed claim uses the first waiting row. Stop between claims by leaving the next start button untouched. Recorded runs have no bulk action.
 
 ### Rehearse the Questioner
 

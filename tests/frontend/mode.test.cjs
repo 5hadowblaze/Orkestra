@@ -153,40 +153,37 @@ test("a failed start or an empty final feed leaves a retry available", async () 
   assert.doesNotMatch(nodes.storyAsk.innerHTML, /scriptedCheck/);
 });
 
-test("only an explicit demo selection follows retries of the same walkthrough", async () => {
-  const {context, nodes, feed, tick} = page();
-  const adapter = "harbourline_claims", requests = [];
-  context.learned = {walkthrough_id:"stock", origin:"upload", job:"Count stock"};
-  nodes.useClaimsDemo = {checked:true};
-  context.post = async (path, body) => {
-    assert.equal(path, "/api/run");
+test("a recording starts only with its own approved sequence, and retries reuse its approval",async()=>{
+  const {context,nodes}=page(),requests=[];
+  const steps=["Open queue","Check decision"];
+  const approval={walkthrough_id:"desk",adapter:"harbourline_claims",approved_steps:steps,approval_id:"approval"};
+  context.teachAgain=()=>{};
+  context.learned={walkthrough_id:"desk",origin:"upload",steps,target:"harbourline_claims"};
+  context.post=async(path,body)=>{
     requests.push(JSON.parse(JSON.stringify(body)));
-    return {ok:true, run:requests.length, model:body.scripted ? "scripted" : "live"};
+    if(requests.length===1)throw Error("connection lost");
+    if(requests.length===2)return {ok:true,pending:true,run:7};
+    return {ok:true,run:7,model:"live"};
   };
-  await context.startRun({adapter});
-  await feed([], false);
-  tick();
-  nodes.useClaimsDemo.checked = false;
-  await nodes.retryCheck.onclick();
-  await nodes.scriptedCheck.onclick();
-  assert.equal(requests.length, 1);
-  nodes.useClaimsDemo.checked = true;
-  await nodes.retryCheck.onclick();
-  await feed([], false);
-  tick();
-  await nodes.scriptedCheck.onclick();
-  assert.deepEqual(requests.map(r=>[r.walkthrough_id,r.adapter,r.scripted]),
-    [["stock",adapter,false], ["stock",adapter,false], ["stock",adapter,true]]);
-
-  await feed([], false);
-  tick();
-  context.learned = {walkthrough_id:"report", origin:"recording", job:"Export a report"};
-  await nodes.retryCheck.onclick();
-  assert.equal(requests.length, 3);
   await context.startRun();
-  assert.equal("adapter" in requests[3], false);
-  context.learned = {walkthrough_id:"sample", origin:"sample"};
-  await context.startRun({type:"click", adapter, scripted:true});
-  assert.equal("adapter" in requests[4], false);
-  assert.equal(requests[4].scripted, false);
+  await context.startRun({type:"click",approval});
+  await context.startRun({approval:{...approval,approved_steps:[...steps].reverse()}});
+  await context.startRun({approval:{...approval,walkthrough_id:"wrong"}});
+  await context.startRun({approval:{...approval,approval_id:""}});
+  assert.equal(requests.length,0);
+  await Promise.all([context.startRun({approval}),context.startRun({approval})]);
+  assert.equal(requests.length,1);
+  assert.match(nodes.storyAsk.innerHTML,/Retry connection/);
+  await nodes.retryCheck.onclick();
+  assert.equal(context.run,null);
+  assert.match(nodes.storyAsk.innerHTML,/Refresh status/);
+  await nodes.retryCheck.onclick();
+  assert.equal(context.run,7);
+  assert.deepEqual(requests,Array(3).fill({...approval,rules_url:"",scripted:false}));
+  context.learned={walkthrough_id:"different",origin:"recording"};
+  await nodes.retryCheck.onclick();
+  assert.equal(requests.length,3);
+  context.learned={walkthrough_id:"sample",origin:"sample"};
+  await context.startRun({type:"click",approval,scripted:true});
+  assert.deepEqual(requests[3],{walkthrough_id:"sample",rules_url:"",scripted:false});
 });

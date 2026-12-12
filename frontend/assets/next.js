@@ -14,15 +14,16 @@
   // The real buttons for the step on screen, and one line saying what they are for.
   function current(p){
     if(p==="learned"){const g=$("learnedActions");if(!g)return null;
+      if(g.querySelector("#viewCheck"))return null;
       const run=g.querySelector("#runBtn");
       return run?{group:g,buttons:[run],hint:"Test a payment rule on Harbourline’s fixed set of fictional claims."}
-                :{group:g,buttons:[...g.querySelectorAll("button.primary")],hint:"Check the steps, then approve them."}}
+                :{group:g,buttons:[...g.querySelectorAll("button.primary")],hint:$("runScope")?.querySelector("strong")?"Resets the fictional queue. Start payments separately.":"Check the steps, then approve them."}}
     if(p==="check"){const g=document.querySelector("#storyAsk .actions");if(!g)return null;
       // The decision is never made from the bar: it takes the person to the evidence and the question.
       if(g.querySelector('[onclick^="answer("]'))return {group:g,jump:$("storyAsk"),label:"See the question",hint:"Review the evidence for the demo hold."};
       return {group:g,buttons:[...g.querySelectorAll("button")],hint:g.querySelector("#retryCheck")?"The claims check stopped.":"Demo decision recorded."}}
     if(p==="work"){const g=document.querySelector("#workBody .actions");if(!g)return null;
-      return {group:g,buttons:[...g.querySelectorAll("button:not(.text)")],hint:"Run the fictional claims queue when ready."}}
+      return {group:g,buttons:[...g.querySelectorAll("button:not(.text)")],hint:$("workBtn")?"Run the fictional claims queue when ready.":"Run one fictional claim with your approved steps."}}
     return null}
   const inView=el=>{const r=el.getBoundingClientRect();return r.bottom>90&&r.top<innerHeight-24};
 
