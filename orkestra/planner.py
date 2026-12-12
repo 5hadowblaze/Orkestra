@@ -71,6 +71,43 @@ def harbourline_target(learned) -> bool:
     return branded or _observed_desk(learned, generic=generic)
 
 
+def harbourline_demo_target(learned) -> bool:
+    """At publication only, recognise the saved example. Never authorise replay."""
+    if not isinstance(learned, dict) or learned.get("origin") not in ("recording", "upload"):
+        return False
+    if "demo_target" in learned:
+        # Teach has already frozen the result. Do not infer it from later edits.
+        return False
+    if harbourline_target(learned):
+        return True
+
+    # Watcher reports these two distinct navigation links even if the clerk
+    # never visits either page. Match whole labels, not prose or narration.
+    pages = learned.get("visible_but_never_opened")
+    if not isinstance(pages, list):
+        return False
+    labels = {" ".join(page.casefold().replace("&", " and ").split())
+              for page in pages if isinstance(page, str)}
+    if not {"payments and returns", "special investigations"} <= labels:
+        return False
+
+    # A missing or abbreviated title is common on a cropped recording. Do
+    # not override evidence that the recording is of a different application.
+    system = learned.get("system", "")
+    if not isinstance(system, str) or len(system) > 120 or not system.isprintable():
+        return False
+    name = re.sub(r"[ ·:|–—()-]+", " ", system.casefold()).strip().removeprefix("staging ")
+    if name not in ("", "unknown", "harbourline", "harbourline mutual") and not re.fullmatch(
+        r"(?:harbourline(?: mutual)? )?(?:insurance )?(?:claims?|payments?)"
+        r"(?: (?:claims?|payments?|processing|management|queue|desk|portal|system|app|dashboard|cm[0-9]{6}))*",
+        name,
+    ):
+        return False
+    job = learned.get("job", "")
+    return isinstance(job, str) and (job.strip().casefold() in ("", "the job", "unknown")
+                                     or bool(re.search(r"\b(?:claims?|pay|payments?)\b", job, re.I)))
+
+
 def _parse(text):
     """Match the entire instruction, never a button name embedded in prose."""
     if not isinstance(text, str) or len(text) > 400 or not text.isprintable():
