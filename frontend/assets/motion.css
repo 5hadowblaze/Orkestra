@@ -47,9 +47,6 @@ h1.t{font-size:clamp(30px,3vw,44px);letter-spacing:-.04em;font-weight:400}
 @keyframes arrive {
   from { opacity: 0; translate: 0 var(--lift, 7px) }
 }
-@keyframes unfold {
-  from { opacity: 0; translate: 0 24px; scale: .965 }
-}
 @keyframes settle {
   from { opacity: .3; scale: .84 }
   65% { scale: 1.04 }
@@ -58,19 +55,7 @@ h1.t{font-size:clamp(30px,3vw,44px);letter-spacing:-.04em;font-weight:400}
 @media (prefers-reduced-motion: no-preference) {
   :root { --glide: cubic-bezier(.2,.8,.2,1) }
 
-  /* Follow the headline into the orchestra, then let its own timeline take over. */
-  #welcome .top, #welcome .left > * { animation: arrive 380ms var(--glide) backwards }
-  #welcome .left { --lift: 16px }
-  #welcome .left h1 { animation-delay: 45ms }
-  #welcome .left p { animation-delay: 105ms }
-  #welcome #heroTry { animation-delay: 145ms }
-  #welcome .ws-built { animation-delay: 185ms }
-  #welcome .win { animation: unfold 460ms 105ms var(--glide) backwards; transform-origin: center bottom }
-  #heroStage .lead { animation: settle 310ms 225ms var(--glide) backwards }
-  #heroCap b { animation: arrive 210ms var(--glide) }
   .ws-logo img, .ws-stats > div { transition: transform 180ms var(--glide) }
-  .hc { transition: box-shadow 200ms }
-  #welcome .links a { transition: translate 160ms var(--glide) }
 
   #app.on > .bar, #app.on > .side, #app.on > .facts,
   #nextBar:not([hidden]), .ws-panel table:not([hidden]) {
@@ -93,8 +78,6 @@ h1.t{font-size:clamp(30px,3vw,44px);letter-spacing:-.04em;font-weight:400}
       translate: 0 -2px;
       box-shadow: 0 5px 12px rgb(31 49 78 / 12%);
     }
-    .hc:hover { box-shadow: 0 18px 40px rgb(16 24 40 / 8%) }
-    #welcome .links a:hover { translate: 0 -1px }
     .ws-logo:hover img { transform: rotate(-5deg) scale(1.06) }
     .ws-stats > div:hover { transform: translateY(-2px) }
     .side .nav.reached:not(.on):hover { background-color: var(--playbg) }

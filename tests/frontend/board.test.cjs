@@ -243,15 +243,17 @@ test("saved walkthroughs stay distinct from recording and from preview execution
   assert.doesNotMatch(page(true,{...legacy,origin:"upload"}).ask(),/Saved sample/);
 });
 
-test("the static landing artwork labels illustrative results even without motion",()=>{
+test("the landing example connects a screen action to a spoken rule and a different outcome",()=>{
   const shell=fs.readFileSync(path.join(__dirname,"../../frontend/index.html"),"utf8");
-  assert.match(shell,/id="heroTitle">Sample workflow/);
-  assert.match(shell,/Illustrative scores[\s\S]*1,284/);
-  assert.match(shell,/Example question[\s\S]*Illustrative regulation timeline[\s\S]*Proposed retest/);
-  assert.equal((shell.match(/<svg class="logo"/g)||[]).length,2);
-  assert.match(shell,/Example backtest[\s\S]*312,650/);
-  assert.match(shell,/Example stress test[\s\S]*Closed the day before<\/span><b[^>]*>Allowed/);
-  assert.doesNotMatch(shell,/your own history|your company's own history|your real system|done right forever/i);
+  const welcome=shell.split('<div class="app"')[0];
+  assert.match(welcome,/Fictional payment example/);
+  assert.match(welcome,/Issue payment[\s\S]*Microphone narration[\s\S]*Spoken rule/);
+  assert.match(welcome,/Under review[\s\S]*Sent back to the team/);
+  assert.match(welcome,/only runs when you start it/);
+  assert.doesNotMatch(welcome,/data-open="(agents|claims)"|heroStage|Illustrative scores|Example backtest/);
+  assert.match(shell,/data-page="agents"[\s\S]*data-page="claims"/);
+  assert.match(welcome,/id="tryBtn"/);
+  assert.match(welcome,/id="heroTry"/);
 });
 
 test("the technical log explains the fixed comparison before showing agent messages",()=>{

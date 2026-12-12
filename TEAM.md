@@ -2,6 +2,10 @@
 
 Three teammates can use several coding assistants in parallel. Read [AGENTS.md](AGENTS.md) for the ten-minute Git routine. Treat these as tasks anyone can take across the stack. Use open PRs and current issues for assignments.
 
+## Landing page
+
+Under **How it works**, switch the next payment between **Under review** and **Approved**. The illustration shows how the spoken approval rule changes the outcome. It never captures audio, changes the desk or starts a run. **Try the sample job** opens the editable sample directly. **Try now** opens the walkthrough options.
+
 ## What to demonstrate
 
 1. **Teach.** Show a clerk processing a fictional claim. The Watcher extracts steps and spoken rules from the walkthrough. Edit the steps, uncheck unrelated actions and approve the selection. Supply the team's handbook link.
