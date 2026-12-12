@@ -66,6 +66,14 @@ else:
     threading.Thread(target=_warm, daemon=True).start()
 
 
+def _require_desk_rule(condition):
+    """The payment desk has one gate. Date repairs keep this underlying condition."""
+    if (condition.kind != "open" or condition.path != ("Claim", "SIUInvestigation")
+            or condition.start != "opened_date" or condition.end != "closed_date"):
+        raise ValueError("The payment desk can only hold claims with an open investigation. "
+                         "The selected rule is different. Retry the check.")
+
+
 def _run_orchestra(procedure: dict, live: bool):
     from orkestra.board import Board
     b = Board(sink=lambda e: board["entries"].append(json.loads(json.dumps(e, default=str))))
@@ -80,7 +88,8 @@ def _run_orchestra(procedure: dict, live: bool):
             if not ensure_db():
                 b.post("conductor", "error", "The company's records are not reachable, so nothing can be tested. " + flow["note"])
                 return
-            res = run(procedure, FINDING_FOR_JOB, Ensemble() if live else ScriptedModel(), b)
+            res = run(procedure, FINDING_FOR_JOB, Ensemble() if live else ScriptedModel(), b,
+                      validate_proposal=_require_desk_rule)
         if res.get("question"):
             question = {"job": procedure["job"], "spoken": res["question"], "if_yes": res.get("rule", ""),
                         "call_token": secrets.token_urlsafe(20) if live and runtime.PRIVATE else None}
