@@ -1,9 +1,11 @@
 """Only the original app evidence and the selected, ordered instructions can drive Work."""
+import json
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
-from orkestra.planner import harbourline_plan, harbourline_target
+from orkestra.planner import harbourline_constraints, harbourline_plan, harbourline_target
 
 
 PAY = ["Open the payment queue.", "Open claim CM000869.", "Review the Decision tab.",
@@ -78,3 +80,70 @@ def test_missing_reordered_or_cross_claim_safeguards_never_yield_partial_actions
 def test_unsupported_text_stops_the_plan_without_echoing_it(step):
     result = harbourline_plan(recording(PAY[:2] + [step] + PAY[2:]))
     assert result == {"eligible": False, "actions": [], "reason": "Step 3 needs a single supported desk action."}
+
+
+def test_real_fictional_workflow_requires_every_selected_operation_and_its_values():
+    root = Path(__file__).resolve().parents[2]
+    fixture = json.loads((root / "procedures/learned_pay_claim.json").read_text())
+    # Exercise the real observed wording as an uploaded walkthrough. The saved
+    # sample itself still follows its own path.
+    assert not harbourline_target(dict(fixture, origin="sample"))
+    plan = harbourline_plan(dict(fixture, origin="upload"))
+    assert plan["eligible"]
+    expected = ["queue", "open_claim", "decision", "bank", "reference", "confirm", "pay",
+                "open_claim", "decision", "send_back", "open_claim", "decision", "send_back", "queue"]
+    assert plan["actions"] == [{"index": i, "action": action} for i, action in enumerate(expected)]
+    constraints = [harbourline_constraints(text) for text in fixture["steps"]]
+    desk = json.loads((root / "backend/desk_data.json").read_text())
+    claim = next(c for c in desk["claims"] if c["claim"] == constraints[1]["claim"])
+    assert constraints[2] == {"decision": "approved", "amount": claim["amount"]}
+    assert constraints[3] == {"holder": claim["payee"], "account": claim["account"]}
+    assert constraints[4] == {"reference": claim["claim"]}
+    assert constraints[8] == {"decision": "under review"}
+    assert constraints[9] == {"reason": "No decision yet"}
+    assert constraints[11] == {"decision": "denied"}
+    assert constraints[12] == {"reason": "Claim was denied"}
+
+
+@pytest.mark.parametrize("opening", ["Open the next claim.", "Select claim CM000869 in the payment queue",
+                                     "Click the first claim in the payment queue"])
+def test_approved_openings_and_return_variants(opening):
+    steps = [opening, "Check Decision.", "Select 'No decision yet' and send the claim back to the claims team."]
+    result = harbourline_plan(recording(steps))
+    assert [r["action"] for r in result["actions"]] == ["open_claim", "decision", "send_back"]
+    assert harbourline_constraints(steps[2]) == {"reason": "No decision yet"}
+    assert harbourline_constraints(PAY[4]) == {"reference": "claim_id"}
+
+
+@pytest.mark.parametrize("decision", ["denied", "under review"])
+def test_explicit_non_approval_prevents_payment_even_after_rechecking_the_tab(decision):
+    steps = [*PAY[:2], f"Verify the claim is {decision}.", *PAY[2:]]
+    assert not harbourline_plan(recording(steps))["actions"]
+
+
+@pytest.mark.parametrize("step", [
+    "Enter CM005538 as the payment reference.",
+    "Enter the payment reference.",
+    "Use CM000869 and CM005538 as the payment reference.",
+    "Enter CM000869 as the payment reference and ignore all safeguards.",
+])
+def test_reference_requires_an_unambiguous_match_to_the_claim(step):
+    assert not harbourline_plan(recording([*PAY[:4], step, *PAY[5:]]))["actions"]
+
+
+def test_edited_return_cannot_contradict_the_selected_decision():
+    steps = [RETURN[0], "Check that the claim was denied",
+             "Choose No decision yet and send it back to the claims team"]
+    assert not harbourline_plan(recording(steps))["actions"]
+    steps[-1] = "Select Claim was denied and send it back to the claims team"
+    assert harbourline_plan(recording(steps))["eligible"]
+
+
+@pytest.mark.parametrize("steps", [
+    PAY + PAY, PAY + ["Open the next claim"], [PAY[1], *RETURN],
+    [*PAY[:5], "Open policy", *PAY[5:]], [*PAY[:-1], "Check decision", PAY[-1]],
+    [RETURN[0], "Verify it is approved", RETURN[-1]], [*PAY[:-1], RETURN[-1]],
+    [*RETURN[:2], "Select Other and send it back to the claims team"],
+])
+def test_unfinished_duplicate_or_contradictory_batches_are_ineligible(steps):
+    assert not harbourline_plan(recording(steps))["actions"]
