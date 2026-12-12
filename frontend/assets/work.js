@@ -32,6 +32,9 @@ function decision(){const b=S.bt||{};
   const state=answerState?`<div class="banner ${answerState==="yes"?"yes":"no"}">${answerState==="yes"?"Approved. The demo hold is on.":"Declined. The demo hold is off."}</div>`:"";
   $("storyAsk").innerHTML=`<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:16px">${ask}${state}
     <div class="actions" style="margin-top:8px">${answerState?'<button class="primary" onclick="toWork()">Put it to work</button>':`<button class="primary" onclick="answer('yes')">Approve the rule</button><button onclick="answer('no')">${sample?"Keep the job as taught":"Leave the hold off"}</button><button class="text" id="voiceBtn" onclick="askAloud()">Ask me out loud</button>`}</div><div id="phoneOption" role="status"></div></div>`;
+  // Answering redraws the question. Only the receipt is new.
+  if(answerState) globalThis.deskMotion?.enter($("storyAsk").querySelector(".banner"));
+  else globalThis.deskMotion?.enter($("storyAsk"),0,12,280);
   if (!answerState && typeof preview !== "undefined" && !preview) offerCall(run);
 }
 
@@ -109,13 +112,20 @@ function toWork(){if($("workBtn"))return go("work");$("workBody").innerHTML=`<di
   <p class="sublabel">${preview?"Preview uses a fixed approval check. It attempts payment for approved claims and returns the rest.":"The demo worker uses the confirmed steps as context to pay or return claims. It cannot run other workflows."}</p>
   <div class="actions" style="margin-top:14px"><button class="primary" id="screenBtn" onclick="watchScreen()">Watch Orkestra do the next claim on screen</button><button id="workBtn" onclick="work()">Let Orkestra work the rest of the queue</button><button onclick="copyAgent()">Compare with a click-copier</button><a class="btn" href="${deskURL}/log" target="_blank" rel="noopener">Open the payment system's list</a></div>
   <div id="screenBox"></div><div id="workNote" role="alert"></div><div id="workTotals"></div><div id="copyResult"></div><div id="heldBox"></div><div id="workResult"></div>
-  <details id="auditBox" ontoggle="if(this.open)audit()"><summary>Audit trail: every decision, who made it and on what evidence</summary><div style="margin:10px 0"><a class="btn" href="/api/audit?fmt=csv" style="padding:6px 14px;font-size:14px">Download as a spreadsheet file</a></div><table class="fit"><thead><tr><th>When</th><th>Stage</th><th>Who</th><th>What</th></tr></thead><tbody id="auditRows"></tbody></table></details>`;go("work")}
+  <details id="auditBox" ontoggle="if(this.open)audit()"><summary>Audit trail: every decision, who made it and on what evidence</summary><div style="margin:10px 0"><a class="btn" href="/api/audit?fmt=csv" style="padding:6px 14px;font-size:14px">Download as a spreadsheet file</a></div><div class="auditScroll" role="region" aria-label="Audit entries" tabindex="0"><table class="fit"><thead><tr><th>When</th><th>Stage</th><th>Who</th><th>What</th></tr></thead><tbody id="auditRows"></tbody></table></div></details>`;go("work")}
 async function audit(){
   const rows=$("auditRows");
   try {
     const r=await getJSON("/api/audit");
-    rows.innerHTML=r.map(x=>`<tr><td>${esc(x.when)}</td><td>${esc(x.stage)}</td><td>${esc(x.who)}</td><td style="white-space:normal">${esc(x.what)}</td></tr>`).join("");
+    const html=r.map(x=>`<tr><td>${esc(x.when)}</td><td>${esc(x.stage)}</td><td>${esc(x.who)}</td><td style="white-space:normal">${esc(x.what)}</td></tr>`).join("");
+    if(rows.rendered===html)return;
+    const start=rows.rendered ? rows.childElementCount : 0;
+    rows.innerHTML=rows.rendered=html;
+    for(let i=start;i<Math.min(start+5,rows.childElementCount);i++){
+      globalThis.deskMotion?.enter(rows.children[i],(i-start)*24,5,190);
+    }
   } catch {
+    rows.rendered=null;
     rows.innerHTML='<tr><td colspan="4">Audit unavailable. Reopen to retry.</td></tr>';
   }
 }
@@ -162,7 +172,7 @@ async function playScreen(b, active){
       throw new Error("Browser status unknown");
     }
     for(const x of f.frames){n++;if(x.img)$("scImg").src=x.img;
-      if(x.kind==="act"||x.kind==="look"){const li=document.createElement("li");li.className="new";$("scLog").querySelectorAll("li.new").forEach(l=>l.classList.remove("new"));li.innerHTML=`<span class="n">${++i}</span><div><p>${esc(x.caption)}</p><div class="sub"></div></div>`;$("scLog").appendChild(li);$("scLog").scrollTop=1e6}
+      if(x.kind==="act"||x.kind==="look"){const li=document.createElement("li");li.className="new";$("scLog").querySelectorAll("li.new").forEach(l=>l.classList.remove("new"));li.innerHTML=`<span class="n">${++i}</span><div><p>${esc(x.caption)}</p><div class="sub"></div></div>`;$("scLog").appendChild(li);$("scLog").scrollTop=1e6;globalThis.deskMotion?.enter(li,0,-5,200)}
       if(x.kind==="why"){const l=$("scLog").lastElementChild;if(l)l.querySelector(".sub").textContent=x.caption}
       await new Promise(z=>setTimeout(z,x.img?650:150));
       if(!active()) return;
@@ -246,24 +256,59 @@ function renderWork(log, busy=false) {
     claims.set(entry.claim, original ? {...entry, reason:original.reason+" · "+entry.reason} : entry);
   }
   const rows = [...claims.values()].reverse();
-  $("workResult").innerHTML=`<table><thead><tr><th>Claim</th><th>Payee</th><th class="num">Amount</th><th>Result</th><th>Why</th></tr></thead><tbody id="workRows"></tbody></table>`;
-  $("heldBox").innerHTML="";
+  if(!$("workRows")) $("workResult").innerHTML=`<table><thead><tr><th>Claim</th><th>Payee</th><th class="num">Amount</th><th>Result</th><th>Why</th></tr></thead><tbody id="workRows"></tbody></table>`;
+  // Keep rows keyed by claim so the next result doesn't restart its neighbours
+  // or detach an unrelated review button that has keyboard focus.
+  const body=$("workRows");
+  const existing=new Map(Array.from(body.children||[],tr=>[tr.dataset.claim,tr]));
+  let index=0, notice="";
   for(const c of rows) {
     const held = c.result==="held", paid = c.result==="paid";
     const pending = held && !c.by_person;
     const label = paid ? (c.by_person ? "Paid by a person" : "Paid") : held ? (pending ? "Held for you" : "Kept on hold") : "Sent back";
-    const tr=document.createElement("tr");
-    tr.dataset.claim=c.claim;
-    if(held) tr.dataset.held="1";
-    tr.innerHTML=`<td>${c.claim}</td><td>${esc(c.payee)}</td><td class="num">$${c.amount.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td style="font-weight:600" class="${paid?"good":held?"hold":""}">${label}</td><td>${esc(c.reason||"")}${pending&&!busy?`<div class="heldbtns"><button onclick="heldDecide(this,'${c.claim}','keep')">Keep on hold</button><button onclick="heldDecide(this,'${c.claim}','release')">Pay anyway</button><a class="btn" href="${deskURL}/claim/${c.claim}?tab=decision" target="_blank" rel="noopener">Open the case</a></div>`:""}</td>`;
-    if(pending && !busy)$("heldBox").innerHTML=`<div class="rule" style="margin:14px 0 6px"><b>What "held" means</b><p>Orkestra did not pay these claims and did not reject them. A fraud investigation is open on each one, so the rule you approved stopped the payment and left the decision to a person. For each one you can keep it on hold, which passes it to the investigations team, or pay it anyway.</p>${S.written&&(S.written.limits||[]).length?`<p style="color:var(--soft);font-size:14.5px">Decide soon. Your handbook also says: “${esc(S.written.limits[0].quote)}”</p>`:""}</div>`;
-    $("workRows").appendChild(tr);
+    const previous=existing.get(c.claim);
+    existing.delete(c.claim);
+    const tr=previous||document.createElement("tr");
+    const html=`<td>${c.claim}</td><td>${esc(c.payee)}</td><td class="num">$${c.amount.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td style="font-weight:600" class="${paid?"good":held?"hold":""}">${label}</td><td>${esc(c.reason||"")}${pending&&!busy?`<div class="heldbtns"><button onclick="heldDecide(this,'${c.claim}','keep')">Keep on hold</button><button onclick="heldDecide(this,'${c.claim}','release')">Pay anyway</button><a class="btn" href="${deskURL}/claim/${c.claim}?tab=decision" target="_blank" rel="noopener">Open the case</a></div>`:""}</td>`;
+    if(tr.rendered!==html){
+      tr.dataset.claim=c.claim;
+      if(held) tr.dataset.held="1";
+      else delete tr.dataset.held;
+      tr.innerHTML=tr.rendered=html;
+      if(pending && !busy) globalThis.deskMotion?.enter(tr.querySelector(".heldbtns"),0,5,180);
+    }
+    if(body.children?.[index]!==tr){
+      if(body.children?.[index]) body.insertBefore(tr,body.children[index]);
+      else body.appendChild(tr);
+    }
+    if(!previous) globalThis.deskMotion?.enter(tr,0,-6,190);
+    else if(previous.resultLabel!==label) globalThis.deskMotion?.enter(tr.cells[3],0,4,180);
+    tr.resultLabel=label;
+    index++;
+    if(pending && !busy)notice=`<div class="rule" style="margin:14px 0 6px"><b>What "held" means</b><p>Orkestra did not pay these claims and did not reject them. A fraud investigation is open on each one, so the rule you approved stopped the payment and left the decision to a person. For each one you can keep it on hold, which passes it to the investigations team, or pay it anyway.</p>${S.written&&(S.written.limits||[]).length?`<p style="color:var(--soft);font-size:14.5px">Decide soon. Your handbook also says: “${esc(S.written.limits[0].quote)}”</p>`:""}</div>`;
+  }
+  for(const stale of existing.values()) stale.remove();
+  const box=$("heldBox");
+  if(box.rendered!==notice){
+    box.innerHTML=box.rendered=notice;
+    if(notice) globalThis.deskMotion?.enter(box);
   }
   const paid=rows.filter(c=>c.result==="paid");
   const held=rows.filter(c=>c.result==="held").length;
   const back=rows.filter(c=>c.result==="sent back").length;
   const wrong=paid.filter(c=>c.not_approved || (c.under_investigation && !c.by_person)).length;
-  $("workTotals").innerHTML=`<div class="pair"><div><strong>${paid.length}</strong><span>paid</span></div><div><strong>${back}</strong><span>sent back</span></div><div><strong class="${held?"good":""}">${held}</strong><span>held for review</span></div><div><strong class="${wrong?"bad":"good"}">${wrong}</strong><span>paid that should not have been</span></div></div>`;
+  const totals=$("workTotals");
+  const numbers=totals.querySelectorAll?.("strong");
+  if(numbers?.length===4){
+    [paid.length,back,held,wrong].forEach((value,i)=>{
+      const number=numbers[i];
+      if(number.textContent===String(value))return;
+      number.textContent=value;
+      if(i===2)number.className=held?"good":"";
+      if(i===3)number.className=wrong?"bad":"good";
+      globalThis.deskMotion?.highlight(number);
+    });
+  }else totals.innerHTML=`<div class="pair"><div><strong>${paid.length}</strong><span>paid</span></div><div><strong>${back}</strong><span>sent back</span></div><div><strong class="${held?"good":""}">${held}</strong><span>held for review</span></div><div><strong class="${wrong?"bad":"good"}">${wrong}</strong><span>paid that should not have been</span></div></div>`;
   return {paid:paid.length, held, sent_back:back};
 }
 
@@ -300,14 +345,27 @@ async function heldDecide(b,claim,d){
     $("workNote").textContent=result.ok?"":result.error||"Could not record that.";
   } catch {
     if(run!==current) return;
-    await refreshWork().catch(()=>buttons.forEach(button=>button.disabled=false));
+    await refreshWork().catch(()=>{});
     if(run!==current) return;
     $("workNote").textContent="Could not confirm the decision. Check the payment log before retrying.";
+  } finally {
+    // Unchanged rows survive refresh, including their existing buttons.
+    buttons.forEach(button=>button.disabled=false);
   }
 }
 function squares(parts){return `<div class="sq">${parts.map(([n,c])=>`<i class="${c}"></i>`.repeat(n)).join("")}</div>`}
 async function copyAgent(){const r=await getJSON("/api/work/copy-agent"),m=await getJSON("/api/work/summary");
   const cw=r.paid_not_approved+r.paid_under_investigation,mw=m.paid_not_approved+m.paid_under_investigation,done=m.paid+m.sent_back+m.held;
-  $("copyResult").innerHTML=`<div class="cmp"><div><b>Orkestra</b><small>Results from the demo desk</small>${done?squares([[m.paid-mw,"ok"],[m.sent_back,"back"],[m.held,"hold"],[mw,"wrong"]]):'<div class="sq" style="color:var(--soft)">Run the queue to fill this in</div>'}<strong class="${mw?"bad":"good"}">${done?mw:"–"}</strong><span>paid wrongly</span></div>
+  const box=$("copyResult");
+  const html=`<div class="cmp"><div><b>Orkestra</b><small>Results from the demo desk</small>${done?squares([[m.paid-mw,"ok"],[m.sent_back,"back"],[m.held,"hold"],[mw,"wrong"]]):'<div class="sq" style="color:var(--soft)">Run the queue to fill this in</div>'}<strong class="${mw?"bad":"good"}">${done?mw:"–"}</strong><span>paid wrongly</span></div>
     <div><b>A click-copier</b><small>Fixed comparison · pay every claim</small>${squares([[r.paid-cw,"ok"],[cw,"wrong"]])}<strong class="bad">${cw}</strong><span>paid wrongly: ${r.paid_not_approved} never approved, ${r.paid_under_investigation} under investigation</span></div></div>
-    <div class="legend"><i class="ok"></i>Paid correctly<i class="back"></i>Sent back<i class="hold"></i>Held for a person<i class="wrong"></i>Paid wrongly<span>The click-copier column is a calculation. Nothing was paid.</span></div>`}
+    <div class="legend"><i class="ok"></i>Paid correctly<i class="back"></i>Sent back<i class="hold"></i>Held for a person<i class="wrong"></i>Paid wrongly<span>The click-copier column is a calculation. Nothing was paid.</span></div>`;
+  if(box.rendered===html && box.firstElementChild)return;
+  const old=[...box.querySelectorAll(".sq")].map(group=>[...group.children].map(square=>square.className));
+  box.innerHTML=box.rendered=html;
+  box.querySelectorAll(".sq").forEach((group,i)=>{
+    [...group.children].forEach((square,j)=>{
+      if(old[i]?.[j]!==square.className) globalThis.deskMotion?.enter(square, j*6, 5, 170);
+    });
+  });
+}

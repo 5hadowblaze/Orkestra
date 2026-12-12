@@ -41,7 +41,7 @@
     stepEl.textContent=`Step ${order.indexOf(p)+1} of ${order.length}`+(nav?" · "+nav.firstChild.textContent:"");
     hintEl.textContent=c.hint;actsEl.textContent="";
     const add=(text,cls,fn)=>{const b=document.createElement("button");b.textContent=text;b.className=cls;b.onclick=fn;actsEl.appendChild(b)};
-    if(c.jump)add(c.label,"primary",()=>c.jump.scrollIntoView({behavior:"smooth",block:"center"}));
+    if(c.jump)add(c.label,"primary",()=>c.jump.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth",block:"center"}));
     else buttons.forEach((real,i)=>add(real.textContent,real.classList.contains("primary")||i===0&&!buttons.some(b=>b.classList.contains("primary"))?"primary":"",()=>real.click()));
   }
   const queue=()=>{if(!queued){queued=true;requestAnimationFrame(update)}};

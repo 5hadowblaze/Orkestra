@@ -17,15 +17,18 @@ const WIRES=[["conductor","reader"],["expert","watcher"],["watcher","conductor"]
 let S,seen=0,run=null,watching=false,answerState=null,learned=null,reached=new Set();
 
 /* ---------- navigation ---------- */
-function go(p){reached.add(p);$("welcome").style.display="none";$("app").classList.add("on");
+function go(p){
+  const page=$("p-"+p), changing=!page.classList.contains("on");
+  reached.add(p);$("welcome").style.display="none";$("app").classList.add("on");
   document.querySelectorAll(".page").forEach(x=>x.classList.toggle("on",x.id==="p-"+p));
   document.querySelectorAll(".side a.nav").forEach(a=>{a.classList.toggle("on",a.dataset.page===p);a.classList.toggle("reached",reached.has(a.dataset.page));if(a.dataset.page===p&&!window.jobName)$("crumb").textContent=a.querySelector("span").firstChild.textContent});
+  if(changing) globalThis.deskMotion?.page(page);
   if(p==="check")requestAnimationFrame(wires)}
 document.querySelectorAll(".side a.nav").forEach(a=>a.onclick=()=>{if(reached.has(a.dataset.page))go(a.dataset.page)});
 /* small loops inside the six cards: a timer, typed speech and numbers that count up, every 7 seconds */
 (function(){if(matchMedia("(prefers-reduced-motion:reduce)").matches){document.querySelectorAll("[data-type]").forEach(e=>e.textContent=e.dataset.type);return}
   const t0=performance.now(),fmt=n=>Math.round(n).toLocaleString("en-US");
-  setInterval(()=>{if($("welcome").style.display==="none")return;const t=((performance.now()-t0)/1000)%7;
+  setInterval(()=>{if($("welcome").style.display==="none"||globalThis.deskMotion?.reduced.matches)return;const t=((performance.now()-t0)/1000)%7;
     document.querySelectorAll("[data-timer]").forEach(e=>{const s=Math.floor(t*6);e.textContent="00:"+String(s).padStart(2,"0")});
     document.querySelectorAll("[data-type]").forEach(e=>{const full=e.dataset.type;e.textContent=full.slice(0,Math.floor(Math.max(0,t-.4)/3.6*full.length))});
     document.querySelectorAll("[data-count]").forEach(e=>{const k=Math.min(1,Math.max(0,(t-.6)/2.2)),v=(1-Math.pow(1-k,3))*+e.dataset.count;e.textContent=(e.dataset.pre||"")+fmt(v)+(e.dataset.post||"")})},80)})();
@@ -45,6 +48,6 @@ document.querySelectorAll(".side a.nav").forEach(a=>a.onclick=()=>{if(reached.ha
     $("heroCap").innerHTML=k<STEPS.length?STEPS[k][1]:"<b>Example complete</b> Demo queue processed";
     $("heroChip").textContent=k>=STEPS.length?"Done":k===4?"Waiting for you":"Running"}
   let k=still?2:0;draw(k);if(still)return;
-  setInterval(()=>{if($("welcome").style.display==="none")return;k=k>=STEPS.length+1?0:k+1;draw(Math.min(k,STEPS.length))},2100)})();
+  setInterval(()=>{if($("welcome").style.display==="none"||globalThis.deskMotion?.reduced.matches)return;k=k>=STEPS.length+1?0:k+1;draw(Math.min(k,STEPS.length))},2100)})();
 $("tryBtn").onclick=()=>{go("teach");scrollTo(0,0)};
 function status(on,text){$("status").className="status"+(on?" on":"");$("statusText").textContent=text}
