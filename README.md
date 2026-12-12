@@ -94,10 +94,20 @@ For graph-backed checks, use the live setup and run `python -m pytest -q -rs`. S
 
 This is a single-session hackathon demo with in-memory state and a simulated payment system. Use only a team-controlled instance. Do not connect it to real payments or real customer records.
 
-## Automatic PR merges
+## Team branches
 
-Open a PR to `main` from a branch in this repo with a team write account. The [merge workflow](.github/workflows/merge.yml) queues ready PRs one at a time. Keep work in draft or add the `hold` label to pause. Mark it ready or remove the label to queue it again. Forks, changes to workflows or the merge helper, and outstanding requests for changes need human review.
+`main` is the default branch and the source for the single private Modal demo. Use `staging` to combine and rehearse changes locally. Both branches run Team checks. Pushing or merging does not deploy anything.
 
-The queue runs Python and Node tests against the combined files and waits for existing PR checks. For adjacent line replacements it can push a merge commit to the source branch preserving both edits. Fetch before continuing work. For competing edits, agree on the result with the other author, merge `origin/main` into the PR branch and push the resolution. To retry after a check or review clears, choose **Actions → Merge team PR → Run workflow**, select `main` and enter the PR number.
+Start a task with `git fetch origin` and `git switch --no-track -c feat/my-task origin/staging`. Use a unique branch name. Push it with `git push -u origin HEAD` and open a PR with `gh pr create --base staging --draft`.
+
+To release, review a PR from `staging` to `main`, check both preview decisions and wait for Team checks. A maintainer merges it with a merge commit. Deployment requires a separate confirmed manual workflow run on the latest `main`.
+
+### Automatic PR merges into staging
+
+Team members with write access can queue a PR from a task branch in this repository. The [merge workflow](.github/workflows/merge.yml) queues ready PRs one at a time. Keep work in draft or add the `hold` label to pause. Mark it ready or remove the label to queue it again. Forks, changes to workflows or the merge helper, and outstanding requests for changes need human review.
+
+GitHub skips ordinary PR events when a branch already conflicts. A scheduled scan looks for new or updated conflicts every ten minutes. Use **Run workflow** to queue one immediately.
+
+The queue runs Python and Node tests against the combined files and waits for existing PR checks. For adjacent line replacements it can push a merge commit to the source branch preserving both edits. Fetch before continuing work. For competing edits, agree on the result with the other author, merge `origin/staging` into the PR branch and push the resolution. To retry after a check or review clears, choose **Actions → Merge team PR → Run workflow**, select `staging` and enter the PR number.
 
 The built-in Actions token merges the PR. Its push does not trigger the separate deployment workflow. No personal token or sponsor credentials are required.

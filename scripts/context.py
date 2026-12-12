@@ -42,7 +42,10 @@ def main():
         print("\nRemote branches at last fetch\n" + (git("for-each-ref", "--sort=-committerdate",
               "--count=10", "--format=%(refname:short) %(objectname:short) %(subject)",
               "refs/remotes/origin/") or "No remote refs."))
-        base = git("symbolic-ref", "--short", "refs/remotes/origin/HEAD") or "origin/main"
+        base = "origin/staging" if git("rev-parse", "--verify", "origin/staging") else "origin/main"
+        if base == "origin/staging" and git("rev-parse", "--verify", "origin/main"):
+            ahead = git("rev-list", "--count", "origin/main..origin/staging")
+            print(f"\nStaging commits awaiting promotion to main: {ahead}")
         if git("rev-parse", "--verify", base):
             print(f"\nIncoming from {base}\n" + (git("log", "-6", "--oneline", "HEAD.." + base) or "None"))
             print("\nBranch changes\n" + (git("diff", "--name-status", base + "...HEAD") or "None"))
