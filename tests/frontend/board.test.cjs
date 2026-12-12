@@ -5,14 +5,14 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-function page(preview = false) {
+function page(preview = false, learned = null) {
   const nodes = {};
   const story = [];
   const context = vm.createContext({
     $: id => nodes[id] ??= {appendChild() {}, children: [], querySelector: () => ({})},
     document: {createElement: () => ({})},
     setInterval() {}, addEventListener() {}, cap: String, esc: s => String(s).replaceAll("<","&lt;"),
-    preview, run: 1, learned: null, answerState: null
+    preview, run: 1, learned, answerState: null, deskURL:"https://desk.invalid", go() {}
   });
   const source = ["check", "work"].map(name =>
     fs.readFileSync(path.join(__dirname, "../../frontend/assets/" + name + ".js"), "utf8")
@@ -29,7 +29,13 @@ function page(preview = false) {
     emit("questioner","question","Approve?",{plain:"Approve?",...evidence});
     return nodes.storyAsk.innerHTML;
   }
-  return {emit, ask, story, nodes};
+  function desk(choice){
+    context.answerState=choice;
+    context.$=id=>id==="workBtn"?null:nodes[id];
+    context.toWork();
+    return nodes.workBody.innerHTML;
+  }
+  return {emit, ask, story, nodes, desk};
 }
 
 function board() {
@@ -185,7 +191,7 @@ test("an unavailable handbook is distinct from a check without a handbook", () =
 });
 
 test("preview identifies the sample, one simulated proposal and simulated payments", () => {
-  const {emit, story, ask, nodes} = page(true);
+  const {emit, story, ask, nodes} = page(true,{origin:"sample"});
   emit("watcher","steps","Loaded the sample job.",{steps:["Check", "Pay"]});
   emit("conductor","decision","Before doing the job, check historical cases.");
   emit("explorer","history","Simulated history of 100 payments.",{total:100,flagged:4,amount:1200});
@@ -199,4 +205,37 @@ test("preview identifies the sample, one simulated proposal and simulated paymen
   assert.match(html,/Simulated payment history/);
   assert.match(nodes.guessRows.innerHTML,/Detective 1.*Chosen/);
   assert.doesNotMatch(story.join(" ") + html,/your recording|five detectives|company's systems|real records|you never opened/i);
+});
+
+test("an inventory recording cannot make the demo look like an inventory worker", () => {
+  for(const [origin,label] of [["recording","Your recording"],["upload","Your uploaded video"],["unknown","Confirmed walkthrough"]]){
+    const {emit,story,ask,desk}=page(false,{origin,job:"Restock inventory",rules_said:["Order more stock."]});
+    emit("watcher","steps","Loaded",{steps:["Count stock"]});
+    emit("code","selftest","The job as taught would repeat all 4 flagged records.");
+    const html=ask({plain:"Should I order stock?",if_yes:"Order stock now."});
+    assert.ok(story.join(" ").includes(label));
+    assert.match(story.join(" "),/Demo baseline.*assumes/);
+    assert.ok(html.includes(label));
+    assert.match(html,/fictional Harbourline payments/);
+    assert.match(html,/fixed investigation hold/);
+    assert.match(html,/Leave the hold off/);
+    const work=desk("no");
+    assert.match(work,/investigation hold is off/);
+    assert.match(work,/confirmed steps as context/);
+    assert.doesNotMatch(html+work+story.join(" "),/stock|as taught|sample walkthrough|would repeat all/i);
+  }
+});
+
+test("saved walkthroughs stay distinct from recording and from preview execution",()=>{
+  for(const preview of [false,true]){
+    const {ask,desk}=page(preview,{origin:"sample",rules_said:["Pay approved claims."]});
+    const html=ask();
+    assert.match(html,/Saved sample walkthrough.*Pay approved claims/);
+    assert.match(html,/Keep the job as taught/);
+    assert.match(html,preview?/Simulated payment history/:/Harbourline claims dataset/);
+    const work=desk("yes");
+    assert.match(work,/Open investigations pause demo payments/);
+    assert.match(work,preview?/fixed approval check/:/confirmed steps as context/);
+  }
+  assert.doesNotMatch(page(true,{origin:"upload"}).ask(),/Saved sample/);
 });

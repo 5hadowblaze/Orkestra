@@ -1,8 +1,17 @@
 /* ---------- 3. the agents ---------- */
+function walkthroughSource(){
+  // Legacy sample responses only included a source label. This affects presentation alone.
+  const origin=learned?.origin;
+  if(origin==="sample"||(!origin&&learned?.source==="a recording saved earlier")){
+    return {label:"Saved sample walkthrough",sample:true};
+  }
+  const label=origin==="upload"?"Your uploaded video":origin==="recording"?"Your recording":"Confirmed walkthrough";
+  return {label,sample:false};
+}
 function build(){const map=$("map");map.querySelectorAll(".node").forEach(n=>n.remove());
   if(preview)$("guessRows").closest(".panel").querySelector("p").textContent="This preview shows one simulated proposal and its score on simulated payments.";
   for(const [k,[x,y,name,role,cls,n]] of Object.entries(NODES)){const d=document.createElement("div");d.className="node hid "+(cls||"");d.id="n-"+k;d.style.left=x+"%";d.style.top=y+"%";
-    d.innerHTML=`<b>${name}</b><small>${role}</small>`+(n?`<div class="pips" id="pips-${k}">${"<i></i>".repeat(n)}</div>`:"")+`<div class="st" id="st-${k}"></div>`;map.appendChild(d)}
+    d.innerHTML=`<b>${name}</b><small>${k==="watcher"?walkthroughSource().label:role}</small>`+(n?`<div class="pips" id="pips-${k}">${"<i></i>".repeat(n)}</div>`:"")+`<div class="st" id="st-${k}"></div>`;map.appendChild(d)}
   $("wires").innerHTML=""}
 function wires(){const box=$("map").getBoundingClientRect();if(!box.width)return;
   const vis=k=>!$("n-"+k).classList.contains("hid"),c=k=>{const r=$("n-"+k).getBoundingClientRect();return [r.left-box.left+r.width/2,r.top-box.top+r.height/2]};
@@ -51,10 +60,10 @@ function apply(e){
   const d=+(e.agent.match(/^detective (\d)/)||[])[1];
   if(e.kind==="error"){S.stopReason=e.text;lit("conductor","Stopped");tell(`<strong>Conductor</strong> stopped the run.`,esc(e.text))}
   if(e.kind==="steps"){lit("watcher",`Handed over ${e.steps.length} steps`,true);wire("expert","watcher");wire("watcher","conductor");
-    tell(`<strong>Watcher</strong> handed the conductor ${e.steps.length} confirmed steps from the ${preview?"sample ":""}walkthrough.`)}
+    tell(`<strong>${walkthroughSource().label}</strong> · ${e.steps.length} confirmed steps. The demo uses a fixed claims dataset.`)}
   if(e.agent==="conductor"&&e.kind==="decision"){const r=e.text.match(/^Round (\d+)/);
     if(/^(No usable guess|No guess caught|Nothing was flagged)/.test(e.text))S.stopReason=e.text;
-    if(/^Before doing/.test(e.text)){lit("conductor","Test it on history first");wire("conductor","explorer");tell(`<strong>Conductor</strong> asked for a check against ${preview?"simulated":"past"} payments.`)}
+    if(/^Before doing/.test(e.text)){lit("conductor","Test it on history first");wire("conductor","explorer");tell(`<strong>Conductor</strong> asked for a check against ${preview?"simulated":"Harbourline"} payments.`)}
     else if(r){S.round=+r[1];lit("conductor",`Looking for patterns, round ${r[1]}`);wire("conductor","detectives");
       for(const p of $("pips-detectives").children)p.className="think";
       $("st-detectives").textContent="Thinking";
@@ -66,9 +75,9 @@ function apply(e){
       lit("conductor","No stress test completed");
       tell("<strong>Conductor</strong> could not stress-test this version of the rule.",esc(e.text))}}
   if(e.kind==="history"){S.total=e.total;S.flagged=e.flagged;S.amount=e.amount;lit("explorer",`Found ${e.total.toLocaleString()}`,true);wire("explorer","records");
-    tell(`<strong>Explorer</strong> found ${e.flagged} flagged payments among ${e.total.toLocaleString()} ${preview?"simulated":"past"} records.`)}
-  if(e.kind==="selftest"){lit("scoring","Checked the job as taught");wire("scoring","records");
-    tell(`<strong>Scoring code</strong> checked the job as you taught it: an agent that copies it would repeat all ${S.flagged} flagged records.`)}
+    tell(`<strong>Explorer</strong> found ${e.flagged} flagged payments among ${e.total.toLocaleString()} ${preview?"simulated":"Harbourline"} records.`)}
+  if(e.kind==="selftest"){lit("scoring","Set the comparison baseline");wire("scoring","records");
+    tell(`<strong>Demo baseline</strong> assumes all ${S.flagged} flagged payments would go through without an investigation hold.`)}
   if(d&&e.kind==="guess"){appear("detectives");S.guesses[d]={d,round:S.round,why:e.why||e.text,condition:e.condition};pip("detectives",d-1,"ok")}
   if(d&&["late","rejected","repeat"].includes(e.kind)){pip("detectives",d-1,"out");
     S.rows.push({round:S.round,d,why:{late:"Too slow, left out of this round",rejected:"No usable reply",repeat:"Repeated an earlier guess, skipped"}[e.kind],stopped:null});guesses()}
@@ -91,7 +100,7 @@ function apply(e){
   const dr=e.agent==="conductor"&&e.text.match(/^Duel round (\d+): (\d+) attackers design/);
   if(dr){S.duel=+dr[1];S.roundWon=0;S.roundCases=0;appear("attackers");lit("conductor",`Asked the attackers, round ${dr[1]}`);wire("conductor","attackers");for(let i=0;i<5;i++)pip("attackers",i,"think");$("st-attackers").textContent="Designing attacks";
     const li=tell(`<strong>Attackers against the rule</strong>, round ${S.duel}${S.duel>1?", after the repair":""}`,"");
-    li.querySelector(".sub").innerHTML=`<div class="duel">${[1,2,3,4,5].map(i=>`<div class="drow" id="du-${S.duel}-${i}"><i></i><span>Attacker ${i} is designing a case</span><b></b></div>`).join("")}</div><div style="margin-top:6px">Planted on a safe copy. Your real records are untouched.</div>`}
+    li.querySelector(".sub").innerHTML=`<div class="duel">${[1,2,3,4,5].map(i=>`<div class="drow" id="du-${S.duel}-${i}"><i></i><span>Attacker ${i} is designing a case</span><b></b></div>`).join("")}</div><div style="margin-top:6px">Test cases run on a copy of the fictional claims data.</div>`}
   const de=e.agent==="conductor"&&e.text.match(/^Duel round (\d+): (\d+) of/);
   if(de){lit("conductor",+de[2]?"Sent the rule back to the fixer":"Finished this round");if(+de[2])wire("conductor","fixer");
     tell(+de[2]?`<strong>Conductor</strong> sent the rule back to the fixer after ${de[2]} ${+de[2]===1?"attacker":"attackers"} found errors.`:
