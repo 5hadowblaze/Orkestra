@@ -8,7 +8,7 @@ const modeMessages = {
   unconfirmed: ["AI unconfirmed", "This check ended without a usable live proposal."],
   stopped: ["Check stopped", "See the activity feed for details."],
   scripted: ["Scripted mode", "Agents use prewritten replies. Code still checks the records."],
-  preview: ["Local preview", "Agent activity and results are simulated."],
+  preview: [document.documentElement?.dataset?.staging === "1" ? "Staging preview" : "Local preview", "Agent activity and results are simulated."],
   unknown: ["Mode unknown", "Couldn’t verify the agent mode."]
 };
 

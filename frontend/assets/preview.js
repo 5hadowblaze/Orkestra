@@ -1,5 +1,5 @@
 // Local shortcuts only. Never trigger the live run or choose a human answer.
-if (preview) {
+if (preview && globalThis.document?.documentElement?.dataset.staging !== "1") {
   const start = new URLSearchParams(location.search).get("start");
   if (["teach", "check", "work"].includes(start)) {
     openPreview(start).catch(error => {
