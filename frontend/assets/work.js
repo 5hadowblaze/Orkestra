@@ -1,12 +1,29 @@
 function decision(){const b=S.bt||{};
   const never=((learned&&learned.visible_but_never_opened)||[]).filter(x=>/investig|fraud|siu/i.test(x));
-  const cond=S.rule&&/^Hold .* when /.test(S.rule)?S.rule.replace(/^Hold .*? when /,"").replace(/\.$/,""):"";
+  const missed=S.bt?Number(b.flagged)-Number(b.stopped):null;
+  const coverage=missed===null?"Backtest totals unavailable.":
+    `The rule would have caught ${b.stopped} of ${b.flagged} flagged payments and missed ${missed}.`;
+  const unresolved=S.unresolved??S.roundWon;
+  let stress="No stress test completed.";
+  if(unresolved){
+    stress=`<strong class="bad">Unresolved failures</strong> · ${unresolved} ${unresolved===1?"attacker":"attackers"} found errors.`;
+    if(S.roundWon&&S.failedExample)stress+="<br>"+esc(S.failedExample);
+  }else if(S.duelVerified){
+    stress="Stress test verified. No unresolved failures.";
+  }else if(S.repaired){
+    stress="The repair remains unverified. Earlier failures may still apply.";
+  }else if(S.roundCases){
+    stress=`The last round tested ${S.roundCases} ${S.roundCases===1?"case":"cases"}. Full stress test unverified.`;
+  }
+  const passage=q=>`“${esc(q.quote)}”${q.heading?" <i>"+esc(q.heading)+"</i>":""}`;
   const why=`<div class="why"><b>Why I am asking</b>
-    <p><span>What you taught me</span>${esc(((learned&&learned.rules_said)||[])[0]||"Pay the claim once the steps are done.")}${never.length?` You never opened ${esc(never.join(" or "))}.`:""}</p>
-    <p><span>What your history shows</span>${S.flagged??"Some"} past payments${S.amount?`, worth $${Math.round(S.amount).toLocaleString()},`:""} were later flagged by the company.${cond?` In every one, ${esc(cond)}.`:""} Doing the job exactly as taught would repeat them.</p>
-    ${S.written?`<p><span>What your written rules say${S.written.via?" (read with "+esc(S.written.via)+")":""}</span>${(S.written.same||[]).length?S.written.same.map(q=>`“${esc(q.quote)}”${q.heading?" <i>"+esc(q.heading)+"</i>":""}`).join("<br>")+"<br>So the rule already exists on paper. The past payments broke it, and the job as you taught it would too.":"No matching passage was verified."}
-      ${(S.written.limits||[]).length?"<br>Keep in mind: "+S.written.limits.map(q=>`“${esc(q.quote)}”${q.why?" "+esc(q.why):""}`).join("<br>"):""}</p>`:""}
-    <p><span>What I suggest</span>One extra check before paying. Everything else stays as you taught it.</p></div>`;
+    <p><span>${preview?"Sample walkthrough":"Confirmed walkthrough"}</span>${esc(learned?.rules_said?.[0]||"No spoken rule was recorded.")}${never.length?` The walkthrough skipped ${esc(never.join(" or "))}.`:""}</p>
+    <p><span>${preview?"Simulated payment history":"Payment history"}</span>${S.amount?`Flagged payments totalled $${Math.round(S.amount).toLocaleString()}. `:""}${coverage}</p>
+    <p><span>Stress tests</span>${stress}</p>
+    ${S.written?`<p><span>Handbook evidence · ${esc(S.written.via)}</span>${S.written.same?.length?S.written.same.map(passage).join("<br>"):"No matching passage was verified."}
+      ${S.written.limits?.length?"<br>Limits to consider<br>"+S.written.limits.map(passage).join("<br>"):""}</p>`
+      :S.written===null?"<p><span>Handbook unavailable</span>The Reader could not verify the handbook.</p>":""}
+    <p><span>What I suggest</span>Add one check before paying. Keep the other steps as confirmed.</p></div>`;
   const ask=why+`<h2 style="margin-top:14px">${esc(S.plain||(S.rule&&/^Hold /.test(S.rule)?"Should I h"+S.rule.slice(1).replace(/\.$/,"")+"?":"Should I change how I do this job?"))}</h2>
    ${S.ifYes||S.ifNo?`<p style="margin:8px 0 0;font-size:14.5px;color:var(--soft)">${S.ifYes?"<b style='color:var(--ink);font-weight:500'>If you say yes:</b> "+esc(S.ifYes)+"<br>":""}${S.ifNo?"<b style='color:var(--ink);font-weight:500'>If you say no:</b> "+esc(S.ifNo):""}</p>`:""}
    <div class="pair"><div><strong class="${b.stopped!==undefined&&b.stopped===b.flagged?"good":""}">${b.stopped??"?"} of ${b.flagged??"?"}</strong><span>flagged records it would have held</span></div>

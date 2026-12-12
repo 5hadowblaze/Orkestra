@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import sys
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, wait
 
 from . import attack, redteam
@@ -137,7 +138,8 @@ def useful_now(scored: list) -> bool:
     return any(c.stopped > 0 for c in scored)
 
 
-def run(procedure: dict, finding: str, model=None, board: Board | None = None, desk: str | None = None) -> dict:
+def run(procedure: dict, finding: str, model=None, board: Board | None = None, desk: str | None = None, *,
+        validate_proposal: Callable[[Condition], None] | None = None) -> dict:
     t0, model, board = time.time(), model or ScriptedModel(), board or Board()
     g = Graph(procedure["company"])
     record, date = procedure["record"], procedure["date"]
@@ -267,6 +269,8 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
             say("code", "combine", f"Could not combine guesses ({str(exc)[:80]}).")
     top = max(useful, key=lambda c: (balance(c), -c.wrongly_blocked))
     say("conductor", "decision", f"Best guess after {rnd} round(s): {top.words()}.")
+    if validate_proposal is not None:
+        validate_proposal(top)
 
     # -- fixer and the duel --------------------------------------------------------------------------
     rule = to_rule(top, record, date, rep.control)

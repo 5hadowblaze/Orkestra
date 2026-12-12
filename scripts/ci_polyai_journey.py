@@ -14,7 +14,9 @@ CALL = "/api/question/call"
 QUESTION = "Should I hold claims with open investigations?"
 
 
-def investigate(procedure, finding, model, board):
+def investigate(procedure, finding, model, board, *, validate_proposal):
+    from orkestra.discover import Condition
+    validate_proposal(Condition(("Claim", "SIUInvestigation"), "open", "opened_date", "closed_date"))
     board.post("questioner", "question", QUESTION, plain=QUESTION)
     return {"question": QUESTION}
 
