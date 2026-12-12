@@ -35,7 +35,7 @@ window.OrkestraClarification = (() => {
       speechSynthesis.cancel();
     }
   }
-  function ring() {
+  function cue(notes) {
     if (muted || audio?.state !== "running") return;
     const start = audio.currentTime;
     output = audio.createGain();
@@ -53,24 +53,70 @@ window.OrkestraClarification = (() => {
       tone.start(t);
       tone.stop(t + duration);
     }
-    // A high double tap, then three soft, separated arpeggios.
-    note(0, 1175, .22, .046);
-    note(.105, 1568, .36, .038);
-    for (const beat of [.72, 3.32, 5.92]) {
-      [523, 659, 784, 659].forEach((hz, i) => note(beat + i * .155, hz, .62, .07));
-    }
+    notes(note);
   }
-  function speak(question) {
-    if (muted || !window.speechSynthesis) return;
+  function ring() {
+    cue(note => {
+      // A high double tap, then three soft, separated arpeggios.
+      note(0, 1175, .22, .046);
+      note(.105, 1568, .36, .038);
+      for (const beat of [.72, 3.32, 5.92]) {
+        [523, 659, 784, 659].forEach((hz, i) => note(beat + i * .155, hz, .62, .07));
+      }
+    });
+  }
+  function speak(question, unavailable = () => {}) {
+    if (muted) return;
+    if (!window.speechSynthesis) return unavailable();
     const voices = speechSynthesis.getVoices().filter(v => v.localService && /^en[-_]/i.test(v.lang));
     const voice = voices.find(v => v.lang === "en-GB") || voices[0];
-    if (!voice) return;
+    if (!voice) return unavailable();
     const line = new SpeechSynthesisUtterance(question);
     line.voice = voice;
     line.lang = voice.lang;
-    line.onend = line.onerror = () => { if (speech === line) speech = null; };
+    line.onend = () => { if (speech === line) speech = null; };
+    line.onerror = () => {
+      if (speech !== line) return;
+      speech = null;
+      unavailable();
+    };
     speech = line;
-    speechSynthesis.speak(line);
+    try { speechSynthesis.speak(line); } catch { line.onerror(); }
+  }
+
+  // Only a confirmed voice answer gets an affirmative acknowledgement.
+  let dismissReceipt;
+  function receipt(choice) {
+    const page = document.querySelector("#p-check.on");
+    if (!page || document.hidden || active) return;
+    dismissReceipt?.();
+    const text = choice === "yes"
+      ? "The investigation hold is on. The queue is still paused."
+      : choice === "no" ? "The investigation hold is off. The queue is still paused."
+      : "I couldn't confirm your decision. Please check the screen.";
+    const notice = document.createElement("aside");
+    notice.id = "clarificationToast";
+    notice.innerHTML = '<div role="status"></div><button aria-label="Dismiss voice update">×</button>';
+    document.body.append(notice);
+    notice.firstChild.textContent = text;
+    const observer = new MutationObserver(() => {
+      if (!page.classList.contains("on") || !document.querySelector("#storyAsk h2")) dismiss();
+    });
+    function dismiss() {
+      clearTimeout(timer);
+      observer.disconnect();
+      notice.remove();
+      quiet();
+      dismissReceipt = null;
+    }
+    const timer = setTimeout(dismiss, 7500);
+    observer.observe(page, {attributes:true, attributeFilter:["class"]});
+    observer.observe(document.getElementById("storyAsk"), {childList:true});
+    dismissReceipt = notice.lastChild.onclick = dismiss;
+    speak(text, () => cue(note => {
+      const pitches = choice === "yes" ? [523,784] : choice === "no" ? [784,523] : [392,392];
+      pitches.forEach((hz,i) => note(i * .2, hz, .4, .06));
+    }));
   }
 
   async function offerVoice({run, question, isCurrent}, card, signal) {
@@ -142,6 +188,7 @@ window.OrkestraClarification = (() => {
     `<g fill="${color}" transform="rotate(${i*90} 20 20)"><rect x="1" y="11" width="18" height="8" rx="4"/><path d="M19 9h-4a4 4 0 1 1 4-4z"/></g>`).join("")}</svg>`;
 
   function close() {
+    dismissReceipt?.();
     if (!active) return;
     const {card, toast, space, events, resize, observer, timer} = active;
     active = null;
@@ -275,7 +322,7 @@ window.OrkestraClarification = (() => {
 
   addEventListener("pagehide", close);
   document.addEventListener("visibilitychange", () => { if (document.hidden) close(); });
-  return {close, show(options) {
+  return {close, receipt, show(options) {
     // Serialise simultaneous tabs where available. Storage contains no transcript.
     const show = () => present(options);
     if (navigator.locks) navigator.locks.request("orkestra.clarification", show).catch(() => {});

@@ -194,6 +194,7 @@ function apply(e){
     // A new round need not have replayed the earlier failures. Only the backend knows.
     S.unresolved=Number.isInteger(e.attacker_wins)&&e.attacker_wins>=0?e.attacker_wins:null;
     S.duelVerified=e.duel_verified===true&&S.unresolved===0;
+    S.voiceContext=e.voice_context;
     S.question=e.text;S.plain=e.plain;S.ifYes=e.if_yes;S.ifNo=e.if_no;lit("questioner","Waiting for your answer");wire("conductor","questioner");wire("questioner","expert");
     tell(`<strong>Questioner</strong> is asking you whether to switch the rule on.`);decision()}
 }

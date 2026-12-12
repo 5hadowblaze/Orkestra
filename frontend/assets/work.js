@@ -84,36 +84,41 @@ async function offerCall(currentRun, readAloud = false) {
     box.textContent = fallback;
   }
 }
-// Replay the current question locally. Speech alone never submits an answer.
+// A replay alone never authorises microphone access.
 function askAloud(){
   if (!answerState && !S.answering) offerCall(run, true);
 }
 
-async function answer(d){
-  if(answerState || S.answering) return;
-  const current = run;
+async function answer(d, spoken = false){
+  if(answerState || S.answering || !["yes", "no"].includes(d)) return;
+  const current = run, state = S;
+  const by = spoken ? "expert, by voice in the app" : "expert, in the app";
   S.answering = true;
   globalThis.OrkestraClarification?.close();
   const buttons = $("storyAsk").querySelectorAll("button");
   buttons.forEach(button => button.disabled = true);
   try {
-    const r = await post("/api/answer", {run:current, decision:d, by:"expert, in the app"});
-    if(current !== run) return;
-    if(!r.ok || r.rule_on !== (d === "yes")) throw new Error(r.error || "Check the rule at the payment desk.");
+    const r = await post("/api/answer", {run:current, decision:d, by});
+    if(current !== run || state !== S) return;
+    if(r.ok !== true || r.rule_on !== (d === "yes") || (spoken && r.decision !== d)) {
+      throw new Error(r.error || "Check the rule at the payment desk.");
+    }
   } catch(err) {
-    if(current !== run) return;
+    if(current !== run || state !== S) return;
     // A lost reply may follow a successful write. Only resume the recorded decision.
     const board = await getJSON("/api/board").catch(() => null);
-    if(current !== run) return;
-    if(board?.run !== current || board.answer?.decision !== d) {
+    if(current !== run || state !== S) return;
+    if(board?.run !== current || board.answer?.decision !== d || (spoken && board.answer.by !== by)) {
       S.answering = false;
       buttons.forEach(button => button.disabled = false);
       tell("<strong>Could not confirm your decision.</strong>",esc(err.message));
+      if (spoken) globalThis.OrkestraClarification?.receipt(null);
       return;
     }
   }
   S.answered=true;watching=false;status(false,"Agents finished");answerState=d;
   tell(`<strong>You</strong> ${d==="yes"?"enabled the demo investigation hold.":"left the demo investigation hold off."}`);decision();
+  if (spoken) globalThis.OrkestraClarification?.receipt(d);
   if(d==="yes"){lit("questioner","You said yes",true);wire("questioner","worker");$("st-worker").textContent="Ready, with the rule"}else{lit("questioner","You said no");appear("worker");$("st-worker").textContent="Ready, hold off"}}
 function toWork(){if($("workBtn"))return go("work");$("workBody").innerHTML=`<div class="banner ${answerState==="yes"?"yes":"no"}" style="margin-top:0">${answerState==="yes"?"Open investigations pause demo payments for review.":"The investigation hold is off. Approved claims may be paid during an investigation."}</div>
   <p class="sublabel">${preview?"Preview uses a fixed approval check. It attempts payment for approved claims and returns the rest.":"The demo worker uses the confirmed steps as context to pay or return claims. It cannot run other workflows."}</p>
