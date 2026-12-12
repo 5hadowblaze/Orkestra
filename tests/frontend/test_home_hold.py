@@ -114,3 +114,76 @@ def test_hold_loads_once_before_release(browser, method):
     assert page.locator("#p-learned").is_visible()
     assert writes == ["/api/saved-recording"]
     page.close()
+
+
+@pytest.mark.parametrize("interruption", [
+    "move", "leave", "scroll", "blur", "pointercancel", "lostpointercapture",
+    "pagehide", "visibilitychange", "second pointer", "keyboard blur", "Escape",
+])
+def test_interrupted_hold_never_opens_teach(browser, interruption):
+    page, button, writes = home(browser)
+    x, y = centre(button)
+    keyboard = interruption in ("keyboard blur", "Escape")
+    if keyboard:
+        button.focus()
+        page.keyboard.down("Enter")
+        if interruption == "keyboard blur":
+            button.blur()
+        else:
+            page.keyboard.press("Escape")
+    else:
+        page.mouse.move(x, y)
+        page.mouse.down()
+        if interruption == "move":
+            page.mouse.move(x - 15, y)
+        elif interruption == "leave":
+            page.mouse.move(x - 120, y)
+            page.mouse.move(x, y)
+        elif interruption == "scroll":
+            page.evaluate("window.scrollBy(0, 20)")
+        elif interruption == "second pointer":
+            button.dispatch_event("pointerdown", {"pointerId": 73, "isPrimary": False})
+        elif interruption in ("pointercancel", "lostpointercapture"):
+            button.dispatch_event(interruption)
+        elif interruption == "visibilitychange":
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        else:
+            page.evaluate("event => window.dispatchEvent(new Event(event))", interruption)
+    page.wait_for_timeout(750)
+    if keyboard:
+        page.keyboard.up("Enter")
+    else:
+        page.mouse.up()
+    assert button.is_visible() and not writes
+    button.click()
+    pw.expect(page.locator("#p-teach")).to_be_visible()
+    assert not writes
+    page.close()
+
+
+def test_touch_scroll_and_delayed_click(browser):
+    page, button, writes = home(browser, mobile=True, staging=True)
+    assert button.evaluate("el => !el.dispatchEvent(new MouseEvent('contextmenu', {cancelable:true}))")
+    cdp = page.context.new_cdp_session(page)
+    x, y = centre(button)
+
+    def touch(kind, points):
+        cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+
+    touch("touchStart", [{"x": x, "y": y}])
+    touch("touchMove", [{"x": x, "y": y - 55}])
+    touch("touchEnd", [])
+    page.wait_for_timeout(750)
+    assert button.is_visible() and not writes
+    page.evaluate("scrollTo(0,0)")
+    button.scroll_into_view_if_needed()
+    page.wait_for_timeout(100)
+    x, y = centre(button)
+    touch("touchStart", [{"x": x, "y": y}])
+    pw.expect(page.locator("#p-learned")).to_be_visible()
+    touch("touchEnd", [])
+    # A delayed compatibility click must not approve the newly revealed steps.
+    page.locator("#okBtn").dispatch_event("click", {"detail": 1})
+    assert writes == ["/api/saved-recording"]
+    assert page.locator("#okBtn").is_enabled()
+    page.close()
