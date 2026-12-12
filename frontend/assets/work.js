@@ -47,6 +47,7 @@ async function offerCall(currentRun, readAloud = false) {
     if (run !== currentRun || answerState || !box.isConnected) return;
     const waiting = q.run === currentRun && q.waiting === true;
     if (waiting && q.question && globalThis.OrkestraClarification && q.question === S.question) {
+      status(false, "Waiting for your answer");
       const question = $("storyAsk").querySelector("h2").textContent;
       const isCurrent = () => run === currentRun && !answerState && !S.answering && S.question === q.question &&
         $("p-check").classList.contains("on") && $("storyAsk").querySelector("h2")?.textContent === question;

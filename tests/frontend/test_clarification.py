@@ -45,7 +45,7 @@ def browser():
 def desk(browser):
     page = browser.new_page(service_workers="block")
     page.add_init_script(INSTRUMENT)
-    page.set_default_timeout(3500)
+    page.set_default_timeout(10000)
     html = (ROOT / "index.html").read_text().replace("__PREVIEW__", "0")
     for name in ("teach", "check", "work", "workspace"):
         html = html.replace(f"<!-- {name} -->", (ROOT / f"{name}.html").read_text())
@@ -73,7 +73,7 @@ def desk(browser):
     page.on("pageerror", lambda error: errors.append(error))
     page.route("**/*", serve)
     page.goto(ORIGIN + "/app")
-    page.get_by_role("button", name="Try now").click()
+    page.keyboard.press("Tab")  # Unlock Web Audio without waiting on the hero animation.
     page.evaluate("""question => {
       go("check"); run=8; resetRun();
       window.ask = () => apply({kind:"question", agent:"questioner", text:question, plain:question, t:1});

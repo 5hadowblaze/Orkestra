@@ -11,6 +11,7 @@ window.OrkestraClarification = (() => {
     if (event.isTrusted) reloading = false;
     if (muted || audio?.state === "running") return;
     try {
+      window.speechSynthesis?.getVoices();
       audio ??= new (window.AudioContext || window.webkitAudioContext)();
       audio.resume().catch(() => {});
     } catch {} // The visual prompt works without audio.
@@ -52,7 +53,8 @@ window.OrkestraClarification = (() => {
   }
   function speak(question) {
     if (muted || !window.speechSynthesis) return;
-    const voice = speechSynthesis.getVoices().find(v => v.localService && /^en[-_]/i.test(v.lang));
+    const voices = speechSynthesis.getVoices().filter(v => v.localService && /^en[-_]/i.test(v.lang));
+    const voice = voices.find(v => v.lang === "en-GB") || voices[0];
     if (!voice) return;
     const line = new SpeechSynthesisUtterance(question);
     line.voice = voice;
@@ -62,13 +64,14 @@ window.OrkestraClarification = (() => {
     speechSynthesis.speak(line);
   }
 
-  async function offerVoice({run, question, isCurrent}, find, signal) {
+  async function offerVoice({run, question, isCurrent}, card, signal) {
     const voice = window.OrkestraVoice;
     if (!voice || preview) return;
     try {
       if (!await voice.available() || signal.aborted || !isCurrent()) return;
     } catch { return; }
 
+    const find = selector => card.querySelector(selector);
     const optIn = find(".call-opt-in"), start = optIn.querySelector("button");
     const status = find(".call-head span"), label = find("small");
     const log = find(".call-transcript");
@@ -95,6 +98,9 @@ window.OrkestraClarification = (() => {
       }
       signal.addEventListener("abort", stop, {once:true});
       find(".call-mute").addEventListener("click", fallback, {once:true});
+      const visibility = new IntersectionObserver(([entry]) => { if (!entry.isIntersecting) fallback(); });
+      visibility.observe(card);
+      connection.signal.addEventListener("abort", () => visibility.disconnect(), {once:true});
       label.textContent = "OpenAI voice";
       status.textContent = "Connecting…";
       try {
@@ -220,6 +226,9 @@ window.OrkestraClarification = (() => {
     position();
     addEventListener("scroll", position, {signal, passive:true});
     addEventListener("resize", reserve, {signal});
+    card.addEventListener("focusin", () => {
+      if (card.getBoundingClientRect().top < 0) space.scrollIntoView({block:"center", behavior:"instant"});
+    });
     addEventListener("keydown", e => { if (e.key === "Escape") close(); }, {signal});
     toast.querySelector("button").onclick = () => { toast.remove(); find(".pickup").focus(); };
     const mute = find(".call-mute");
@@ -243,7 +252,7 @@ window.OrkestraClarification = (() => {
       position();
       if (readAloud) space.scrollIntoView({block:"center", behavior:"instant"});
       transcript.focus({preventScroll:true});
-      offerVoice(options, find, signal);
+      offerVoice(options, card, signal);
       speak(question);
     };
     for (const button of card.querySelectorAll("[data-choice]")) {
@@ -252,7 +261,7 @@ window.OrkestraClarification = (() => {
       };
     }
     if (readAloud) find(".pickup").click();
-    else ring();
+    else if (card.getBoundingClientRect().bottom > 0) ring();
   }
 
   addEventListener("pagehide", close);

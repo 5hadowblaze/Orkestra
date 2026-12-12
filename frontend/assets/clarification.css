@@ -125,3 +125,12 @@
 #clarification .call-opt-in, #clarification .call-transcript:not(:empty) {margin-top:12px;color:#ddd8ef;font-size:13px}
 #clarification .call-opt-in button {width:100%;margin-bottom:6px}
 #clarification .call-transcript {max-height:7em;overflow:auto;overflow-wrap:anywhere}
+@media (max-width:360px) {
+  #clarificationToast {gap:8px;padding:10px}
+  #clarificationToast small {display:block;margin:0}
+  #clarificationToast [role] div {-webkit-line-clamp:3}
+  #clarification {padding:14px}
+  #clarification .call-head {gap:10px}
+  #clarification .call-orb {width:48px;height:48px}
+  #clarification small {font-size:11px}
+}
