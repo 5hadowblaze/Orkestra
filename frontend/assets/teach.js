@@ -536,7 +536,13 @@ function reviewSteps(l,sample,target){
     if(target){
       if(r.execution?.supported!==true||r.execution.adapter!=="harbourline_claims"){
         update();
-        return warn(r.execution?.reason||"The desk could not match these steps. Check their order and wording, then try again.");
+        // The planner numbers the selected sequence. The editor also shows unchecked cards.
+        const reason=r.execution?.reason||"The desk could not match these steps.";
+        const message=reason.replace(/\bstep (\d+)\b/gi,(label,n)=>{
+          const card=cards.indexOf(picked[n-1]);
+          return card>=0&&card+1!==Number(n)?label+" (card "+(card+1)+")":label;
+        });
+        return warn(message+" Review the selected steps and try again.");
       }
       if(r.walkthrough_id!==l.walkthrough_id||typeof r.approval_id!=="string"||!r.approval_id.trim()){
         update();

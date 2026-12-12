@@ -310,7 +310,12 @@ def test_approved_harbourline_handoff(browser, origin):
             starts.append(route)
             return
         if url.path == "/api/board":
-            return route.fulfill(json={"run": 8, "running": True, "entries": []})
+            event = {"kind": "question", "agent": "questioner", "text": "Hold?", "t": 1}
+            return route.fulfill(json={"run": 8, "running": False, "entries": [event] if url.query=="since=0" else []})
+        if url.path == "/api/answer":
+            return route.fulfill(json={"ok": True, "rule_on": False})
+        if url.path == "/api/work/screen":
+            return route.fulfill(json={"ok": False, "error": "Stopped at the decision tab."})
         if url.path == "/api/activity":
             return route.fulfill(json={"run": 8, "walkthrough_id": "desk1", "entries": []})
         return route.fulfill(json={"model": "live"})
@@ -323,7 +328,7 @@ def test_approved_harbourline_handoff(browser, origin):
     assert page.inner_text("#okBtn") == "Approve and run on Harbourline"
     page.uncheck("#include1")
     page.click("#okBtn")
-    page.get_by_text("Step 2 needs a decision check.").wait_for()
+    page.get_by_text("Step 2 (card 3) needs a decision check.").wait_for()
     assert not starts and not page.is_checked("#include1")
     page.fill("#stepText2", "Check the Decision tab.")
     with page.expect_request("**/api/run"):
@@ -344,5 +349,14 @@ def test_approved_harbourline_handoff(browser, origin):
     page.click(".side [data-page=learned]")
     page.click("#viewCheck")
     assert writes == ["/api/confirm-steps", "/api/confirm-steps", "/api/run"]
+    page.locator('#storyAsk button[onclick^="answer("]').last.click()
+    page.locator('#storyAsk button[onclick="toWork()"]').click()
+    assert page.is_visible("#screenBtn") and not page.locator("#workBtn").count()
+    assert page.locator("#workBody li").all_text_contents() == steps
+    assert writes[-1] == "/api/answer" and not any(url.startswith("/api/work") for url in writes)
+    page.click("#screenBtn")
+    page.get_by_text("Stopped at the decision tab.").wait_for()
+    assert writes[-1] == "/api/work/screen"
+    assert page.is_visible("#newWalkthrough")
     assert not errors
     page.close()

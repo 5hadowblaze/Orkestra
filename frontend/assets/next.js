@@ -23,7 +23,7 @@
       if(g.querySelector('[onclick^="answer("]'))return {group:g,jump:$("storyAsk"),label:"See the question",hint:"Review the evidence for the demo hold."};
       return {group:g,buttons:[...g.querySelectorAll("button")],hint:g.querySelector("#retryCheck")?"The claims check stopped.":"Demo decision recorded."}}
     if(p==="work"){const g=document.querySelector("#workBody .actions");if(!g)return null;
-      return {group:g,buttons:[...g.querySelectorAll("button:not(.text)")],hint:"Run the fictional claims queue when ready."}}
+      return {group:g,buttons:[...g.querySelectorAll("button:not(.text)")],hint:$("workBtn")?"Run the fictional claims queue when ready.":"Run one fictional claim with your approved steps."}}
     return null}
   const inView=el=>{const r=el.getBoundingClientRect();return r.bottom>90&&r.top<innerHeight-24};
 

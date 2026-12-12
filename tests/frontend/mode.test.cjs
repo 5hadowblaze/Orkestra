@@ -162,6 +162,7 @@ test("a recording starts only with its own approved sequence, and retries reuse 
   context.post=async(path,body)=>{
     requests.push(JSON.parse(JSON.stringify(body)));
     if(requests.length===1)throw Error("connection lost");
+    if(requests.length===2)return {ok:true,pending:true,run:7};
     return {ok:true,run:7,model:"live"};
   };
   await context.startRun();
@@ -174,12 +175,15 @@ test("a recording starts only with its own approved sequence, and retries reuse 
   assert.equal(requests.length,1);
   assert.match(nodes.storyAsk.innerHTML,/Retry connection/);
   await nodes.retryCheck.onclick();
+  assert.equal(context.run,null);
+  assert.match(nodes.storyAsk.innerHTML,/Refresh status/);
+  await nodes.retryCheck.onclick();
   assert.equal(context.run,7);
-  assert.deepEqual(requests,Array(2).fill({...approval,rules_url:"",scripted:false}));
+  assert.deepEqual(requests,Array(3).fill({...approval,rules_url:"",scripted:false}));
   context.learned={walkthrough_id:"different",origin:"recording"};
   await nodes.retryCheck.onclick();
-  assert.equal(requests.length,2);
+  assert.equal(requests.length,3);
   context.learned={walkthrough_id:"sample",origin:"sample"};
   await context.startRun({type:"click",approval,scripted:true});
-  assert.deepEqual(requests[2],{walkthrough_id:"sample",rules_url:"",scripted:false});
+  assert.deepEqual(requests[3],{walkthrough_id:"sample",rules_url:"",scripted:false});
 });

@@ -55,6 +55,7 @@ function clearCheck(){
   Q=[];
   run=null;
   S=null;
+  $("workBody").replaceChildren();
   answerState=null;
   globalThis.OrkestraClarification?.close();
   status(false,"No agents running");
@@ -85,7 +86,8 @@ async function startRun(options={}){
        !approval.approved_steps?.length||approval.approved_steps.length!==walkthrough.steps.length||
        approval.approved_steps.some((step,i)=>step!==walkthrough.steps[i]))return;
   }else if(!button||walkthrough&&walkthrough.origin!=="sample")return;
-  const attempt=starting={};
+  const attempt={};
+  starting=attempt;
   if(button)button.disabled=true;
   $("runNote").innerHTML="";
   showApprovedPlan(approval);
@@ -98,14 +100,19 @@ async function startRun(options={}){
     lit("conductor","Connecting to Harbourline…");
     renderMode("waiting");
   }
-  let r;
-  try {
-    r=await post("/api/run",{rules_url:($("rulesUrl")||{}).value||"",scripted,
-      walkthrough_id:walkthrough?.walkthrough_id,...approval});
-  }catch{}
+  const r=await post("/api/run",{rules_url:($("rulesUrl")||{}).value||"",scripted,
+    walkthrough_id:walkthrough?.walkthrough_id,...approval}).catch(()=>null);
   if(starting!==attempt)return;
   starting=null;
   if(walkthrough!==learned)return;
+  if(approval&&r?.pending===true){
+    status(false,"Waiting for Harbourline");
+    lit("conductor","Waiting for the queue reset");
+    $("storyAsk").innerHTML=`<div role="status" class="note">Harbourline is still resetting the fictional queue. Check this same approval again in a moment.</div>
+      <div class="actions"><button id="retryCheck">Refresh status</button></div>`;
+    $("retryCheck").onclick=()=>{if(walkthrough===learned)return startRun({approval})};
+    return;
+  }
   if(r?.ok!==true||!Number.isInteger(r.run)){
     const message=esc(r?.error||"Could not confirm the check started. Check your connection and retry.");
     if(approval){

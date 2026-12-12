@@ -184,3 +184,17 @@ test("spoken decisions acknowledge only a matching desk response or recorded voi
     assert.equal(ctx.answerState, accepted ? choice : null);
   }
 });
+
+test("the final approved receipt ends recorded work without another claim or bulk action",async()=>{
+  const {ctx,nodes,starts}=browserDesk();
+  delete nodes.workBtn;
+  ctx.S.approval={approved_steps:["Open claim A","Issue payment"]};
+  ctx.getJSON=async()=>({ok:true,claim:"A",frames:[],done:true,result:{status:"paid",
+    actions:[{index:0,did:"Open claim A"},{index:1,did:"Issue payment"}],seconds:1}});
+  await ctx.watchScreen();
+  assert.equal(nodes.screenBtn.disabled,true);
+  assert.match(nodes.screenBtn.textContent,/complete/);
+  await ctx.watchScreen();
+  await ctx.work();
+  assert.deepEqual(starts,["/api/work/screen"]);
+});
