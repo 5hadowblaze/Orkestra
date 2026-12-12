@@ -202,13 +202,14 @@ async function readFrames(video,c){
 }
 
 // The existing recording API expects mono 16 kHz PCM wrapped in a WAV file.
-async function readAudio(file){
+async function wavFrom(bytes){
   const AC=window.AudioContext||window.webkitAudioContext;
   const ctx=new AC();
   let buf;
-  try{buf=await ctx.decodeAudioData(await file.arrayBuffer())}
+  try{buf=await ctx.decodeAudioData(bytes)}
   finally{await ctx.close()}
   const n=Math.min(Math.floor(buf.duration*16000),16000*600);
+  if(n<8000)return "";
   const off=new OfflineAudioContext(1,n,16000),src=off.createBufferSource();
   src.buffer=buf;src.connect(off.destination);src.start();
   const pcm=(await off.startRendering()).getChannelData(0);
@@ -219,9 +220,9 @@ async function readAudio(file){
   wav.setUint32(24,16000,true);wav.setUint32(28,32000,true);
   wav.setUint16(32,2,true);wav.setUint16(34,16,true);w(36,"data");wav.setUint32(40,pcm.length*2,true);
   for(let i=0;i<pcm.length;i++)wav.setInt16(44+i*2,Math.max(-1,Math.min(1,pcm[i]))*32767,true);
-  const bytes=new Uint8Array(wav.buffer);
+  const data=new Uint8Array(wav.buffer);
   let bin="";
-  for(let i=0;i<bytes.length;i+=32768)bin+=String.fromCharCode(...bytes.subarray(i,i+32768));
+  for(let i=0;i<data.length;i+=32768)bin+=String.fromCharCode(...data.subarray(i,i+32768));
   return btoa(bin);
 }
 
@@ -237,7 +238,7 @@ $("analyseClip").onclick=async()=>{
     if(clip!==c)return;
     await seek(player,0,c.cancel.signal);
     let audio="";
-    if(c.mic||!c.recorder)audio=await readAudio(c.video).catch(()=>"");
+    if(c.mic||!c.recorder)audio=await c.video.arrayBuffer().then(wavFrom).catch(()=>"");
     if(clip!==c)return;
     note(`Analysing ${frames.length} screens${audio?" with audio":" without audio"}…`);
     await loadWalkthrough({frames,audio,narration:"",origin:c.recorder?"recording":"upload"},c);
@@ -317,6 +318,7 @@ function show(l,origin){
     +(l.transcribed_by && l.narration ? `<details class="transcript"><summary>Transcript · ${esc(l.transcribed_by)}</summary><p>${esc(l.narration)}</p></details>` : "")
     +((l.rules_said||[]).length?`<div class="rule"><b>${sample?"Rules from the sample narration":"Rules from your narration"}</b>${l.rules_said.map(x=>`<p>${esc(x)}</p>`).join("")}</div>`:"")
     +(never.length?`<p class="sublabel">On screen, but you never opened</p><div class="chips">${never.map(x=>`<span>${esc(x)}</span>`).join("")}</div>`:"")
+    +(!sample && l.source?`<p class="sublabel">Analysed from ${esc(l.source)}.</p>`:"")
     +`<p id="editSummary" class="sublabel" role="status"></p>
      <div class="rulelink"><label for="rulesUrl">Written rules for this job, if you have any</label><input id="rulesUrl" type="url" placeholder="Paste a link to the handbook or procedure document (optional)"><small>Orkestra reads it and checks it against what it finds in your history. Leave it empty if nothing is written down.</small></div>
      <div class="actions" id="learnedActions"><button class="primary" id="okBtn">Yes, these steps are right</button><button id="againBtn">${preview?"Back to sample":"Record again"}</button></div><div id="runNote" role="alert"></div>`;
