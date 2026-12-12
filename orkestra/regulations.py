@@ -1,0 +1,87 @@
+"""Advisory UK candidates only. A person must check scope, dates and exceptions."""
+import re
+from urllib.parse import urlsplit
+
+import httpx
+
+from .reader import _plain_text, secret
+
+SEARCH = "https://api.firecrawl.dev/v2/search"
+SCRAPE = "https://api.firecrawl.dev/v2/scrape"
+DOMAINS = ("handbook.fca.org.uk", "www.legislation.gov.uk")
+QUERY = "UK insurer claims handling settlement payment investigation ICOBS 8 Insurance Act 2015"
+FCA = "https://handbook.fca.org.uk/handbook/icobs8/icobs8s1"
+ACT = "https://www.legislation.gov.uk/ukpga/2015/4/section/13A"
+
+
+def _candidate(value):
+    # Resolve indexed variants to current HTML. Never fetch a search-supplied URL.
+    if not isinstance(value, str) or not value.startswith("https://"):
+        return None
+    try:
+        url = urlsplit(value)
+    except ValueError:
+        return None
+    if url.netloc == DOMAINS[0] and re.fullmatch(
+            r"/handbook/(icobs8(/icobs8s1)?|icobs/8(/1)?(\.html|\.pdf)?)/?", url.path.lower()):
+        return FCA
+    if url.netloc == DOMAINS[1] and re.fullmatch(
+            r"/ukpga/2015/4(/section/13a|/body)?/?", url.path.lower()):
+        return ACT
+
+
+def _source(url, html):
+    # Require the whole numbered provision, including any intervening qualifications.
+    text = " ".join(_plain_text(html).split())
+    if url == FCA:
+        title = "FCA Handbook · ICOBS 8.1.1"
+        pattern = (r"An insurer must\s*:\s*\(1\)\s*handle claims promptly and fairly"
+                   r".{1,600}?\(2\).{1,600}?\(3\).{1,600}?\(4\)\s*"
+                   r"settle claims promptly once settlement terms are agreed\.")
+    else:
+        title = "Insurance Act 2015 · Section 13A"
+        pattern = (r"\(1\)\s*It is an implied term of every contract of insurance"
+                   r".{1,600}?\(2\).{1,600}?investigate and assess the claim\."
+                   r".{0,100}?\(3\).{1,900}?\(4\).{1,600}?reasonable grounds for disputing"
+                   r".{1,900}?\(5\).{1,600}?or otherwise\)\s*\.")
+    match = re.search(pattern, text)
+    if match:
+        return {"title": title, "url": url, "quote": match.group(), "date": ""}
+
+
+def _post(client, endpoint, body):
+    response = client.post(endpoint, json=body)
+    response.raise_for_status()
+    payload = response.json()
+    if response.status_code != 200 or payload["success"] is not True:
+        raise ValueError("Provider unavailable")
+    return payload["data"]
+
+
+def discover():
+    try:
+        key = (secret("FIRECRAWL_API_KEY") or "").strip()
+        if not key or key == "missing":
+            return {"status": "unavailable", "sources": []}
+        with httpx.Client(timeout=8, follow_redirects=False, trust_env=False,
+                          headers={"Authorization": "Bearer " + key}) as client:
+            hits = _post(client, SEARCH, {"query": QUERY, "limit": 8, "includeDomains": DOMAINS,
+                                          "sources": [{"type": "web"}], "country": "GB"})["web"]
+            if not isinstance(hits, list):
+                raise ValueError("Malformed search")
+            candidates = {_candidate(hit["url"]) for hit in hits[:8]}
+            sources = []
+            for url in (FCA, ACT):
+                if url not in candidates:
+                    continue
+                page = _post(client, SCRAPE, {"url": url, "formats": ["html"],
+                                              "onlyMainContent": False, "maxAge": 0})
+                meta = page["metadata"]
+                if (meta["sourceURL"] != url or meta["url"] != url or meta["statusCode"] != 200
+                        or meta.get("error") or not isinstance(page["html"], str)):
+                    raise ValueError("Unverified page")
+                if source := _source(url, page["html"]):
+                    sources.append(source)
+            return {"status": "found" if sources else "none", "sources": sources}
+    except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError):
+        return {"status": "unavailable", "sources": []}
