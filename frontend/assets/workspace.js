@@ -44,7 +44,7 @@
     put("agentStats",stat(AGENTS.length,"demo roles")+stat(Number(!!feed.running),"active checks",feed.running?"good":"")+stat(busy+done,"roles with activity")+stat(total,"recorded events")
       +`<div class="ws-host"><span>Hosting option</span>${logo("modal")}</div>`);
     const note=$("agentNote");note.hidden=!preview;
-    if(preview)note.textContent="Local preview. Events are simulated. No partner services are called.";
+    if(preview)note.textContent="Preview. Events are simulated. No live agent services are called.";
   }
 
   let tab="queue";

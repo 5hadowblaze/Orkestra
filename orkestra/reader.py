@@ -49,10 +49,12 @@ def fetch(url: str) -> tuple[str, str]:
     # Use the same bundled handbook as the private docs site. Do not send
     # its URL or credentials to a scraper, even when Firecrawl is configured.
     if os.getenv("ORKESTRA_PRIVATE") == "1":
-        from backend.modal_hosts import DESK, DOCS, modal_workspace
+        from backend.modal_hosts import DESK, DOCS, STAGING_DOCS, modal_workspace
         desk = os.environ["DESK_URL"].rstrip("/")
         workspace = modal_workspace(desk, DESK)
         target = urllib.parse.urlsplit(url)
+        if modal_workspace(f"https://{target.hostname}", STAGING_DOCS):
+            raise ValueError("Use the handbook for the live demo. Staging uses simulated events.")
         if workspace and modal_workspace(f"https://{target.hostname}", DOCS) == workspace:
             activity.start("reader", "handbook", "Firecrawl").finish("skipped")
             with activity.start("reader", "handbook", "Bundled"):
