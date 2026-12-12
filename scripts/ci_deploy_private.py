@@ -15,21 +15,22 @@ SERVICES = (
     ("deploy.modal_app", "orkestra_app", "orkestra"),
 )
 SECRET = "orkestra-keys"
+OPTIONAL_KEYS = ("FIRECRAWL_API_KEY", "FAL_KEY", "POLY_API_KEY")
+RUNTIME_KEYS = ("DEMO_PASSWORD", "FEATHERLESS_API_KEY", *OPTIONAL_KEYS)
 
 
 def runtime_keys():
-    for name in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", "FEATHERLESS_API_KEY",
-                 "DEMO_PASSWORD", "FIRECRAWL_API_KEY", "FAL_KEY"):
+    for name in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", *RUNTIME_KEYS):
         value = os.environ.get(name, "")
-        if not value and name in ("FIRECRAWL_API_KEY", "FAL_KEY"):
+        if not value and name in OPTIONAL_KEYS:
             continue
         if not re.fullmatch(r"[!-~]+", value) or value.lower() == "missing":
             raise SystemExit(f"Missing or invalid private-demo secret {name}")
     if not 20 <= len(os.environ["DEMO_PASSWORD"]) <= 128:
         raise SystemExit("Invalid DEMO_PASSWORD length")
     # Keep provider keys out of the environment when importing deployment code.
-    return {name: os.environ.pop(name, "") for name in
-            ("DEMO_PASSWORD", "FEATHERLESS_API_KEY", "FIRECRAWL_API_KEY", "FAL_KEY")}
+    # Explicit blanks also clear stale optional values when updating a named secret.
+    return {name: os.environ.pop(name, "") for name in RUNTIME_KEYS}
 
 
 def modal_origin(url, label, workspace):

@@ -32,6 +32,12 @@ def test_short_password_fails_closed(environment):
         deploy.runtime_keys()
 
 
+def test_invalid_optional_key_fails_closed(environment):
+    os.environ["POLY_API_KEY"] = "missing"
+    with pytest.raises(SystemExit, match="POLY_API_KEY"):
+        deploy.runtime_keys()
+
+
 @pytest.mark.parametrize("url", [
     None, "http://team--orkestra.modal.run", "https://team--orkestra.modal.run.invalid",
     "https://team--orkestra.modal.run@elsewhere.invalid", "https://team--orkestra.modal.run/app",
@@ -57,15 +63,21 @@ def test_reject_public_or_redirected_services(anonymous):
 
 
 @pytest.mark.parametrize("existing", [False, True])
-def test_publish_only_uses_fresh_desk_metadata(environment, existing):
+@pytest.mark.parametrize("with_poly", [False, True])
+def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly):
     os.environ["GITHUB_SHA"] = "a" * 40
     os.environ["DESK_URL"] = "https://legacy.invalid"
     modal = Mock()
     modal.exception.AlreadyExistsError = FileExistsError
     if existing:
         modal.Secret.objects.create.side_effect = FileExistsError
+    poly = secrets.token_urlsafe(24) if with_poly else ""
+    if with_poly:
+        os.environ["POLY_API_KEY"] = poly
     keys = deploy.runtime_keys()
-    assert set(keys) == {"DEMO_PASSWORD", "FEATHERLESS_API_KEY", "FIRECRAWL_API_KEY", "FAL_KEY"}
+    assert set(keys) == {"DEMO_PASSWORD", "FEATHERLESS_API_KEY", "FIRECRAWL_API_KEY", "FAL_KEY", "POLY_API_KEY"}
+    assert keys["POLY_API_KEY"] == poly
+    assert "POLY_API_KEY" not in os.environ
     assert not keys["FIRECRAWL_API_KEY"] and not keys["FAL_KEY"]
     desk = "https://team--harbourline-payments.modal.run"
     calls = []

@@ -49,4 +49,5 @@ jobs:
           FEATHERLESS_API_KEY: ${{ secrets.FEATHERLESS_API_KEY }}
           FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}
           FAL_KEY: ${{ secrets.FAL_KEY }}
+          POLY_API_KEY: ${{ secrets.POLY_API_KEY }}
         run: python -m scripts.ci_deploy_private
