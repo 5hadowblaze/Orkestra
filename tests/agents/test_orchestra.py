@@ -144,3 +144,56 @@ def test_balance_prefers_catching_everything_cleanly():
     noisy = Condition(("A",), "exists", stopped=10, missed=0, wrongly_blocked=30)
     nothing = Condition(("A",), "exists", stopped=0, missed=10, wrongly_blocked=0)
     assert balance(clean) == 1.0 > balance(noisy) > balance(nothing) == 0.0
+
+
+# ---- attackers: more ways to break a rule, and a menu of repairs ------------------------------------
+OPEN = dict(path=("Claim", "SIUInvestigation"), kind="open", start="opened_date", end="closed_date")
+MESSY = {"cases": [
+    {"story": "opened that morning", "linked": [{"opened_days_before": 0, "ended_days_after": None, "opened_time": "09:30"}]},
+    {"story": "closed that afternoon", "linked": [{"opened_days_before": 30, "ended_days_after": 0, "ended_time": "17:00"}]},
+    {"story": "end date says 0000", "linked": [{"opened_days_before": 10, "ended_days_after": None, "ended_text": "0000"}]}]}
+
+
+def test_attack_cases_are_data_and_bad_ones_are_dropped():
+    from orkestra import attack
+    from orkestra.discover import Condition
+    c = Condition(**OPEN)
+    assert len(attack.clean_cases(MESSY, c)) == 3
+    bad = {"cases": [{"linked": [{"opened_days_before": 1, "opened_time": "9am"}]},
+                     {"linked": [{"opened_days_before": 1, "ended_text": "x'; DROP"}]},
+                     {"linked": [{"opened_days_before": 1, "ended_text": "2026-01-01"}]}]}
+    assert attack.clean_cases(bad, c) == []
+    v = Condition(("Claim",), "value", field_name="referral_overridden", op="is", value=True)
+    kept = attack.clean_cases({"cases": [{"linked": [{"value": True}]}, {"linked": [{"value": "yes"}]}, {"linked": [{"value": None}]}]}, v)
+    assert [k["linked"][0]["value"] for k in kept] == [True, None]
+    assert attack.auditor(kept[0], v) and not attack.auditor(kept[1], v)
+    n = Condition(("Claim",), "value", field_name="days", op="at_least", value=3)
+    assert attack.auditor({"linked": [{"value": 3}]}, n) and not attack.auditor({"linked": [{"value": 2}]}, n)
+    assert attack.supported(c) and attack.supported(v) and not attack.supported(Condition(("Claim",), "exists"))
+    assert set(attack.menu(c)) == {"blank_end_is_open", "unreadable_end_is_open", "compare_by_day", "none"}
+    assert set(attack.menu(v)) == {"ignore_spaces", "none"} and "referral_overridden" in attack.role(v)
+
+
+def test_messy_dates_beat_the_rule_until_the_repairs_are_applied(g):
+    from orkestra import attack
+    from orkestra.discover import Condition, to_rule
+    c = Condition(**OPEN)
+    rule = to_rule(c, "ClaimPayment", "issued_date", "siu_hold")
+    assert all(x["won"] for x in attack.duel_round(g, rule, c, "ClaimPayment", "issued_date", attack.clean_cases(MESSY, c), "t1"))
+    fixed = attack.repair(rule, c, ["unreadable_end_is_open", "compare_by_day"])
+    assert not any(x["won"] for x in attack.duel_round(g, fixed, c, "ClaimPayment", "issued_date", attack.clean_cases(MESSY, c), "t2"))
+    assert set(fixed.blocked(g)["record"]) == set(rule.blocked(g)["record"])       # real history is judged the same
+    assert attack.repair(fixed, c, ["compare_by_day"]) is None and "by day" in attack.applied(fixed)
+    assert len(g.q('MATCH (r:ClaimPayment) WHERE r.name = "Planted by an attacker" RETURN r.sid AS s')) == 0
+
+
+def test_value_rules_can_be_attacked_on_a_safe_copy(g):
+    from orkestra import attack
+    from orkestra.discover import Condition, to_rule
+    v = Condition(("Claim",), "value", field_name="referral_overridden", op="is", value=True)
+    rule = to_rule(v, "ClaimPayment", "issued_date", "override")
+    cases = attack.clean_cases({"cases": [{"story": "overridden", "linked": [{"value": True}]},
+                                          {"story": "not overridden", "linked": [{"value": False}]},
+                                          {"story": "nothing recorded", "linked": [{"value": None}]}]}, v)
+    judged = attack.duel_round(g, rule, v, "ClaimPayment", "issued_date", cases, "v1")
+    assert [x["held"] for x in judged] == [True, False, False] and not any(x["won"] for x in judged)
