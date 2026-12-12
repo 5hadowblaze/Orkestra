@@ -13,6 +13,7 @@ from orkestra import activity
 
 from . import runtime
 from .runtime import PREVIEW, board, flow, _key
+from .voice_context import narration
 
 router = APIRouter(tags=["check"])
 
@@ -79,7 +80,17 @@ def _require_desk_rule(condition):
 
 def _run_orchestra(procedure: dict, live: bool):
     from orkestra.board import Board
-    b = Board(sink=lambda e: board["entries"].append(json.loads(json.dumps(e, default=str))))
+    context = None
+
+    def publish(entry):
+        nonlocal context
+        event = json.loads(json.dumps(entry, default=str))
+        if event["agent"] == "questioner" and event["kind"] == "question":
+            context = narration(board["entries"], event, preview=PREVIEW, live=live)
+            event["voice_context"] = context
+        board["entries"].append(event)
+
+    b = Board(sink=publish)
     question = None
     try:
         if PREVIEW:
@@ -95,7 +106,7 @@ def _run_orchestra(procedure: dict, live: bool):
                       validate_proposal=_require_desk_rule)
         if res.get("question"):
             question = {"job": procedure["job"], "spoken": res["question"], "if_yes": res.get("rule", ""),
-                        "voice_available": live and runtime.PRIVATE,
+                        "voice_context": context, "voice_available": bool(context and live and runtime.PRIVATE),
                         "call_token": secrets.token_urlsafe(20) if live and runtime.PRIVATE else None}
     except Exception as exc:  # noqa: BLE001
         b.post("conductor", "error", f"The run stopped: {str(exc)[:200]}")
