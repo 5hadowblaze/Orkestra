@@ -210,7 +210,7 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
                 continue
             scored.append(c)
             say(who, "guess", f"{guess.get('why', 'guess')}: {c.words()}", why=str(guess.get("why", "")).strip().rstrip("."),
-                condition=c.spoken())
+                condition=c.spoken(), live_reply=isinstance(model, (LiveModel, Ensemble)))
             say("code", "score", f"stops {c.stopped} of {len(flagged)}, wrongly holds {c.wrongly_blocked}",
                 stopped=c.stopped, missed=c.missed, wrongly_blocked=c.wrongly_blocked, by=who)
         if any(c.clean for c in scored):

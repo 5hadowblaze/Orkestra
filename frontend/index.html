@@ -9,7 +9,13 @@
 <link rel="stylesheet" href="/assets/check.css">
 <link rel="stylesheet" href="/assets/work.css">
 
-<aside id="previewLabel">Local preview · Simulated agents</aside>
+<aside id="modeBar" role="status" aria-live="polite" aria-atomic="true">
+  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+    <circle cx="12" cy="12" r="10"/><path class="notice" d="M12 7v6m0 4h.01"/><path class="tick" d="m7.5 12 3 3 6-6"/>
+  </svg>
+  <strong id="modeTitle"></strong>
+  <span id="modeDetail"></span>
+</aside>
 <section id="welcome">
   <div class="sky" aria-hidden="true"><svg preserveAspectRatio="none" viewBox="0 0 1200 800"><defs>
     <filter id="cloud" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.0045 0.009" numOctaves="5" seed="11"/>
@@ -104,6 +110,7 @@
 
 <script src="/assets/api.js"></script>
 <script src="/assets/app.js"></script>
+<script src="/assets/mode.js"></script>
 <script src="/assets/teach.js"></script>
 <script src="/assets/check.js"></script>
 <script src="/assets/work.js"></script>

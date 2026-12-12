@@ -18,7 +18,7 @@ function resetRun(){S={flagged:0,total:0,round:0,best:null,guesses:{},rows:[],at
 
 async function startRun(){$("runBtn").disabled=true;$("runNote").innerHTML="";
   const r=await post("/api/run",{rules_url:($("rulesUrl")||{}).value||""});if(!r.ok){$("runBtn").disabled=false;$("runNote").innerHTML=`<div class="note warn">${esc(r.error)}</div>`;return}
-  run=r.run;resetRun();watching=true;go("check");status(true,"Agents working");
+  run=r.run;showAgentMode(r.model);resetRun();watching=true;go("check");status(true,"Agents working");
   appear("conductor");lit("conductor","Starting");
   if(preview)tell("<strong>Local preview</strong> · Simulated events for UI testing.");
   else if(r.model!=="live")tell("<strong>Note:</strong> the detectives are using scripted replies. Live work requires Gemini or a custom model.")}
@@ -96,6 +96,7 @@ function guesses(){const ok=S.rows.filter(g=>g.stopped>0).sort((x,y)=>(y.stopped
     return `<tr><td>Detective ${g.d}${g.round>1?" (round "+g.round+")":""}</td><td>${esc(cap(g.why))}</td><td class="num">${g.stopped===null?"":g.stopped+" of "+S.flagged}</td><td class="num">${g.stopped===null?"":g.wrong.toLocaleString()}</td><td style="font-weight:500" class="${v==="Chosen"?"good":""}">${v}</td></tr>`}).join("")}
 async function poll(){if(!watching)return;try{
   const r=await getJSON("/api/board?since="+seen);if(r.run!==run)return;
+  updateRunMode(r);
   if(r.entries.length){Q.push(...r.entries);seen+=r.entries.length}
   live=r.running;
 }catch(x){}}
