@@ -45,8 +45,8 @@ async function startRun({scripted=false}={}){
   else if(r.model!=="live")tell("<strong>Note:</strong> the detectives are using scripted replies. Live work requires Gemini or a custom model.")}
 
 function apply(e){
-  // Older Reader events make a claim about the whole handbook on an empty match.
-  if(e.kind==="written"&&e.via&&!e.same?.length)e={...e,text:"No matching passage was verified."};
+  // The Reader verifies passages, not whether the proposed rule covers every exception.
+  if(e.kind==="written"&&e.via)e={...e,text:e.same?.length?`Verified passage · “${e.same[0].quote}”`:"No matching passage was verified."};
   const tr=document.createElement("tr");tr.innerHTML=`<td>${e.t.toFixed(1)}s</td><td>${esc(cap(e.agent))}</td><td>${esc(e.text)}</td>`;$("logRows").appendChild(tr);
   const d=+(e.agent.match(/^detective (\d)/)||[])[1];
   if(e.kind==="error"){S.stopReason=e.text;lit("conductor","Stopped");tell(`<strong>Conductor</strong> stopped the run.`,esc(e.text))}
@@ -115,7 +115,7 @@ function apply(e){
     return;
   }
   if(e.kind==="written"){S.written=e;appear("reader");lit("reader",e.same?.length?"Verified a passage":"No verified match",true);wire("conductor","reader");
-    tell(`<strong>Reader</strong> read the company's staff handbook${e.via?" with "+esc(e.via):""}${e.chars?", "+e.chars.toLocaleString()+" characters":""}.`,esc(e.text))}
+    tell(`<strong>Reader</strong> checked the handbook.`,`${esc(e.via)}${e.chars?" · "+e.chars.toLocaleString()+" characters":""}<br>${esc(e.text)}`)}
   if(e.kind==="backtest"){
     const counts = [e.stopped, e.flagged, e.wrongly_blocked, e.normal];
     if (counts.every(Number.isFinite)) {

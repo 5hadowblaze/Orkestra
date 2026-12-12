@@ -155,13 +155,33 @@ test("attack examples distinguish false holds from missed holds", () => {
 test("no verified match leaves policy open and retains any verified limits", () => {
   const {emit, story, ask} = page();
   emit("reader","written","The written rules say nothing about this.",{
-    via:"a direct read",same:[],limits:[{quote:"Escalate within one day."}]
+    via:"a direct read",same:[],limits:[{quote:"Escalate within one day.",heading:"Review deadlines"}]
   });
   const html = ask();
   assert.match(story.join(" "),/No matching passage was verified/);
   assert.doesNotMatch(story.join(" ") + html,/nothing in writing|say nothing/i);
   assert.match(html,/No matching passage was verified/);
-  assert.match(html,/Escalate within one day/);
+  assert.match(html,/Escalate within one day.*Review deadlines/);
+});
+
+test("a verified quote preserves exceptions without claiming the whole proposed rule matches", () => {
+  const {emit, story, ask} = page();
+  const quote="Indemnity is not released while an SIU referral is open unless the SIU lead approves.";
+  emit("reader","written","The written rules already say this: "+quote,{
+    via:"the bundled private handbook",same:[{quote,heading:"Claims standard"}],limits:[]
+  });
+  const html=ask();
+  assert.ok(story.join(" ").includes(quote));
+  assert.ok(html.includes(quote));
+  assert.match(html,/Claims standard/);
+  assert.doesNotMatch(story.join(" ")+html,/already say this|past payments broke it/i);
+});
+
+test("an unavailable handbook is distinct from a check without a handbook", () => {
+  const {emit, ask} = page();
+  assert.doesNotMatch(ask(),/Handbook unavailable/);
+  emit("reader","written","Could not read the written rules.",{via:"",same:[],limits:[]});
+  assert.match(ask(),/Handbook unavailable/);
 });
 
 test("preview identifies the sample, one simulated proposal and simulated payments", () => {
