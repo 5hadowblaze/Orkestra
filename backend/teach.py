@@ -259,7 +259,8 @@ def api_confirm_steps(body: dict):
         editable = False
         if recorded:
             retry = flow.get("approval_id") and steps == learned["steps"] and indices == prior
-            if not retry and (flow.get("question") is not None or flow.get("answer") is not None):
+            started = flow.get("approval_id") and board.get("approval_id") == flow["approval_id"]
+            if not retry and (started or flow.get("question") is not None or flow.get("answer") is not None):
                 return {"ok": False, "error": _STALE}
             execution = _execution(approved)
             result.update(walkthrough_id=learned["walkthrough_id"], execution=execution,

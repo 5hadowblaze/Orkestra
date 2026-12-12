@@ -207,9 +207,7 @@ def test_old_upload_and_old_confirmation_cannot_replace_newer_sample(teach_api, 
 
 def test_check_freezes_approved_steps_and_reteach_clears_decision(teach_api, monkeypatch):
     from backend import check, preview, runtime
-    from orkestra import watcher
-    monkeypatch.setattr(watcher, "watch", lambda *a, **kw: {"job": "...", "steps": ["Draft"]})
-    learned = teach_api.api_recording({"frames": [FRAME]})["learned"]
+    learned = teach_api.api_saved_recording()["learned"]
     steps = ["Check approval", "Return unapproved claims"]
     assert teach_api.api_confirm_steps({"learned": learned, "steps": steps})["ok"]
     monkeypatch.setattr(runtime, "desk", lambda *a: {"ok": True})
@@ -222,7 +220,7 @@ def test_check_freezes_approved_steps_and_reteach_clears_decision(teach_api, mon
         return simulate(procedure, board)
 
     monkeypatch.setattr(preview, "simulate", paused)
-    assert check.api_run({"adapter": "harbourline_claims"})["ok"]
+    assert check.api_run()["ok"]
     assert entered.wait(3)
     try:
         assert not teach_api.api_saved_recording()["ok"]
@@ -235,7 +233,7 @@ def test_check_freezes_approved_steps_and_reteach_clears_decision(teach_api, mon
             break
         Event().wait(0.01)
     assert not check.board["running"]
-    assert check.flow["question"]["job"] == "The job"
+    assert check.flow["question"]["job"] == learned["job"].capitalize()
     assert check.board["entries"][0]["steps"] == check.flow["learned"]["steps"] == steps
     check.flow["answer"] = {"decision": "yes"}
     assert teach_api.api_saved_recording()["ok"]
@@ -288,10 +286,8 @@ def test_uncertain_timing_never_invents_a_position(teach_api, monkeypatch, times
 
 
 def test_confirm_only_selected_edits_preserves_source_without_mutation(teach_api, monkeypatch):
-    from backend import check, runtime
+    from backend import check
     from copy import deepcopy
-    from threading import Thread
-    from unittest.mock import Mock
 
     fake_vision(monkeypatch, {"job": "Audit items", "steps": ["Open", "Discard me", "Count"],
                               "step_frame_indices": [0, 1, 2]})
@@ -322,13 +318,8 @@ def test_confirm_only_selected_edits_preserves_source_without_mutation(teach_api
         assert teach_api.flow["learned"] == approved
     assert not check.api_run()["ok"]
 
-    class Inline(Thread):
-        start = Thread.run
-
-    monkeypatch.setattr(runtime, "desk", Mock(return_value={"ok": True}))
-    monkeypatch.setattr(check, "threading", Mock(Thread=Inline))
-    assert check.api_run({"adapter": "harbourline_claims"})["ok"]
-    assert check.board["entries"][0]["steps"] == selected
+    assert not response["execution"]["supported"]
+    assert check.board["entries"] == []
 
 
 def test_legacy_confirmation_drops_unmapped_timing_and_sample_has_none(teach_api, monkeypatch):
@@ -351,14 +342,14 @@ def test_desk_approval_tracks_exact_selection_and_retries_without_reset(teach_ap
     planner.harbourline_target.return_value = True
     planner.harbourline_plan.return_value = {"eligible": False, "actions": [], "reason": "First open a claim."}
     monkeypatch.setattr(teach_api, "planner", planner)
-    fake_vision(monkeypatch, {"system": "Harbourline Payments", "steps": ["Open", "Skip me", "Review"],
+    fake_vision(monkeypatch, {"system": "Harbourline Mutual", "steps": ["Open", "Skip me", "Review"],
                               "step_frame_indices": [0, 1, 2]})
     published = teach_api.api_recording({"frames": [FRAME] * 3, "origin": origin,
                                          "frame_timestamps_ms": [0, 340, 660]})
     learned = published["learned"]
     assert published["target"] == learned["target"] == "harbourline_claims"
     token = learned["walkthrough_id"]
-    payload = {"learned": {"walkthrough_id": token}, "steps": ["Review details"], "step_indices": [2],
+    payload = {"learned": {"walkthrough_id": token, "system": "Forged"}, "steps": ["Review details"], "step_indices": [2],
                "approval_id": "forged", "execution": {"supported": True}}
     assert not teach_api.api_confirm_steps({"steps": ["Wrong review"]})["ok"]
     mismatch = teach_api.api_confirm_steps(payload)
@@ -383,10 +374,16 @@ def test_desk_approval_tracks_exact_selection_and_retries_without_reset(teach_ap
                                       {"text": "Review details", "timestamp_ms": 660}]
     assert planner.harbourline_plan.call_args.args[0] == teach_api.flow["learned"]
     assert teach_api.flow["learned"]["steps"] == payload["steps"]
+    assert teach_api.flow["learned"]["system"] == "Harbourline Mutual"
+    assert teach_api.flow["learned"]["walkthrough_id"] == result["walkthrough_id"] == token
     assert teach_api.flow["review_frames"] is None
     teach_api.board["running"] = True
     assert teach_api.api_confirm_steps(payload) == result
     teach_api.board["running"] = False
+    teach_api.board.update(approval_id=result["approval_id"], reset_error="Reset uncertain")
+    assert not teach_api.api_confirm_steps(dict(payload, steps=["Changed", "Review details"]))["ok"]
+    assert teach_api.flow["approval_id"] == result["approval_id"]
+    teach_api.board.pop("approval_id")
     teach_api.flow.update(question={"spoken": "Hold?"}, answer={"decision": "no"})
     assert teach_api.api_confirm_steps(payload) == result
     assert not teach_api.api_confirm_steps(dict(payload, steps=["Changed", "Review details"]))["ok"]
