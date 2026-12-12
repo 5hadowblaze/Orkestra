@@ -43,7 +43,13 @@ async function offerCall(currentRun, reopen = false) {
   const local = typeof preview !== "undefined" && preview;
   if (run !== currentRun || answerState || S.answering) return;
   try {
-    const q = await getJSON("/api/question");
+    let q = await getJSON("/api/question");
+    // The final board event can arrive just before the run publishes its question.
+    if (!reopen && q.run === currentRun && q.waiting === false && q.question === null) {
+      await new Promise(resolve => setTimeout(resolve, 300));
+      if (run !== currentRun || answerState || !box.isConnected || S.answering) return;
+      q = await getJSON("/api/question");
+    }
     if (run !== currentRun || answerState || !box.isConnected) return;
     const waiting = q.run === currentRun && q.waiting === true;
     if (waiting && q.question && globalThis.OrkestraClarification && q.question === S.question) {

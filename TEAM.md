@@ -30,11 +30,11 @@ Decide on the hold, then choose **Put it to work**. Review the approved sequence
 
 ### Rehearse the Questioner
 
-A waiting question shows a card and a Slack-style preview. Only an eligible OpenAI call plays the local chime and three short rings after an earlier interaction. Nothing goes to Slack. **Mute sound** stops the cues and keeps pickup text-only. **Decline** or Escape dismisses the call without answering. **Show call** reopens the private app’s card silently.
+A waiting question shows a card and a Slack-style preview. Only an eligible OpenAI call plays the local chime and three short rings after an earlier interaction. Nothing goes to Slack. **Mute sound** silences the cues. Pickup still starts voice. **Stop voice** ends the session and leaves both choices available. **Decline** or Escape dismisses the call without answering. **Show call** reopens the private app’s card silently.
 
-On the private app, **Pick up · Mic** starts OpenAI Realtime for an eligible live or scripted check. A scripted investigation stays labelled as scripted. Allow microphone access if the browser asks. **OpenAI Realtime · Connected** appears once the session opens. Listen to the check, the risk and the proposed hold. When **Listening** appears, say only **yes** to enable the hold or **no** to leave it off. A verified answer applies immediately. A chime and receipt confirm the saved result. Start work separately.
+On the private app, **Pick up · Mic** starts OpenAI Realtime for an eligible live or scripted check. A scripted investigation stays labelled as scripted. Allow microphone access if the browser asks. **OpenAI Realtime · Connected** appears once the session opens. OpenAI automatically explains the check and risk, then asks about the proposed hold. When **Listening** appears, say only **yes** to enable the hold or **no** to leave it off. A verified answer applies immediately. A chime and receipt confirm the saved result. Start work separately.
 
-Preview, staging and unavailable voice sessions show a silent **Text only** card. Select **Read question** to see the explanation. Choose on screen whenever voice is unavailable or unclear. If the card offers **Retry OpenAI mic**, check browser permission before trying again.
+Preview, staging and unavailable voice sessions show a silent **Text only** card. The explanation and both choices appear automatically. Choose on screen whenever voice is unavailable or unclear. If the card offers **Retry OpenAI mic**, check browser permission before trying again.
 
 ## Partner checks
 

@@ -65,12 +65,13 @@ def rehearse(browser, client, runtime, case, approve):
         page.locator("#sampleBtn").click()
         page.locator("#okBtn").click()
         page.locator("#runBtn").click()
-        # Even when the independent phone API is configured, pickup never dials it.
+        # The manual choice appears immediately and never dials the independent phone API.
         card = page.locator("#clarification")
         expect(card).to_contain_text("Text only")
         expect(page.locator("#storyAsk")).not_to_contain_text("PolyAI")
-        card.locator(".pickup").click()
-        expect(card).to_contain_text("Choose on screen")
+        expect(card.locator(".pickup")).to_be_hidden()
+        expect(card.locator(".call-live p")).to_be_visible()
+        expect(card.locator(".call-choices")).to_be_visible()
         card.locator(".cancel").click()
         assert not submissions and not calls
 
