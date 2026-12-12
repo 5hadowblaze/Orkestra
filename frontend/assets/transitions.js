@@ -6,14 +6,24 @@ globalThis.deskMotion = (() => {
     if (reduced.matches) for (const animation of active) animation.cancel();
   });
 
-  function enter(element, delay = 0, distance = 8, duration = 240) {
+  function play(element, frames, duration, delay = 0) {
     if (reduced.matches || !element?.animate) return;
-    const animation = element.animate([
-      {opacity: 0, translate: `0 ${distance}px`},
-      {opacity: 1, translate: "0 0"}
-    ], {duration, delay, fill: "backwards", easing: "cubic-bezier(.2,.8,.2,1)"});
+    const animation = element.animate(frames, {duration, delay, fill: "backwards", easing: "cubic-bezier(.2,.8,.2,1)"});
     active.add(animation);
     animation.onfinish = animation.oncancel = () => active.delete(animation);
+  }
+
+  function enter(element, delay = 0, distance = 8, duration = 240) {
+    play(element, [
+      {opacity: 0, translate: `0 ${distance}px`},
+      {opacity: 1, translate: "0 0"}
+    ], duration, delay);
+  }
+
+  // Let bursts share one emphasis. A count is always the actual value.
+  function highlight(element) {
+    if (element.getAnimations().length) return;
+    play(element, [{scale:"1.09", opacity:.72}, {scale:1, opacity:1}], 210);
   }
 
   const shownSteps = new WeakSet();
@@ -49,5 +59,5 @@ globalThis.deskMotion = (() => {
     });
     document.querySelectorAll("#welcome .hc").forEach(card => cards.observe(card));
   }
-  return {enter, page, reduced};
+  return {enter, page, reduced, highlight};
 })();

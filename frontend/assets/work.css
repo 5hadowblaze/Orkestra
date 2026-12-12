@@ -1,3 +1,11 @@
 html[data-preview="1"] :is(#screenBtn, #voiceBtn) { display:none }
 #p-work #workTotals { font-variant-numeric:tabular-nums }
 #storyAsk .actions { flex-wrap:wrap }
+#workTotals strong { transform-origin:left center }
+#workResult, #auditBox { overflow-x:auto }
+@media (prefers-reduced-motion:no-preference) {
+  #workNote:not(:empty), #scResult:not(:empty), #screenBox:not(:empty) {
+    animation:arrive 200ms var(--glide);
+  }
+  #workRows .heldbtns { animation:arrive 180ms var(--glide) }
+}

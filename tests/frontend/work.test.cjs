@@ -134,3 +134,24 @@ test("an unavailable totals refresh preserves a confirmed browser receipt",async
   assert.match(nodes.workNote.textContent,/Totals unavailable/);
   assert.equal(nodes.screenBtn.disabled,false);
 });
+
+test("a repeated log keeps review controls and animates only newly handled claims", () => {
+  const {ctx,nodes}=desk();
+  const rows=[];
+  const entered=[];
+  ctx.deskMotion={enter:el=>entered.push(el)};
+  nodes.workRows={children:rows, appendChild(tr){rows.push(tr)},
+    insertBefore(tr,before){rows.splice(rows.indexOf(before),0,tr)}};
+  const held={claim:"A", amount:10, result:"held", reason:"Review"};
+  const paid={claim:"B", amount:20, result:"paid"};
+  ctx.renderWork([held]);
+  const first=rows[0];
+  // A second innerHTML assignment would discard focus and the running animation.
+  Object.defineProperty(first,"innerHTML",{set(){assert.fail("replaced existing controls")}});
+  entered.length=0;
+  ctx.renderWork([held,paid]);
+  ctx.renderWork([held,paid]);
+  assert.equal(rows.length,2);
+  assert.equal(rows[1],first);
+  assert.deepEqual(entered,[rows[0]]);
+});
