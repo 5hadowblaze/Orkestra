@@ -109,7 +109,8 @@ def test_private_investigation_can_use_independent_voice(demo, monkeypatch, orig
         check.runtime.desk.assert_called_once_with("/api/reset", {})
     else:
         # Exercise the post-approval recording path independently of the execution adapter.
-        work.board.update(entries=[], running=True)
+        work.flow.update(approval_id="approved", execution_approval_id="approved")
+        work.board.update(entries=[], running=True, approval_id="approved", approved_steps=("private step",))
         check._run_orchestra(work.flow["learned"], live=True)
     q = app.get("/api/question").json()
     ready = app.get(READY).json()

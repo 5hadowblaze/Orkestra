@@ -17,24 +17,38 @@
     return words(tokens.map(t => t.token).join("")) === match[1].toLowerCase() ? match[1].toLowerCase() : null;
   }
 
+  const reasons = new Set(["preview", "unconfigured", "not_waiting", "session_used", "unavailable"]);
+  const unavailable = reason => ({available:false, reason:reasons.has(reason) ? reason : "unavailable"});
+
   async function readyRun(signal) {
-    if (!window.isSecureContext || document.documentElement.dataset.preview === "1" ||
-        !window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) return null;
+    const {preview, staging} = document.documentElement.dataset;
+    if (preview === "1" || staging === "1") return unavailable("preview");
+    if (!window.isSecureContext || !window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) {
+      return unavailable();
+    }
     try {
       const response = await fetch("/api/realtime/available", {
         signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]),
         cache: "no-store", redirect: "error"
       });
-      if (!response.ok) return null;
+      if (!response.ok) return unavailable();
       const data = await response.json();
-      return data.available === true && Number.isSafeInteger(data.run) && words(data.voice_context) ? data : null;
+      if (data.available === false) return unavailable(data.reason);
+      return data.available === true && Number.isSafeInteger(data.run) && words(data.voice_context)
+        ? data : unavailable();
     } catch {
-      return null;
+      return unavailable();
     }
   }
 
+  async function availability() {
+    if (busy) return unavailable();
+    const ready = await readyRun(new AbortController().signal);
+    return ready.available ? {available:true} : ready;
+  }
+
   async function available() {
-    return !busy && (await readyRun(new AbortController().signal)) !== null;
+    return (await availability()).available;
   }
 
   // Call synchronously from Pick up, while the microphone action is user-activated.
@@ -287,5 +301,5 @@
     }
   }
 
-  window.OrkestraVoice = {available, start};
+  window.OrkestraVoice = {availability, available, start};
 })();
