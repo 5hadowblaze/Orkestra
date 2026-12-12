@@ -15,20 +15,7 @@
   approval.addEventListener("change", showAction);
   showAction();
 
-  const tasks = document.getElementById("tasks");
-  function estimate() {
-    const minutes = Number(tasks.value) * (10 - 4);
-    const hours = minutes / 60;
-    document.getElementById("taskCount").textContent = tasks.value;
-    document.getElementById("hours").value = hours + (hours === 1 ? " hour" : " hours");
-    tasks.style.setProperty("--volume", tasks.value + "%");
-  }
-  tasks.addEventListener("input", estimate);
-  estimate();
-
-  // A single pause control covers the page, including the demo cards.
   const welcome = document.getElementById("welcome");
-  const button = document.getElementById("pauseMotion");
   const views = new Map();
   const observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
@@ -41,19 +28,13 @@
     observer.observe(view);
   }
   function sync() {
-    const running = !document.hidden && !motion.matches && !welcome.classList.contains("paused");
+    const running = !document.hidden && !motion.matches;
     for (const view of views.values()) {
       const active = view.visible && running;
       if (active !== view.active || motion.matches) view.update(active);
       view.active = active;
     }
   }
-  button.addEventListener("click", () => {
-    const paused = welcome.classList.toggle("paused");
-    button.classList.toggle("paused", paused);
-    button.setAttribute("aria-label", (paused ? "Play" : "Pause") + " page animations");
-    sync();
-  });
   motion.addEventListener("change", sync);
   document.addEventListener("visibilitychange", sync);
 

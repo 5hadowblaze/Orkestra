@@ -30,11 +30,13 @@ def open_story(browser, motion):
     return page
 
 
-def test_landing_approval_and_estimate(browser):
+def test_landing_approval_with_reduced_motion(browser):
     page = open_story(browser, "reduce")
     requests = []
     page.on("request", lambda request: requests.append(request.url))
-    assert page.locator("#pauseMotion").is_hidden()
+    assert page.locator("#welcome button").count() == 1
+    assert page.locator("#welcome #tryBtn").is_visible()
+    assert page.locator("#welcome .estimate, #welcome input[type=range]").count() == 0
     assert page.locator(".hc").count() == 7
     assert page.locator("#heroStage, #heroRows, #heroWires").count() == 0
     approval = page.get_by_role("switch", name="Manager approval")
@@ -47,12 +49,6 @@ def test_landing_approval_and_estimate(browser):
         assert "Set up access" in page.locator(".outcome").inner_text()
         approval.press("Space")
         assert not approval.is_checked()
-    volume = page.get_by_role("slider", name="Tasks per week", exact=False)
-    assert page.locator("#hours").inner_text() == "3 hours"
-    volume.press("Home")
-    assert page.locator("#hours").inner_text() == "0 hours"
-    volume.press("End")
-    assert page.locator("#hours").inner_text() == "10 hours"
     assert not requests
     page.close()
 
@@ -62,14 +58,15 @@ def test_illustrations_follow_visibility_and_preserve_decision(browser):
     page.set_default_timeout(4000)
     page.locator('a[href="#how"]').click()
     page.wait_for_function("document.querySelector('.portal').getAnimations()[0]?.playState === 'running'")
-    page.get_by_role("button", name="Pause page animations").click()
-    page.wait_for_function("document.querySelector('.portal').getAnimations()[0].playState === 'paused'")
-    page.get_by_role("button", name="Play page animations").click()
+    assert page.locator(".portal").evaluate("el => el.getAnimations()[0].effect.getTiming().iterations === Infinity")
+    assert page.locator(".hc .art").evaluate_all("""cards => cards.every(card =>
+        card.getAnimations({subtree:true}).some(animation => animation.effect.getTiming().iterations === Infinity)
+    )""")
     page.locator("#approval").check()
     for _ in range(2):
         page.wait_for_function("document.querySelector('.portal').getAnimations()[0]?.playState === 'running'")
         assert page.locator(".portal").evaluate("el => el.getAnimations().length") == 1
-        page.locator(".hc").first.scroll_into_view_if_needed()
+        page.locator(".hc").first.evaluate("el => el.scrollIntoView({block:'start'})")
         page.wait_for_function("document.querySelector('.portal').getAnimations()[0].playState === 'paused'")
         page.wait_for_function("getComputedStyle(document.querySelector('.mscr .cur')).animationPlayState === 'running'")
         page.locator(".walkthrough").scroll_into_view_if_needed()

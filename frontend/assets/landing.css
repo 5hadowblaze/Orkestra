@@ -29,28 +29,12 @@
 #welcome .top button { margin-left: auto; padding: 12px 22px; font-size: 16px }
 #welcome .in { max-width: 1120px; margin: auto; width: 90%; padding: clamp(120px,16vh,160px) 0 clamp(48px,7vh,80px) }
 #welcome .left { display: grid; grid-template-columns: 1.2fr 1fr; column-gap: 5%; align-items: center }
-#welcome h1 { grid-row: span 2; font-size: clamp(44px,6vw,84px); line-height: 1.04; letter-spacing: -.04em; font-weight: 400; margin: 0 }
-#welcome .left p { font-size: clamp(17px,1.5vw,21px); line-height: 1.4; color: #636361; max-width: 40ch; margin: 0; letter-spacing: -.01em }
+#welcome h1 { grid-row: span 2; font-size: min(5.1vw,63px); line-height: 1.04; letter-spacing: -.04em; font-weight: 400; margin: 0 }
+#welcome .left p { font-size: clamp(17px,1.5vw,21px); line-height: 1.4; color: #636361; text-wrap: pretty; max-width: 36ch; margin: 0; letter-spacing: -.01em }
 #welcome .ws-built { flex-wrap: wrap; gap: 14px 24px; margin-top: 24px; color: #636361; font-size: 14px }
-#welcome .motion-control {
-  position: absolute;
-  right: 0;
-  bottom: -5px;
-  border: none;
-  padding: 0;
-  background: transparent;
-  color: var(--muted);
-  width: 32px;
-  height: 32px;
-  flex: none;
-}
-#welcome .motion-control::before { content: ""; width: 4px; height: 12px; border-inline: 3px solid currentColor; display: block; margin: auto }
-#welcome .motion-control.paused::before { width: 0; height: 0; border: 7px solid transparent; border-right: none; border-left: 11px solid currentColor }
-#welcome .motion-control:hover { color: var(--play); background: var(--playbg) }
 #how { position: relative; padding-top: clamp(32px,5vh,60px) }
 @media (max-width:1120px) {
   #welcome .ws-built { gap: 12px 16px }
-  #welcome h1 { font-size: 5.85vw }
 }
 @media (max-width:1000px) {
   #welcome .ws-built { gap: 12px 14px }
@@ -60,7 +44,7 @@
 @media (max-width:900px) {
   #welcome .in { padding: 112px 0 36px; max-width: 600px }
   #welcome .left { display: block }
-  #welcome h1 { font-size: clamp(40px,12.2vw,78px); margin-bottom: 22px }
+  #welcome h1 { font-size: min(9.8vw,66px); margin-bottom: 22px }
   #welcome .top { top: 16px; gap: 18px }
   #welcome .mark { font-size: 19px; gap: 4px }
   #welcome .links a { font-size: 14px }
@@ -72,7 +56,7 @@
   #welcome .links a { font-size: 13px }
   #welcome .top button { padding-inline: 12px }
 }
-#how, #welcome .estimate { max-width: 1120px; margin: auto }
+#how { max-width: 1120px; margin: auto }
 #how { scroll-margin-top: var(--mode-height,0px) }
 #how :is(.symbol,.spoken) svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none; flex: none }
 #how .walkthrough { position: relative; display: grid; grid-template-columns: 40% 23% 37%; align-items: center; padding: 23px 0 }
@@ -152,7 +136,7 @@
 #how .wave i:nth-child(5) { height: 29px }
 #how .transfer { display: grid; place-items: center; height: 280px; position: relative; pointer-events: none }
 #how .transfer img { box-shadow: 0 0 0 7px #fff9, 0 10px 32px #1641c44d; border-radius: 25%; width: clamp(52px,5vw,72px); height: auto }
-#how .ordered { position: relative; display: grid; gap: 17px; margin-bottom: 25px }
+#how .ordered { position: relative; display: grid; gap: 17px }
 #how .task { min-height: 80px; display: flex; align-items: center; gap: 14px; padding: 14px 18px }
 #how .task strong { font-size: 17px; letter-spacing: -.025em }
 #how .symbol { background: var(--playbg); color: var(--play); width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; flex: none }
@@ -167,35 +151,7 @@
 #how .outcome .symbol { background: var(--play); color: white }
 #how .outcome.approved { border-color: #b6e3d0; background: #f2fdf7 }
 #how .approved .symbol { background: #087443 }
-#how .prompt { position: absolute; top: calc(100% + 14px); width: 100%; text-align: center; font-size: 13px; color: var(--muted) }
-#how .review { padding-inline: 36px; text-align: center; color: var(--muted); font-size: 15px; margin: 12px auto 0; text-wrap: balance }
-#welcome .estimate {
-  border-block: 1px solid #d9dfe6;
-  padding: 38px 0;
-  margin-top: clamp(50px,8vh,96px);
-  display: grid;
-  grid-template-columns: 1.35fr 1fr .85fr;
-  align-items: center;
-  gap: 6%;
-}
-#welcome .estimate h2 { font-size: clamp(28px,2.7vw,40px); letter-spacing: -.05em; font-weight: 450 }
-#welcome .estimate p { color: var(--muted); max-width: 45ch; line-height: 1.5; font-size: 15px }
-#welcome .volume label { display: flex; align-items: center; justify-content: space-between; font-weight: 500 }
-#welcome .volume b { color: var(--play); font-weight: 600 }
-#welcome .volume input {
-  width: 100%;
-  margin: 6px 0 0;
-  height: 32px;
-  cursor: pointer;
-  appearance: none;
-  background: linear-gradient(to right, var(--play) var(--volume,30%),#dbe1ec var(--volume,30%)) center/100% 5px no-repeat;
-  accent-color: var(--play);
-}
-#welcome .volume input::-webkit-slider-thumb { appearance: none; background: white; border: 5px solid var(--play); border-radius: 50%; width: 22px; height: 22px; box-shadow: 0 1px 5px #16389422 }
-#welcome .total output { display: block; color: var(--play); font-size: clamp(36px,3.4vw,50px); letter-spacing: -.05em; line-height: 1.25 }
-#welcome .total span { display: block; font-size: 13px; color: var(--muted) }
 @media (prefers-reduced-motion:reduce) {
-  #welcome .motion-control { display: none }
   #how .switch i::after { transition: none }
 }
 @media (max-width:1120px) {
@@ -213,12 +169,8 @@
   #how .transfer { height: 92px }
   #how .transfer > svg { width: 94px; height: 160px; left: 50%; top: 50%; transform: translate(-50%,-50%) rotate(90deg) }
   #how .transfer img { width: 46px }
-  #how .ordered { gap: 12px; margin-bottom: 40px }
+  #how .ordered { gap: 12px }
   #how .task { min-height: 70px }
-  #how .review { font-size: 14px }
-  #welcome .estimate { max-width: 460px; grid-template-columns: 1fr; gap: 20px; text-align: center; padding: 30px 0; margin-top: 35px }
-  #welcome .estimate p { margin: auto; text-wrap: balance }
-  #welcome .volume { width: min(100%,340px); margin: auto }
 }
 @media (max-width:420px) {
   #how .loose { height: 360px }
@@ -325,7 +277,22 @@
 .hc:not(.wide) { display: grid; grid-template-rows: 1fr auto }
 .hc .txt p { min-height: 2.9em }
 .hc .art { min-width: 0 }
-.hc .art:not(.visible) *, #welcome.paused .art * { animation-play-state: paused }
+/* Follow the review steps, then highlight each example result in turn. */
+@keyframes review-step {
+  0%, 22%, 100% { color: inherit; translate: 0 }
+  5%, 16% { color: var(--play); translate: 4px }
+}
+@keyframes show-result {
+  0%, 38%, 100% { scale: 1 }
+  9%, 24% { scale: 1.05 }
+}
+.hc .ls .an { animation: review-step 6s ease-in-out infinite }
+.hc .ls .d2 { animation-delay: 1s }
+.hc .ls .d3 { animation-delay: 2s }
+.hc .ls .d4 { animation-delay: 3s }
+.hc .nums strong { transform-origin: left; animation: show-result 6s ease-in-out infinite }
+.hc .nums > div + div strong { animation-delay: 1.5s }
+.hc .art:not(.visible) * { animation-play-state: paused }
 @media (prefers-reduced-motion:reduce) {
   .hc .art * { animation: none !important }
 }

@@ -246,10 +246,10 @@ test("saved walkthroughs stay distinct from recording and from preview execution
 test("the onboarding example separates the illustrative workflow from the claims demo",()=>{
   const shell=fs.readFileSync(path.join(__dirname,"../../frontend/index.html"),"utf8");
   const welcome=shell.split('<div class="app"')[0];
-  assert.match(welcome,/Show the work\.<br>Check the rules\.[\s\S]*Employee onboarding example/);
+  assert.match(welcome,/Show it once\.<br>Put it to work\.<br>And it always works\.[\s\S]*Employee onboarding example/);
+  assert.match(welcome,/Your people do less grind and take no blame; your company spends less, loses less and can prove every decision/);
   assert.match(welcome,/Microphone narration[\s\S]*Spoken rule[\s\S]*Ask the manager/);
-  assert.match(welcome,/Try now opens a fictional claims demo/);
-  assert.match(welcome,/Illustrative estimate/);
+  assert.doesNotMatch(welcome,/Toggle approval to try|Review the steps, then decide|Try now opens|Illustrative estimate|Tasks per week|pauseMotion/);
   assert.match(welcome,/Fictional claims demo[\s\S]*Illustrative scores[\s\S]*Example backtest[\s\S]*Simulated call/);
   const captions = [...welcome.matchAll(/class="txt"><i>\d{2}<\/i><h3>[^<]+<\/h3><p>([^<]+)<\/p>/g)];
   assert.equal(captions.length, 7);

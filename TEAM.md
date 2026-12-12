@@ -4,7 +4,7 @@ Three teammates can use several coding assistants in parallel. Read [AGENTS.md](
 
 ## Landing page
 
-The pause button below the onboarding illustration controls all landing page animations. Under **How it works**, toggle manager approval in the onboarding illustration. Pending approval routes the request to a manager. Approval changes the proposed action to setting up access. The weekly calculator uses hypothetical timings of 10 and 4 minutes. The seven cards below illustrate the fictional claims demo. All landing page examples are simulated and start no jobs. **Try now** opens Teach for the fictional Harbourline demo.
+Landing page illustrations loop automatically while visible. Under **How it works**, toggle manager approval in the onboarding illustration. Pending approval routes the request to a manager. Approval changes the proposed action to setting up access. The seven cards below illustrate the fictional claims demo. All landing page examples are simulated and start no jobs. **Try now** opens Teach for the fictional Harbourline demo.
 
 ## What to demonstrate
 
