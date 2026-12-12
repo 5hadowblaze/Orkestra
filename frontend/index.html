@@ -37,57 +37,79 @@
   </header>
   <div class="intro">
     <h1><span>Show it once.</span> <em>Put it to work.</em></h1>
-    <p>Record your screen and explain your decisions. Review the steps and rules Orkestra learns, then let it process the demo queue.</p>
+    <p>Record your screen and explain your decisions. Orkestra turns scattered steps and spoken rules into a workflow you can review.</p>
   </div>
   <section id="how" aria-labelledby="howTitle">
-    <h2 id="howTitle">How it works <span>Fictional payment example</span></h2>
+    <div class="story-title">
+      <h2 id="howTitle">How it works <span>Employee onboarding example</span></h2>
+      <button id="replayStory" type="button">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5v6h6M3.5 11a8.5 8.5 0 1 1 2.2 7"/></svg>Replay
+      </button>
+    </div>
     <div class="walkthrough">
-      <div class="input-scene">
-        <div class="desk-shot">
-          <div class="window-title"><span class="lights" aria-hidden="true"></span>Harbourline Payments</div>
-          <div class="payment">
-            <div class="payment-title">Payment CM000869 <span>✓ Approved</span></div>
-            <div class="payment-total">$1,247.15</div>
-            <div class="issue">Issue payment
-              <svg class="pointer" aria-hidden="true" viewBox="0 0 30 34"><path d="M3 3l23 15-10 1 5 10-5 2-5-10-7 7z" fill="#111" stroke="white" stroke-width="2" stroke-linejoin="round"/></svg>
-            </div>
-          </div>
+      <div class="loose">
+        <svg class="tangle" aria-hidden="true" viewBox="0 0 460 350" preserveAspectRatio="none">
+          <path d="M55 48 C240 -28 450 60 317 163 S206 120 393 96 C521 81 313 335 112 226 S81 116 138 115 Q144 122 53 255"/>
+          <path d="M95 68 C-48 198 448 282 385 146 C335 49 204 286 31 189 S285 35 329 251"/>
+        </svg>
+        <div class="fragment portal">
+          <div class="browser-line"><i></i>HR portal</div>
+          <div class="person"><span>AM</span><div><strong>Alex Morgan</strong><small>New starter</small></div></div>
+          <div class="setup">Set up access</div>
+          <svg class="cursor" aria-hidden="true" viewBox="0 0 30 34"><path d="M3 3l23 15-10 1 5 10-5 2-5-10-7 7z" fill="#111" stroke="white" stroke-width="2" stroke-linejoin="round"/></svg>
         </div>
+        <div class="fragment file sheet-file"><span aria-hidden="true">X</span>New starters.xlsx</div>
+        <div class="fragment file policy"><span aria-hidden="true">PDF</span>Access policy.pdf</div>
+        <div class="fragment message"><span aria-hidden="true">JL</span><div><small>Team chat</small>Has their manager approved?</div></div>
         <div class="spoken">
-          <div class="voice-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg>
-            <span class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-          </div>
-          <div><strong>Microphone narration</strong><q>I only pay if it’s <mark>approved</mark>. Otherwise, I send it back.</q></div>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg>
+          <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          <div><small>Microphone narration</small><q>Only set up access after the <mark>manager approves</mark>.</q></div>
         </div>
       </div>
       <div class="transfer" aria-hidden="true">
-        <svg viewBox="0 0 200 140" preserveAspectRatio="none">
-          <path d="M0 28 C52 28 52 70 100 70 S148 0 200 0"/>
-          <path d="M0 178 C54 178 52 70 100 70 S148 80 200 80"/>
+        <svg viewBox="0 0 300 300" preserveAspectRatio="none">
+          <path d="M-30 40 C83 40 119 266 30 176 S80 141 150 150"/>
+          <path d="M-40 132 C89 40 16 190 150 150"/>
+          <path d="M-32 260 C92 260 30 49 91 100 Q128 150 150 150"/>
+          <path d="M150 150 H198 Q226 150 226 122 V76 Q226 48 254 48 H305"/>
+          <path d="M150 150 H305"/>
+          <path d="M150 150 H198 Q226 150 226 178 V224 Q226 252 254 252 H305"/>
         </svg>
-        <span><svg class="route-logo" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="4.6" r="2.4" fill="currentColor" stroke="none"/><path d="M9 9.6V15M9 15l-3 6.2M9 15l3 6.2" stroke-width="2.3"/><path d="M9 10.4 3.4 7.6M9 10.4l5.2-2.2" stroke-width="2.3"/><path d="M14.2 8.2 19.4 2.6" stroke-width="1.5"/><g fill="currentColor" stroke="none"><circle cx="18.6" cy="9.4" r="1.25"/><circle cx="20.6" cy="13.6" r="1.25"/><circle cx="18.6" cy="17.8" r="1.25"/></g></svg></span>
+        <img src="/assets/orkestra.svg" alt="" width="72" height="72">
       </div>
-      <div class="lesson">
-        <h3>What Orkestra learned</h3>
-        <dl>
-          <div><dt>On screen</dt><dd>Click “Issue payment”</dd></div>
-          <div><dt>Spoken rule</dt><dd>Only pay if <mark>approved</mark></dd></div>
-        </dl>
-        <fieldset>
-          <legend>Change the next payment’s status</legend>
-          <div class="decisions">
-            <label><input type="radio" name="exampleDecision" value="approved"><span>Approved</span></label>
-            <label><input type="radio" name="exampleDecision" value="review" checked><span>Under review</span></label>
-          </div>
-        </fieldset>
-        <div class="outcome" role="status" aria-atomic="true">
-          <span aria-hidden="true">↩</span>
-          <div><strong>Sent back to the team</strong><small>No approval yet, so nothing is paid.</small></div>
+      <div class="ordered">
+        <div class="task">
+          <span class="symbol"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="8" r="3.5"/><path d="M3 20v-2c0-5 14-5 14 0v2M19 6v6m-3-3h6"/></svg></span>
+          <div><small>Request</small><strong>Set up access for Alex</strong></div>
         </div>
+        <div class="task condition">
+          <span class="symbol"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 8 3v6q0 6-8 9-8-3-8-9V6zM8 12l3 3 5-6"/></svg></span>
+          <div><small>Spoken rule</small><strong id="ruleTitle">Manager approval</strong></div>
+          <label class="switch"><input type="checkbox" id="approval" role="switch" aria-labelledby="ruleTitle"><span>Pending</span><i></i></label>
+        </div>
+        <div class="task outcome" role="status" aria-atomic="true">
+          <span class="symbol"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 18v-3q0-5-5-5H4m6-6-6 6 6 6"/></svg></span>
+          <div><small>Next action</small><strong>Ask the manager</strong></div>
+        </div>
+        <p class="prompt">Toggle approval to try both paths.</p>
       </div>
     </div>
-    <p class="fine-print">You can edit the steps before approval. The queue only runs when you start it.</p>
+    <p class="review">Review the steps, then decide when to start. Try now opens a fictional claims demo.</p>
+  </section>
+  <section class="estimate" aria-labelledby="timeTitle">
+    <div>
+      <h2 id="timeTitle">What could that <em>save?</em></h2>
+      <p>Imagine a task takes 10 minutes by hand and 4 with review. Adjust the volume to estimate the difference.</p>
+    </div>
+    <div class="volume">
+      <label for="tasks">Tasks per week <b id="taskCount">30</b></label>
+      <input id="tasks" type="range" min="0" max="100" value="30">
+    </div>
+    <div class="total">
+      <output id="hours" for="tasks">3 hours</output>
+      <span>per week · Illustrative estimate</span>
+    </div>
   </section>
   <div class="ws-built"><span>Built with</span><span class="ws-logo"><img src="/assets/logos/turingdb.svg" alt="" width="22" height="22"><b>TuringDB</b></span><span class="ws-logo"><img src="/assets/logos/gemini.svg" alt="" width="22" height="22"><b>Gemini</b></span><span class="ws-logo"><img src="/assets/logos/firecrawl.svg" alt="" width="22" height="22"><b>Firecrawl</b></span><span class="ws-logo"><img src="/assets/logos/polyai.svg" alt="" width="22" height="22"><b>PolyAI</b></span><span class="ws-logo"><img src="/assets/logos/modal.svg" alt="" width="22" height="22"><b>Modal</b></span><span class="ws-logo"><img src="/assets/logos/fal.svg" alt="" width="22" height="22"><b>fal</b></span><span class="ws-logo"><img src="/assets/logos/pano.svg" alt="" width="22" height="22"><b>PANO</b></span></div>
 </section>

@@ -243,16 +243,17 @@ test("saved walkthroughs stay distinct from recording and from preview execution
   assert.doesNotMatch(page(true,{...legacy,origin:"upload"}).ask(),/Saved sample/);
 });
 
-test("the landing example connects a screen action to a spoken rule and a different outcome",()=>{
+test("the onboarding example separates the illustrative workflow from the claims demo",()=>{
   const shell=fs.readFileSync(path.join(__dirname,"../../frontend/index.html"),"utf8");
   const welcome=shell.split('<div class="app"')[0];
-  assert.match(welcome,/Fictional payment example/);
-  assert.match(welcome,/Issue payment[\s\S]*Microphone narration[\s\S]*Spoken rule/);
-  assert.match(welcome,/Under review[\s\S]*Sent back to the team/);
-  assert.match(welcome,/only runs when you start it/);
+  assert.match(welcome,/Employee onboarding example/);
+  assert.match(welcome,/Microphone narration[\s\S]*Spoken rule[\s\S]*Ask the manager/);
+  assert.match(welcome,/Try now opens a fictional claims demo/);
+  assert.match(welcome,/Illustrative estimate/);
   assert.doesNotMatch(welcome,/data-open="(agents|claims)"|heroStage|Illustrative scores|Example backtest/);
   assert.match(shell,/data-page="agents"[\s\S]*data-page="claims"/);
-  assert.match(welcome,/id="tryBtn"/);
+  for(const name of ["turingdb","gemini","firecrawl","polyai","modal","fal","pano"])
+    assert.ok(welcome.includes("/assets/logos/"+name+".svg"));
 });
 
 test("the technical log explains the fixed comparison before showing agent messages",()=>{

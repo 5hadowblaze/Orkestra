@@ -1,40 +1,37 @@
 # Orkestra landing page
 
 ## Brief
-A first-time visitor needs a reason to record a recurring job. Show how a clerk's screen and voice become reviewable steps and rules. Show a different outcome on a later item in the fictional demo. Preserve the sample and recording entry points, Inter, the conductor mark, sky, black buttons, partner marks and mode disclosure. Use accessible HTML, CSS and plain JavaScript. Keep the fixed demo separate from analysis of custom videos.
+Show how teams can teach work in existing systems. Use employee onboarding as an illustration. Keep the working Harbourline demo, recording options, mode disclosure and seven partner marks.
 
 ## Concept line
-One click and a sentence explain two possible outcomes. [flow-voice-transcription-hero-design]
+One approval question turns a tangle of tabs into a clear handoff. [tabs-finance-solution-comparison-design]
 
 ## Anti-goals
-Avoid an agent map, a gallery of process cards, a long list of actions and any suggestion that uploaded clips can automatically run arbitrary software. [harvey-agent-process-design]
+Avoid agent maps, a gallery of process cards, long step lists and unverified savings claims. [cycle-ai-automation-feature-design]
 
 ## Type system
-Use local Inter for UI and the first phrase, Georgia italic for the payoff. Sentence case. Display 84/46px on desktop/phone, 1.04 leading, tight tracking. Body 20/17px, 1.45 leading. UI 14–16px. [flow-voice-transcription-hero-design]
+Use local Inter for UI and the first phrase, Georgia italic for the payoff. Sentence case. Display 88/47px at 1440/390, 1.04 leading, tight tracking. Body 20/17px, 1.45 leading. UI 12–17px. [flow-editing-feature-design]
 
 ## Palette
-Near-white paper #fafaf9, white panels, ink #111111 (18.9:1 on white), muted #505966 (7.1:1), active blue #2456e6 (5.8:1), success #096438 (7.2:1). [cap-hero-section]
+Reuse paper #fafaf9, white panels, ink #111111, muted #505966 and blue #2456e6. Keep green for approval. [cap-hero-section]
 
 ## Layout and grid
-Centred intro, two aligned views linked across a flexible gap. Max 1160px with 5vw gutters. Stack at tablet sizes, leaving 20px on phones. [flow-editing-feature-design]
+Centre the intro. Link two views across a flexible gap within 1120px and 5vw gutters. Stack at 900px. [tabs-finance-solution-comparison-design]
 
 ## Sections
-Compact navigation, a single sample action, a before-and-after example and partner credits. Keep the workspace out of the introduction. [harvey-agent-process-design]
+Compact navigation, one onboarding example, a voluntary time estimate and partner credits. Keep workspace navigation in the app. [chargeflow-savings-calculator-design]
 
 ## Imagery and graphics
-Reuse the cloud texture, logo and local partner marks. Draw a small payment desk with HTML and an SVG pointer. [cap-hero-section]
+Overlap fictional portal, chat and file fragments. Use the existing cloud texture and conductor. Draw the other UI locally with HTML and SVG. [cycle-ai-automation-feature-design]
 
 ## Motion
-A short ease-out cursor move leads into a voice highlight and the outcome. The final state is readable without motion. [flow-editing-feature-design]
+Stagger the three inputs 450ms apart. Each travels for 1.3s and the row settles over 400ms. Reduced motion shows the completed workflow. [cycle-ai-automation-feature-design]
 
 ## Signature detail
-The same approval condition appears in speech and a testable branch. Switch the decision to see the next payment change. [lumos-process-feature-steps-design]
+The spoken rule becomes a switch. Changing approval changes the next action for the same request. [flow-editing-feature-design]
 
 ## Round 1
-Desktop and phone, scored in rubric order (hierarchy, type, rhythm, colour, imagery, signature, fidelity, distinctiveness): 2, 1, 1, 2, 2, 1, 2, 2. The result sits below short laptop screens, the decision control needs to identify the next payment, and the two headline phrases sit too close together. Tighten vertical margins on short screens, name the next item and give the italic phrase more room.
+In order of hierarchy, type, rhythm, colour, imagery, signature, fidelity and distinctiveness, scores were 2, 2, 1, 2, 1, 1, 2, 2. The first animation briefly emptied the result area, the moving text was tiny and the policy label overlapped the phone portal. Keep the rows visible, move small icons and adjust the label.
 
 ## Round 2
-Scores: 2, 2, 2, 2, 2, 1, 2, 2. No overflow, broken images or contrast flags at 1440, 820 or 390px. The connector misses the narration, the phone animation can finish offscreen, and Chrome requests a missing favicon. Anchor the second input lower, start animation on entry and use the existing conductor as the tab icon. The inspector sees Georgia in the mixed-font headline by design.
-
-## Round 3
-Scores: 2, 2, 2, 2, 2, 2, 2, 2. Chrome reported no flags across 320, 390, 820 and 1440px. The phone connector now extends to the narration, the browser icon loads and both fonts render as intended. The payment switch works by keyboard and touch, including with reduced motion.
+Scores were 2, 2, 2, 2, 2, 2, 2, 2. Chrome inspection reported no flags at 320, 390, 1024 and 1440px. For the narrowest width, tighten file padding and target the row when the icon is hidden.
