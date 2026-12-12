@@ -98,12 +98,13 @@ def api_recording(body: dict):
     if not _key():
         return {"ok": False, "error": "Live vision is not configured on this server. "
                                       "Use the saved recording for now."}
-    frames = frames[:14]
+    if len(frames) > 14:
+        frames = [frames[round(i * (len(frames) - 1) / 13)] for i in range(14)]
     token = _begin_walkthrough()
     if not token:
         return {"ok": False, "error": _BUSY}
     try:
-        from orkestra.watcher import watch
+        from orkestra.watcher import TRANSCRIPT_LIMIT, watch
         with tempfile.TemporaryDirectory(prefix="recording-") as folder:
             for i, frame in enumerate(frames):
                 if not isinstance(frame, str) or not frame.startswith("data:image/jpeg;base64,"):
@@ -113,21 +114,26 @@ def api_recording(body: dict):
                     raise ValueError("Incomplete JPEG")
                 (Path(folder) / f"frame_{i:02d}.jpg").write_bytes(data)
             narration = body.get("narration")
-            narration = narration.strip()[:3000] if isinstance(narration, str) else ""
-            provider = "supplied transcript" if narration.strip() else None
-            if not narration.strip() and body.get("audio"):
+            narration = narration.strip() if isinstance(narration, str) else ""
+            provider = "supplied transcript" if narration else None
+            if not narration and body.get("audio"):
                 narration, provider = transcribe(str(body["audio"]))
-                narration = narration[:3000]
-                if not narration.strip():
+                narration = narration.strip()
+                if not narration:
                     provider = None
             learned = watch(folder, narration=narration)
-            learned["narration"] = narration
+            learned["narration"] = narration[:TRANSCRIPT_LIMIT]
     except Exception:  # noqa: BLE001
         return {"ok": False, "error": "The watcher could not read the recording. Try again or use the saved recording."}
     # Older upload clients include audio even when the video is silent.
     upload = body.get("origin") == "upload" or ("origin" not in body and "audio" in body)
     source = "your uploaded video" if upload else "your recording"
-    learned["source"] = f"{source}, {len(frames)} screens" + (" and what you said" if narration.strip() else "")
+    screens = "1 screen" if len(frames) == 1 else f"{len(frames)} screens"
+    learned["source"] = f"{source}, {screens}"
+    if narration:
+        learned["source"] += " and a shortened transcript" if len(narration) > TRANSCRIPT_LIMIT else " and your narration"
+    elif body.get("audio"):
+        learned["source"] += " only (no transcript available)"
     learned["transcribed_by"] = provider
     if provider and provider != "supplied transcript":
         learned["source"] += f" (voice turned into text by {provider})"
