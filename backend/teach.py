@@ -12,7 +12,7 @@ from fastapi import APIRouter
 from orkestra import activity
 
 from .check import CLAIMS_ADAPTER, lock as run_lock
-from .runtime import ROOT, board, flow, _key
+from .runtime import board, flow, _key, saved_walkthrough
 from orkestra.watcher import frame_offsets, usable_steps as _steps
 
 try:
@@ -213,9 +213,7 @@ def api_saved_recording():
     if not pending:
         return {"ok": False, "error": _BUSY}
     try:
-        learned = json.loads((ROOT / "procedures" / "learned_pay_claim.json").read_text())
-        learned["source"] = "the saved sample walkthrough"
-        return _publish(learned, pending.walkthrough_id, "sample")
+        return _publish(saved_walkthrough(), pending.walkthrough_id, "sample")
     finally:
         _finish_walkthrough(pending.walkthrough_id)
 
@@ -272,6 +270,8 @@ def api_confirm_steps(body: dict):
             return {"ok": False, "error": _STALE}
         if not steps or not learned:
             return {"ok": False, "error": "There are no steps to approve yet."}
+        if board.get("sample_for") and board["sample_for"] == learned.get("walkthrough_id"):
+            return {"ok": False, "error": _STALE}
         recorded = learned.get("origin") in ("recording", "upload")
         if flow.get("pending_walkthrough") or (recorded and "target" in learned and not isinstance(supplied, dict)):
             return {"ok": False, "error": _STALE}

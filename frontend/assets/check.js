@@ -75,23 +75,25 @@ function showApprovedPlan(approval){
 async function startRun(options={}){
   // A native click can start the saved sample only. Recorded runs must carry
   // the server's approval for exactly the steps shown on the agent page.
-  const {scripted=false,approval}=options.type ? {} : options;
+  const {scripted=false,approval,saved=false}=options.type ? {} : options;
   const walkthrough=learned;
   const button=$("runBtn");
   if(starting)return;
+  const immediate=approval||saved;
+  if(saved&&(preview||approval||walkthrough?.origin!=="sample"||!walkthrough.walkthrough_id))return;
   if(approval){
     if(preview||!["recording","upload"].includes(walkthrough?.origin)||
        walkthrough.target!=="harbourline_claims"||approval.adapter!==walkthrough.target||
        !approval.approval_id||approval.walkthrough_id!==walkthrough.walkthrough_id||
        !approval.approved_steps?.length||approval.approved_steps.length!==walkthrough.steps.length||
        approval.approved_steps.some((step,i)=>step!==walkthrough.steps[i]))return;
-  }else if(!button||walkthrough&&walkthrough.origin!=="sample")return;
+  }else if(!saved&&(!button||walkthrough&&walkthrough.origin!=="sample"))return;
   const attempt={};
   starting=attempt;
   if(button)button.disabled=true;
-  $("runNote").innerHTML="";
+  if($("runNote"))$("runNote").innerHTML="";
   showApprovedPlan(approval);
-  if(approval){
+  if(immediate){
     watching=live=false;
     Q=[];
     resetRun();
@@ -100,28 +102,30 @@ async function startRun(options={}){
     lit("conductor","Connecting to Harbourline…");
     renderMode("waiting");
   }
-  const r=await post("/api/run",{rules_url:($("rulesUrl")||{}).value||"",scripted,
-    walkthrough_id:walkthrough?.walkthrough_id,...approval}).catch(()=>null);
+  const body=saved?{walkthrough_id:walkthrough.walkthrough_id,saved_sample:true}:{rules_url:($("rulesUrl")||{}).value||"",scripted,
+    walkthrough_id:walkthrough?.walkthrough_id,...approval};
+  const r=await post("/api/run",body).catch(()=>null);
   if(starting!==attempt)return;
   starting=null;
   if(walkthrough!==learned)return;
-  if(approval&&r?.pending===true){
+  if(immediate&&r?.pending===true){
     status(false,"Waiting for Harbourline");
     lit("conductor","Waiting for the queue reset");
-    $("storyAsk").innerHTML=`<div role="status" class="note">Harbourline is still resetting the fictional queue. Check this same approval again in a moment.</div>
+    $("storyAsk").innerHTML=`<div role="status" class="note">Harbourline is still resetting the fictional queue. Refresh this check in a moment.</div>
       <div class="actions"><button id="retryCheck">Refresh status</button></div>`;
-    $("retryCheck").onclick=()=>{if(walkthrough===learned)return startRun({approval})};
+    $("retryCheck").onclick=()=>{if(walkthrough===learned)return startRun({approval,saved})};
     return;
   }
-  if(r?.ok!==true||!Number.isInteger(r.run)){
+  if(r?.ok!==true||!Number.isInteger(r.run)||saved&&(
+      r.sample?.origin!=="sample"||r.sample.walkthrough_id!==walkthrough.walkthrough_id)){
     const message=esc(r?.error||"Could not confirm the check started. Check your connection and retry.");
-    if(approval){
+    if(immediate){
       status(false,"Check unconfirmed");
       renderMode("stopped");
       lit("conductor","Start unconfirmed");
       $("storyAsk").innerHTML=`<div role="alert" class="note warn">${message}</div>
         <div class="actions"><button id="retryCheck">Retry connection</button><button id="teachAnother">Teach another job</button></div>`;
-      $("retryCheck").onclick=()=>{if(walkthrough===learned)return startRun({approval})};
+      $("retryCheck").onclick=()=>{if(walkthrough===learned)return startRun({approval,saved})};
       $("teachAnother").onclick=teachAgain;
     }else{
       button.disabled=false;
@@ -130,9 +134,10 @@ async function startRun(options={}){
     }
     return;
   }
+  if(saved)Object.assign(walkthrough,r.sample,{directSample:true});
   run=r.run;
   showAgentMode(r.model);
-  if(!approval)resetRun();
+  if(!immediate)resetRun();
   watching=true;live=true;Q=[];
   S.walkthrough=walkthrough;
   S.approval=approval;
@@ -147,7 +152,7 @@ async function startRun(options={}){
 function eventSummary(e,source){
   // A verified passage may still include exceptions to the proposed rule.
   if(e.kind==="written"&&e.via)return e.same?.length?`Verified passage · “${e.same[0].quote}”`:"No matching passage was verified.";
-  if(e.kind==="steps")return `${source??walkthroughSource().label} · ${e.steps.length} confirmed ${e.steps.length===1?"step":"steps"}.`;
+  if(e.kind==="steps")return `${source??walkthroughSource().label} · ${e.steps.length} ${learned?.directSample?"saved":"confirmed"} ${e.steps.length===1?"step":"steps"}.`;
   if(e.kind==="selftest")return "Baseline assumption · all flagged payments go through without the hold.";
   if(e.kind==="question")return "Asked whether to enable Harbourline’s investigation hold.";
   if(e.kind==="decision"){
@@ -166,7 +171,7 @@ function apply(e){
   const d=+(e.agent.match(/^detective (\d)/)||[])[1];
   if(e.kind==="error"){S.stopReason=summary;lit("conductor","Stopped");tell(`<strong>Conductor</strong> stopped the run.`,esc(summary))}
   if(e.kind==="steps"){lit("watcher",`Handed over ${e.steps.length} ${e.steps.length===1?"step":"steps"}`,true);wire("expert","watcher");wire("watcher","conductor");
-    tell(`<strong>${walkthroughSource().label}</strong> · ${e.steps.length} confirmed ${e.steps.length===1?"step":"steps"}. The demo uses a fixed claims dataset.`)}
+    tell(`<strong>${walkthroughSource().label}</strong> · ${e.steps.length} ${learned?.directSample?"saved":"confirmed"} ${e.steps.length===1?"step":"steps"}. The demo uses a fixed claims dataset.`)}
   if(e.agent==="conductor"&&e.kind==="decision"){const r=e.text.match(/^Round (\d+)/);
     if(/^(No usable guess|No guess caught|Nothing was flagged)/.test(e.text))S.stopReason=summary;
     if(/^Before doing/.test(e.text)){lit("conductor","Test it on history first");wire("conductor","explorer");tell(`<strong>Conductor</strong> asked for a check against ${preview?"simulated":"Harbourline"} payments.`)}
@@ -286,7 +291,7 @@ function offerRetry(){
   watching=false;
   status(false,"Check stopped");
   if(walkthrough!==learned)return;
-  if(approval){
+  if(approval||walkthrough?.directSample){
     $("storyAsk").innerHTML=`<div role="alert" class="note warn">${esc(S.stopReason||"The check ended without a decision. No queue work started.")}</div>
       <div class="actions"><button id="teachAnother">Teach another job</button></div>`;
     $("teachAnother").onclick=teachAgain;
