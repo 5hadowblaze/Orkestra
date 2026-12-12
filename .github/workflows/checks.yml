@@ -2,7 +2,7 @@ name: Team checks
 on:
   pull_request:
   push:
-    branches: [main, integration]
+    branches: [main, staging]
   workflow_call:
 
 permissions:
