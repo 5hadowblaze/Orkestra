@@ -92,8 +92,8 @@ def pay(claim: str, by: str, method: str = "Bank transfer", reference: str = "")
     """The one place a payment is decided. The hold rule is plain code: no agent can talk its way past it."""
     c = CLAIMS[claim]
     with lock:
-        if status_of(claim) in ("paid", "sent back"):
-            return {"claim": claim, "result": "already " + status_of(claim), "payee": c["payee"], "amount": c["amount"]}
+        if status := status_of(claim):
+            return {"claim": claim, "result": "already " + status, "payee": c["payee"], "amount": c["amount"]}
         inv = c["investigation"]
         if state["gate"] and inv:
             entry = _entry(claim, by, "held", f"Open fraud investigation SIU-{inv['id']}, opened {inv['opened']}", method, reference)
@@ -106,8 +106,8 @@ def pay(claim: str, by: str, method: str = "Bank transfer", reference: str = "")
 def send_back(claim: str, by: str, reason: str) -> dict:
     c = CLAIMS[claim]
     with lock:
-        if status_of(claim) in ("paid", "sent back"):
-            return {"claim": claim, "result": "already " + status_of(claim), "payee": c["payee"], "amount": c["amount"]}
+        if status := status_of(claim):
+            return {"claim": claim, "result": "already " + status, "payee": c["payee"], "amount": c["amount"]}
         entry = _entry(claim, by, "sent back", reason)
         state["log"].append(entry)
         return entry
@@ -266,10 +266,14 @@ def api_pay(body: dict):
 @site.post("/api/held-decision")
 def api_held_decision(body: dict):
     """A person decides a held payment: release it, or keep it on hold for the investigations team."""
-    claim, release = body["claim"], body.get("decision") == "release"
+    claim, decision = body.get("claim"), body.get("decision")
+    if decision not in ("keep", "release"):
+        return {"ok": False, "error": "Choose keep or release."}
+    release = decision == "release"
     with lock:
-        if status_of(claim) != "held":
-            return {"ok": False, "error": f"{claim} is not on hold."}
+        last = next((e for e in reversed(state["log"]) if e["claim"] == claim), None)
+        if not last or last["result"] != "held" or last.get("by_person"):
+            return {"ok": False, "error": f"{claim} is not awaiting a decision."}
         entry = _entry(claim, body.get("by", "A person"), "paid" if release else "held",
                        "Released by a person, who saw the open investigation" if release else "Kept on hold by a person, passed to Special investigations")
         entry["by_person"] = True
@@ -284,13 +288,17 @@ def api_send_back(body: dict):
 
 @site.post("/api/gate")
 def api_gate(body: dict):
-    state["gate"] = bool(body.get("on"))
-    return {"gate": state["gate"]}
+    with lock:
+        if type(body.get("on")) is not bool:
+            return {"ok": False, "error": "Choose whether to enable the hold."}
+        state["gate"] = body["on"]
+        return {"gate": state["gate"]}
 
 
 @site.post("/api/reset")
 def api_reset():
-    state.update(gate=False, log=[])
+    with lock:
+        state.update(gate=False, log=[])
     return {"ok": True}
 
 
