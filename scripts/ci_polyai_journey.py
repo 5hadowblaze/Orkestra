@@ -65,7 +65,7 @@ def rehearse(browser, client, runtime, case, approve):
         page.locator("#runBtn").click()
         box = page.locator("#phoneOption")
         button = box.get_by_role("button")
-        if case == "disabled":
+        if case in {"disabled", "scripted"}:
             expect(box).to_contain_text("unavailable")
             expect(button).to_have_count(0)
             assert not submissions
@@ -102,7 +102,8 @@ def rehearse(browser, client, runtime, case, approve):
 
 def main():
     os.environ.update(ORKESTRA_PRIVATE="1", ORKESTRA_PREVIEW="0", DEMO_PASSWORD=secrets.token_urlsafe(),
-                      FEATHERLESS_API_KEY=secrets.token_urlsafe(), POLY_API_KEY=secrets.token_urlsafe(),
+                      ORKESTRA_MODEL_KEY=secrets.token_urlsafe(), ORKESTRA_MODEL_URL=ORIGIN,
+                      POLY_API_KEY=secrets.token_urlsafe(),
                       POLY_REGION="studio", POLY_AGENT_ID="AGENT-demo", POLY_ENVIRONMENT="sandbox",
                       POLY_DEMO_NUMBER="+" + "1" * 11, POLY_CALLS_ENABLED="1", DESK_URL=ORIGIN)
     with patch("threading.Thread.start"):
@@ -116,10 +117,11 @@ def main():
         client.headers["Authorization"] = "Bearer " + os.environ["DEMO_PASSWORD"]
         assert client.post(CALL, json={}, headers={"Origin": "https://other.invalid"}).status_code == 403
         browser = playwright.chromium.launch()
-        for case in ("queued", "timeout", "stale", "disconnect", "disabled"):
+        for case in ("queued", "timeout", "stale", "disconnect", "scripted", "disabled"):
             if case == "disabled":
                 os.environ.pop("POLY_CALLS_ENABLED")
-            rehearse(browser, client, runtime, case, case in {"queued", "stale"})
+            with patch.object(check, "_key", return_value=None if case == "scripted" else os.environ["ORKESTRA_MODEL_KEY"]):
+                rehearse(browser, client, runtime, case, case in {"queued", "stale"})
         browser.close()
 
 
