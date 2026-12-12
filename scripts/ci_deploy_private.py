@@ -9,10 +9,9 @@ from urllib.parse import urlsplit
 import httpx
 
 from backend import polyai_config
+from backend.modal_hosts import DESK, DOCS, modal_workspace
 
 # Import the app last. Its image captures DESK_URL at module import time.
-DESK = "harbourline-payments"
-DOCS = "harbourline-docs"
 SERVICES = (
     ("deploy.modal_payments", "payments", DESK),
     ("deploy.modal_docs", "documents", DOCS),
@@ -61,11 +60,11 @@ def runtime_keys():
 def modal_origin(url, label, workspace):
     # Only use metadata from the function we just deployed with the team's token.
     # No workflow input, repository variable, build log, or HTTP redirect supplies a host.
-    match = re.fullmatch(r"https://([a-z0-9][a-z0-9-]*)--" + re.escape(label)
-                         + r"\.modal\.run/?", url or "")
-    if not match or (workspace and workspace != match[1]):
+    origin = (url or "").removesuffix("/")
+    owner = modal_workspace(origin, label)
+    if not owner or (workspace and workspace != owner):
         raise SystemExit(f"Unexpected Modal origin for {label}")
-    return url.rstrip("/"), match[1]
+    return origin, owner
 
 
 def check_access(client, label, password, *, expected_model="scripted", wait_for_graph=False):

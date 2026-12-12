@@ -57,7 +57,7 @@ The Modal entry points wrap Orkestra, Harbourline Payments and the handbook in [
 
 Use a password manager to generate a unique 32-character password. The server accepts 20–128 printable ASCII characters without spaces and refuses to start without a valid password. Store it in the GitHub `private-demo` environment alongside `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`. Add `GEMINI_API_KEY` as an environment secret for Gemini and leave the custom model pair unset. Leaving all three model settings blank selects scripted mode and disables phone requests. Add `FAL_KEY` and `FIRECRAWL_API_KEY` only for the optional integrations. Keep repository-level `DESK_URL` unset. The manual main workflow supplies `orkestra-keys` to the app. The desk and handbook use a separate `orkestra-demo-auth` secret containing only `DEMO_PASSWORD`.
 
-The app needs the team's exact HTTPS desk origin ending in `--harbourline-payments.modal.run`. For the matching private handbook URL, the Reader uses the bundled copy. Only supply external links that can be shared with Firecrawl. The team password stays out of the model inputs and the handbook request. The local preview and local Uvicorn commands above are for loopback use only.
+The deployment reads the team's exact HTTPS desk origin from Modal. It accepts `--harbourline-payments.us-east.modal.run` and the original `--harbourline-payments.modal.run` suffix. For the matching private handbook URL, the Reader uses the bundled copy. Only supply external links that can be shared with Firecrawl. The team password stays out of the model inputs and the handbook request. The local preview and local Uvicorn commands above are for loopback use only.
 
 ### Optional PolyAI question call
 
