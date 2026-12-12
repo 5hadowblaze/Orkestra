@@ -48,7 +48,7 @@ def test_consent_and_once_only(demo):
     app, config, requests, work = demo
     question = app.get("/api/question").json()
     assert question["call_token"] == "current" and not requests
-    for invalid in ({"run": 2}, {"consent": False}, {"consent": 1}, {"call_token": "old"}, {"toNumber": "override"}):
+    for invalid in ({"run": 2}, {"run": 3.0}, {"consent": False}, {"consent": 1}, {"call_token": "old"}, {"toNumber": "override"}):
         assert not app.post(PATH, json={**BODY, **invalid}).json()["ok"]
     assert app.post(PATH, json=BODY, headers={"Authorization": ""}).status_code == 401
     assert not requests
@@ -60,6 +60,7 @@ def test_consent_and_once_only(demo):
     req, = requests
     assert req.full_url == "https://api.studio.poly.ai/v1/agents/PROJECT-demo/telephony/outbound-calls"
     assert req.get_header("X-api-key") == config["POLY_API_KEY"]
+    assert "X-api-key" not in req.headers
     assert json.loads(req.data) == {"environment": "sandbox", "toNumber": config["POLY_DEMO_NUMBER"],
                                     "metadata": {"orkestra_question": question["question"], "orkestra_run": "3"}}
     for name in ("POLY_API_KEY", "POLY_DEMO_NUMBER", "DEMO_PASSWORD"):
@@ -113,3 +114,22 @@ def test_plain_uvicorn_cannot_request_calls(demo):
         assert client.get("/api/question").json()["call_token"] is None
         assert not client.post(PATH, json=BODY).json()["ok"]
     assert not requests
+
+
+@pytest.mark.parametrize("status,raw", [
+    (403, b"denied"), (200, b"not JSON"), (200, b'{"status":"QUEUED"}'),
+    (200, b'{"status":"FAILED","callSid":"OUT-test"}'), (302, b'{"status":"QUEUED","callSid":"OUT-test"}'),
+])
+def test_ambiguous_or_failed_response_never_retries(demo, monkeypatch, status, raw):
+    app, _, requests, work = demo
+
+    def respond(self, req, timeout):
+        requests.append(req)
+        response = BytesIO(raw)
+        response.status = status
+        return response
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", respond)
+    assert app.post(PATH, json=BODY).json() == {"ok": False, "message": work.polyai.FALLBACK}
+    assert not app.post(PATH, json=BODY).json()["ok"]
+    assert len(requests) == 1 and work.flow["answer"] is None

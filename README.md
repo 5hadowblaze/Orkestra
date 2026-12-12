@@ -70,7 +70,11 @@ The live decision page can request one explanatory call to a fixed team phone. T
 | `POLY_DEMO_NUMBER` | One consenting team recipient in E.164 format. Store as a secret. |
 | `POLY_CALLS_ENABLED` | Leave unset to disable. Set to `1` only after verifying the setup. |
 
-Use GitHub **environment secrets** in `private-demo` for all six settings. The confirmed manual deployment forwards them to the app and clears removed settings. Passing just the key leaves calling disabled. Enabling with incomplete or invalid settings stops deployment before any Modal changes. Configure the agent to read `orkestra_question` from the call metadata for `orkestra_run`, explain the proposed hold and direct the listener back to the app to decide. Use fictional inputs only. No transcript, recording or phone response is processed by Orkestra. A queued request does not confirm delivery. If a call times out, continue on screen and check the provider dashboard before any further attempt.
+Use GitHub **environment secrets** in `private-demo` for all six settings. The confirmed manual deployment forwards them to the app and clears removed settings. Passing just the key leaves calling disabled. Enabling with incomplete or invalid settings stops deployment before any Modal changes.
+
+To check the original key locally, run `python -m scripts.check_polyai_access` in the activated preview environment. Supply the region, prefixed workspace ID and agent ID from Studio. Enter the key only at the hidden prompt. The script makes one [list agents](https://docs.poly.ai/api-reference/agents/endpoint/agents/list-agents) request and checks for the matching workspace and agent. It cannot compare against GitHub's stored value or confirm telephony access.
+
+Configure the agent to read `orkestra_question` from the call metadata for `orkestra_run`, explain the proposed hold and direct the listener back to the app to decide. Use fictional inputs only. No transcript, recording or phone response is processed by Orkestra. A queued request does not confirm delivery. If a call times out, continue on screen and check the provider dashboard before any further attempt.
 
 ## Checks
 
@@ -81,6 +85,8 @@ python3 scripts/context.py --check
 python -m pytest -q tests/frontend tests/backend
 node --test tests/frontend/*.test.cjs
 ```
+
+With the CI browser and Modal dependencies installed, run `python -m scripts.ci_private_preflight` and `python -m scripts.ci_polyai_journey` to exercise authentication and the simulated phone flow offline.
 
 For graph-backed checks, use the live setup and run `python -m pytest -q -rs`. See [TEAM.md](TEAM.md) for sponsor verification and the difference between benchmark and preview numbers.
 

@@ -22,6 +22,7 @@ def rehearse(browser, decision, totals):
     page.locator("#okBtn").click()
     page.get_by_role("button", name="Run Orkestra").click()
     expect(page.locator("#storyAsk")).to_contain_text("4 of 4", timeout=30000)
+    expect(page.locator("#phoneOption")).to_be_empty()
     page.get_by_role("button", name=decision).click()
     page.get_by_role("button", name="Put it to work").click()
     expect(page.locator("#workRows tr")).to_have_count(0)

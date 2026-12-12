@@ -92,7 +92,7 @@ def test_reject_public_or_redirected_services(anonymous):
 
 
 @pytest.mark.parametrize("existing", [False, True])
-@pytest.mark.parametrize("with_poly", [False, True])
+@pytest.mark.parametrize("with_poly", ["absent", "key_only", "complete"])
 @pytest.mark.parametrize("with_model", [False, True])
 def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly, with_model):
     os.environ["GITHUB_SHA"] = "a" * 40
@@ -101,21 +101,18 @@ def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly,
     modal.exception.AlreadyExistsError = FileExistsError
     if existing:
         modal.Secret.objects.create.side_effect = FileExistsError
-    poly = secrets.token_urlsafe(24) if with_poly else ""
-    if with_poly:
-        os.environ["POLY_API_KEY"] = poly
+    supplied = {"absent": {}, "key_only": {"POLY_API_KEY": POLY["POLY_API_KEY"]}, "complete": POLY}[with_poly]
+    os.environ.update(supplied)
     model_key = secrets.token_urlsafe(24) if with_model else ""
     model_url = "https://model.invalid/v1" if with_model else ""
     if with_model:
         os.environ.update(ORKESTRA_MODEL_KEY=model_key, ORKESTRA_MODEL_URL=model_url)
     keys = deploy.runtime_keys()
-    assert all(keys[name] == "" for name in POLY if name != "POLY_API_KEY")
+    assert all(keys[name] == supplied.get(name, "") for name in POLY)
     assert set(keys) == {"DEMO_PASSWORD", "ORKESTRA_MODEL_KEY", "ORKESTRA_MODEL_URL",
                          "FIRECRAWL_API_KEY", "FAL_KEY", *POLY}
     assert (keys["ORKESTRA_MODEL_KEY"], keys["ORKESTRA_MODEL_URL"]) == (model_key, model_url)
     assert not set(keys).intersection(os.environ)
-    assert keys["POLY_API_KEY"] == poly
-    assert "POLY_API_KEY" not in os.environ
     assert not keys["FIRECRAWL_API_KEY"] and not keys["FAL_KEY"]
     desk = "https://team--harbourline-payments.modal.run"
     calls = []

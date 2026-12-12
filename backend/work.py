@@ -38,6 +38,7 @@ def call_expert(body: dict, request: Request):
     with _call_lock:
         q = flow["question"]
         if (not getattr(request.state, "demo_authenticated", False) or not polyai.configured()
+                or type(body.get("run")) is not int
                 or not q or not current_run(body) or flow["answer"] is not None
                 or body.get("consent") is not True or not q.get("call_token")
                 or body.get("call_token") != q["call_token"]
