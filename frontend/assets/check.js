@@ -1,10 +1,7 @@
 /* ---------- 3. the agents ---------- */
 function walkthroughSource(){
-  // Legacy sample responses only included a source label. This affects presentation alone.
   const origin=learned?.origin;
-  if(origin==="sample"||(!origin&&learned?.source==="a recording saved earlier")){
-    return {label:"Saved sample walkthrough",sample:true};
-  }
+  if(origin==="sample")return {label:"Saved sample walkthrough",sample:true};
   const label=origin==="upload"?"Your uploaded video":origin==="recording"?"Your recording":"Confirmed walkthrough";
   return {label,sample:false};
 }
@@ -56,7 +53,9 @@ async function startRun({scripted=false}={}){
 // The event stream also serves the general-purpose agents. Keep the original
 // text for event matching, but describe what this claims demo actually tested.
 function eventSummary(e,source){
-  if(e.kind==="steps")return `${source??walkthroughSource().label} · ${e.steps.length} confirmed steps.`;
+  // A verified passage may still include exceptions to the proposed rule.
+  if(e.kind==="written"&&e.via)return e.same?.length?`Verified passage · “${e.same[0].quote}”`:"No matching passage was verified.";
+  if(e.kind==="steps")return `${source??walkthroughSource().label} · ${e.steps.length} confirmed ${e.steps.length===1?"step":"steps"}.`;
   if(e.kind==="selftest")return "Baseline assumption · all flagged payments go through without the hold.";
   if(e.kind==="question")return "Asked whether to enable Harbourline’s investigation hold.";
   if(e.kind==="decision"){
@@ -70,14 +69,12 @@ function eventSummary(e,source){
 }
 
 function apply(e){
-  // The Reader verifies passages, not whether the proposed rule covers every exception.
-  if(e.kind==="written"&&e.via)e={...e,text:e.same?.length?`Verified passage · “${e.same[0].quote}”`:"No matching passage was verified."};
   const summary=eventSummary(e);
   const tr=document.createElement("tr");tr.innerHTML=`<td>${e.t.toFixed(1)}s</td><td>${esc(cap(e.agent))}</td><td>${esc(summary)}</td>`;$("logRows").appendChild(tr);
   const d=+(e.agent.match(/^detective (\d)/)||[])[1];
   if(e.kind==="error"){S.stopReason=summary;lit("conductor","Stopped");tell(`<strong>Conductor</strong> stopped the run.`,esc(summary))}
-  if(e.kind==="steps"){lit("watcher",`Handed over ${e.steps.length} steps`,true);wire("expert","watcher");wire("watcher","conductor");
-    tell(`<strong>${walkthroughSource().label}</strong> · ${e.steps.length} confirmed steps. The demo uses a fixed claims dataset.`)}
+  if(e.kind==="steps"){lit("watcher",`Handed over ${e.steps.length} ${e.steps.length===1?"step":"steps"}`,true);wire("expert","watcher");wire("watcher","conductor");
+    tell(`<strong>${walkthroughSource().label}</strong> · ${e.steps.length} confirmed ${e.steps.length===1?"step":"steps"}. The demo uses a fixed claims dataset.`)}
   if(e.agent==="conductor"&&e.kind==="decision"){const r=e.text.match(/^Round (\d+)/);
     if(/^(No usable guess|No guess caught|Nothing was flagged)/.test(e.text))S.stopReason=summary;
     if(/^Before doing/.test(e.text)){lit("conductor","Test it on history first");wire("conductor","explorer");tell(`<strong>Conductor</strong> asked for a check against ${preview?"simulated":"Harbourline"} payments.`)}
@@ -141,7 +138,7 @@ function apply(e){
     return;
   }
   if(e.kind==="written"){S.written=e;appear("reader");lit("reader",e.same?.length?"Verified a passage":"No verified match",true);wire("conductor","reader");
-    tell(`<strong>Reader</strong> checked the handbook.`,`${esc(e.via)}${e.chars?" · "+e.chars.toLocaleString()+" characters":""}<br>${esc(e.text)}`)}
+    tell(`<strong>Reader</strong> checked the handbook.`,`${esc(e.via)}${e.chars?" · "+e.chars.toLocaleString()+" characters":""}<br>${esc(summary)}`)}
   if(e.kind==="backtest"){
     const counts = [e.stopped, e.flagged, e.wrongly_blocked, e.normal];
     if (counts.every(Number.isFinite)) {

@@ -36,7 +36,7 @@ function page(preview = false, learned = null) {
     context.toWork();
     return nodes.workBody.innerHTML;
   }
-  return {emit, ask, story, nodes, desk, log};
+  return {emit, ask, story, nodes, desk, log, summary:context.eventSummary};
 }
 
 function board() {
@@ -239,7 +239,7 @@ test("saved walkthroughs stay distinct from recording and from preview execution
     assert.match(work,preview?/fixed approval check/:/confirmed steps as context/);
   }
   const legacy={source:"a recording saved earlier"};
-  assert.match(page(true,legacy).ask(),/Saved sample walkthrough/);
+  assert.match(page(true,legacy).ask(),/Confirmed walkthrough/);
   assert.doesNotMatch(page(true,{...legacy,origin:"upload"}).ask(),/Saved sample/);
 });
 
@@ -276,4 +276,12 @@ test("demo navigation and tracker identify fictional records and possible integr
   assert.match(read("workspace.html"),/Logos show possible integrations/);
   assert.match(tracker,/eventSummary\(e,/);
   assert.doesNotMatch(bar+shell+tracker,/company[’']s (own records|history)|on real records|Hosted on|Does the job once approved/i);
+});
+
+test("a separate tracker tab reports only verified handbook matches and cannot infer the walkthrough source",()=>{
+  const {summary}=page(false,{origin:"sample"});
+  const event={kind:"written",via:"direct read",text:"The written rules say nothing about this."};
+  assert.equal(summary({...event,same:[]}),"No matching passage was verified.");
+  assert.match(summary({...event,same:[{quote:"Refer open cases."}]}),/Verified passage.*Refer open cases/);
+  assert.equal(summary({kind:"steps",steps:["Count stock"]},"Confirmed walkthrough"),"Confirmed walkthrough · 1 confirmed step.");
 });
