@@ -22,10 +22,17 @@ function beginClip(){
 }
 
 function stopCapture(c){
+  if(c.stopped)return;
+  c.stopped=true;
   clearInterval(c.timer);
-  if(c.recorder?.state==="recording")c.recorder.stop();
-  for(const track of c.tracks)track.stop();
-  $("recbar").classList.remove("on");
+  try{
+    if(c.recorder?.state==="recording")c.recorder.stop();
+  }catch{
+    captureFailed(c,"Could not finish this recording. Please try again.");
+  }finally{
+    for(const track of c.tracks)track.stop();
+    $("recbar").classList.remove("on");
+  }
 }
 
 function discardClip(){

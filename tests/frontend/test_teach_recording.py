@@ -99,6 +99,18 @@ def test_recording_review(browser):
     page.goto("https://offline.invalid/app")
     page.evaluate('go("teach")')
     page.check("#recordMic")
+
+    # A recorder failure must release both devices and allow a fresh capture.
+    page.click("#recBtn")
+    page.wait_for_selector("#doneBtn")
+    assert page.evaluate("tracks.map(t=>[t.kind,t.readyState])") == [["video", "live"], ["audio", "live"]]
+    page.evaluate("() => { clip.recorder.stop=()=>{throw new DOMException('Stop failed')} }")
+    page.click("#doneBtn")
+    assert page.evaluate("tracks.map(t=>t.readyState)") == ["ended", "ended"]
+    assert "Could not finish" in page.inner_text("#teachNote")
+    assert page.is_visible("#recBtn") and not page.is_visible("#recbar")
+    assert not requests and not errors
+
     for index, colour in enumerate(("red", "blue")):
         page.evaluate("colour => { window.colour=colour }", colour)
         if index:
