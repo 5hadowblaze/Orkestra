@@ -1,0 +1,229 @@
+"""Offline only. Exercise native browser recording with a canvas and a generated tone."""
+import base64
+import io
+import wave
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+
+pw = pytest.importorskip("playwright.sync_api")
+ROOT = Path(__file__).resolve().parents[2] / "frontend"
+
+CAPTURE = """
+window.tracks = [];
+window.revoked = [];
+const revoke = URL.revokeObjectURL.bind(URL);
+URL.revokeObjectURL = url => { revoked.push(url); revoke(url) };
+Object.defineProperty(navigator, "mediaDevices", {value:{
+  async getDisplayMedia() {
+    if(window.deny) throw new DOMException("Cancelled", "NotAllowedError");
+    const canvas = document.createElement("canvas");
+    canvas.width=320; canvas.height=180;
+    const ctx = canvas.getContext("2d"), stream = canvas.captureStream(12);
+    const [track] = stream.getVideoTracks();
+    window.displayTrack=track;
+    tracks.push(track);
+    let x=0;
+    const draw=()=>{
+      ctx.fillStyle=window.colour; ctx.fillRect(0,0,320,180);
+      ctx.fillStyle="white"; ctx.fillRect(x++ % 320,140,12,12);
+      if (track.readyState==="live") requestAnimationFrame(draw);
+    };
+    draw();
+    return stream;
+  },
+  async getUserMedia() {
+    if(window.denyMic) throw new DOMException("Blocked", "NotAllowedError");
+    const ctx = new AudioContext(), tone=ctx.createOscillator();
+    const output=ctx.createMediaStreamDestination();
+    tone.connect(output); tone.start();
+    tracks.push(...output.stream.getTracks());
+    return output.stream;
+  }
+}});
+"""
+
+
+@pytest.fixture
+def browser():
+    with pw.sync_playwright() as playwright:
+        try:
+            instance = playwright.chromium.launch()
+        except pw.Error as error:
+            if "Executable doesn't exist" in str(error):
+                pytest.skip("Install Playwright Chromium to exercise screen recording")
+            raise
+        yield instance
+        instance.close()
+
+
+def test_recording_review(browser):
+    page = browser.new_page(service_workers="block", reduced_motion="reduce")
+    page.set_default_timeout(5000)
+    page.add_init_script(CAPTURE)
+    requests, errors, pending = [], [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    html = (ROOT / "index.html").read_text().replace("__PREVIEW__", "0")
+    for feature in ("teach", "check", "work", "workspace"):
+        if (ROOT / f"{feature}.html").exists():
+            html = html.replace(f"<!-- {feature} -->", (ROOT / f"{feature}.html").read_text())
+
+    def respond(route):
+        url = urlsplit(route.request.url)
+        if url.hostname != "offline.invalid":
+            return route.abort()
+        if url.path == "/app":
+            return route.fulfill(body=html, content_type="text/html")
+        if url.path.startswith("/assets/"):
+            return route.fulfill(path=ROOT / url.path.lstrip("/"))
+        if url.path == "/api/status":
+            return route.fulfill(json={"model": "live"})
+        requests.append(url.path)
+        if url.path == "/api/recording":
+            pending.append(route)
+        elif url.path == "/api/confirm-steps":
+            route.fulfill(json={"ok": True, "steps": route.request.post_data_json["steps"]})
+        else:
+            route.abort()
+
+    def analyse():
+        page.click("#analyseClip")
+        for _ in range(200):
+            if pending:
+                return pending.pop()
+            page.wait_for_timeout(25)
+        pytest.fail(page.inner_text("#teachNote"))
+
+    page.route("**/*", respond)
+    page.goto("https://offline.invalid/app")
+    page.evaluate('go("teach")')
+    page.check("#recordMic")
+    for index, colour in enumerate(("red", "blue")):
+        page.evaluate("colour => { window.colour=colour }", colour)
+        if index:
+            page.uncheck("#recordMic")
+        page.click("#recBtn")
+        page.wait_for_selector("#doneBtn")
+        page.wait_for_timeout(1350)
+        if index:
+            page.evaluate("displayTrack.stop(); displayTrack.dispatchEvent(new Event('ended'))")
+        else:
+            page.click("#doneBtn")
+        page.wait_for_selector("#clipPlayer")
+        assert not pending
+        assert page.eval_on_selector("#analyseClip", "el=>el.getBoundingClientRect().bottom<=innerHeight")
+        assert not page.locator(".nav.reached[data-page=learned]").count()
+        assert page.evaluate("tracks.every(t=>t.readyState==='ended')")
+        assert page.eval_on_selector("#clipPlayer", "v=>v.controls && v.duration>0 && isFinite(v.duration)")
+        page.eval_on_selector("#clipPlayer", "v=>v.play()")
+        page.wait_for_function("document.querySelector('#clipPlayer').currentTime > 0.1")
+        colour_pixel = page.eval_on_selector("#clipPlayer", """async v=>{
+            v.pause();
+            await new Promise(resolve=>{ v.onseeked=resolve; v.currentTime=v.duration/2 });
+            const ctx=document.createElement('canvas').getContext('2d');
+            ctx.drawImage(v,0,0); return [...ctx.getImageData(80,80,1,1).data];
+        }""")
+        assert colour_pixel[2*index] > 200 and colour_pixel[2-2*index] < 50
+        assert not pending
+        route = analyse()
+        body = route.request.post_data_json
+        assert body["frames"] and not body["narration"] and body["origin"] == "recording"
+        assert page.evaluate("""async ([url,i])=>{
+            const image=new Image(); image.src=url; await image.decode();
+            const ctx=document.createElement('canvas').getContext('2d');
+            ctx.drawImage(image,0,0); return ctx.getImageData(80,80,1,1).data[2*i]>200;
+        }""", [body["frames"][0], index])
+        if index == 0:
+            with wave.open(io.BytesIO(base64.b64decode(body["audio"]))) as audio:
+                assert audio.getframerate() == 16000 and audio.getnchannels() == 1
+                assert audio.getnframes() > 8000 and any(audio.readframes(audio.getnframes()))
+            route.abort()
+            page.get_by_role("button", name="Retry analysis").wait_for()
+            assert page.locator("#clipPlayer").is_visible()
+            route = analyse()
+            route.fulfill(json={"ok": True, "learned": {"steps": ["Unrelated sample"], "origin": "sample"}})
+            page.get_by_text("The result did not match", exact=False).wait_for()
+            assert not page.locator("#stepList li").count()
+            route = analyse()
+        else:
+            assert not body["audio"]
+        step = f"Check {colour} inventory"
+        route.fulfill(json={"ok": True, "learned": {"steps": [step], "job": "Review inventory", "origin": "recording"}})
+        page.wait_for_selector("#stepList li")
+        assert page.inner_text("#stepList li") == step
+        assert page.evaluate("revoked.length") == index+1
+        if not index:
+            page.click("#againBtn")
+    page.locator("#stepList li").fill("Check stock levels")
+    page.click("#okBtn")
+    page.wait_for_selector(".banner.yes")
+    assert page.inner_text("#stepList li") == "Check stock levels"
+    assert requests == ["/api/recording"]*4 + ["/api/confirm-steps"]
+    assert "Your screen recording" in page.inner_text(".stepOrigin")
+    assert "Edited by you" in page.inner_text("#editSummary")
+    assert page.is_disabled("#runBtn") and not page.is_checked("#useClaimsDemo")
+    assert not page.is_visible("#rulesUrl")
+    page.evaluate("() => { window.calls=[]; startRun = options=>calls.push(options) }")
+    page.check("#useClaimsDemo")
+    assert page.evaluate("calls") == []
+    page.click("#runBtn")
+    assert page.evaluate("calls") == [{"adapter": "harbourline_claims"}]
+    page.click("#teachAnother")
+    page.evaluate("window.deny=true")
+    page.click("#recBtn")
+    page.wait_for_selector("#teachNote .warn")
+    assert not page.locator("#stepList li").count()
+    assert not page.locator("#useClaimsDemo").count()
+    page.set_input_files("#upFile", {"name":"empty.mp4","mimeType":"video/mp4","buffer":b""})
+    assert "Nothing" in page.inner_text("#teachNote")
+    page.set_input_files("#upFile", {"name":"bad.mp4","mimeType":"video/mp4","buffer":b"broken"})
+    page.get_by_text("This clip could not be played.", exact=False).wait_for()
+    assert page.evaluate("revoked.length") == 3
+    page.evaluate("window.deny=false;window.denyMic=true")
+    page.check("#recordMic")
+    page.set_viewport_size({"width":390,"height":844})
+    page.click("#recBtn")
+    page.wait_for_selector("#doneBtn")
+    assert "Screen only" in page.inner_text("#recText")
+    page.wait_for_timeout(800)
+    page.click("#doneBtn")
+    page.wait_for_selector("#clipPlayer")
+    assert page.eval_on_selector("#clipReview", "el=>el.scrollWidth<=el.clientWidth")
+    page.evaluate("window.upload = new File([clip.video], 'stock.webm', {type:clip.video.type})")
+    stale = analyse()
+    page.click("#discardClip")
+    stale.fulfill(json={"ok": True, "learned": {"steps": ["Stale step"]}})
+    page.evaluate("""() => {
+        const files = new DataTransfer();
+        files.items.add(window.upload);
+        const input = document.getElementById('upFile');
+        input.files = files.files;
+        input.dispatchEvent(new Event('change'));
+    }""")
+    page.wait_for_selector("#clipPlayer")
+    assert not page.locator("#stepList li").count()
+    uploaded = analyse()
+    assert uploaded.request.post_data_json["origin"] == "upload"
+    uploaded.fulfill(json={"ok": True, "learned": {"steps": ["Restock"], "origin": "upload"}})
+    page.wait_for_selector("#okBtn")
+    assert "Your uploaded video" in page.inner_text(".stepOrigin")
+    page.click("#okBtn")
+    page.wait_for_selector("#useClaimsDemo")
+    assert not page.is_checked("#useClaimsDemo") and page.is_disabled("#runBtn")
+    assert "/api/saved-recording" not in requests and "/api/run" not in requests
+    assert page.evaluate("revoked.length") == 5
+    page.click("#teachAnother")
+    page.evaluate("""() => {
+        const input=document.getElementById('upFile'), files=new DataTransfer();
+        files.items.add(window.upload);
+        input.files=files.files;
+        input.dispatchEvent(new Event('change'));
+    }""")
+    page.wait_for_selector("#clipPlayer")
+    page.click("#retakeClip")
+    page.wait_for_selector("#doneBtn")
+    assert page.evaluate("revoked.length") == 6
+    page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+    assert page.evaluate("tracks.every(t=>t.readyState==='ended')")
+    assert not errors
