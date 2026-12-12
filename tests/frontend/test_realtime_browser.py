@@ -326,6 +326,24 @@ def test_availability_exposes_only_known_reasons_without_media(voice):
     assert page.evaluate("captures") == 0 and not posts
 
 
+def test_scoped_cooldown_recheck_never_starts_a_session(voice):
+    page, posts, state = voice
+    state.update(available=False, reason="cooldown", retry_after_ms=1500, run=None, voice_context=None)
+    with page.expect_request("**/api/realtime/available?run=7") as request:
+        ready = page.evaluate("OrkestraVoice.availability({run:7})")
+    assert request.value.method == "GET"
+    assert ready == dict(available=False, reason="cooldown", retry_after_ms=1500)
+    assert page.evaluate("OrkestraVoice.availability()") == dict(available=False, reason="unavailable")
+    for hint in (None, "1000", 0, -1, 1.5, 60001):
+        state.update(retry_after_ms=hint)
+        assert page.evaluate("OrkestraVoice.availability({run:7})") == dict(available=False, reason="unavailable")
+    state.update(available=True, run=7, voice_context="Hold?")
+    assert page.evaluate("OrkestraVoice.availability({run:7})") == {"available": True}
+    state.update(run=8)
+    assert page.evaluate("OrkestraVoice.availability({run:7})") == dict(available=False, reason="not_waiting")
+    assert page.evaluate("captures") == 0 and not posts
+
+
 def test_no_capture_in_preview_disabled_or_stale(voice):
     page, posts, state = voice
     for mode in ("staging", "preview"):
