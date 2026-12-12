@@ -1,7 +1,8 @@
 """Exercise the deployment boundary without credentials, network, or the Modal SDK."""
 import os
+from pathlib import Path
 import secrets
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import httpx
 import pytest
@@ -75,7 +76,8 @@ def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly)
     if with_poly:
         os.environ["POLY_API_KEY"] = poly
     keys = deploy.runtime_keys()
-    assert set(keys) == {"DEMO_PASSWORD", "FEATHERLESS_API_KEY", "FIRECRAWL_API_KEY", "FAL_KEY", "POLY_API_KEY"}
+    assert set(keys) == {"DEMO_PASSWORD", "FEATHERLESS_API_KEY", "FIRECRAWL_API_KEY", "FAL_KEY", *POLY}
+    assert all(keys[name] == "" for name in POLY if name != "POLY_API_KEY")
     assert keys["POLY_API_KEY"] == poly
     assert "POLY_API_KEY" not in os.environ
     assert not keys["FIRECRAWL_API_KEY"] and not keys["FAL_KEY"]
@@ -107,7 +109,45 @@ def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly)
     with patch.object(deploy, "import_module", load), patch.object(httpx, "Client", offline):
         deploy.publish(modal, keys)
     assert calls == [deploy.DESK, deploy.DOCS, "orkestra"]
-    modal.Secret.objects.create.assert_called_once_with("orkestra-keys", keys)
+    auth = {"DEMO_PASSWORD": keys["DEMO_PASSWORD"]}
+    assert modal.Secret.objects.create.call_args_list == [
+        call("orkestra-keys", keys), call("orkestra-demo-auth", auth)]
     if existing:
-        modal.Secret.from_name.assert_called_once_with("orkestra-keys")
-        modal.Secret.from_name.return_value.update.assert_called_once_with(keys)
+        assert modal.Secret.from_name.call_args_list == [call("orkestra-keys"), call("orkestra-demo-auth")]
+        assert modal.Secret.from_name.return_value.update.call_args_list == [call(keys), call(auth)]
+
+
+POLY = {"POLY_REGION": "studio", "POLY_AGENT_ID": "AGENT-demo", "POLY_ENVIRONMENT": "sandbox",
+        "POLY_API_KEY": secrets.token_urlsafe(), "POLY_DEMO_NUMBER": "+" + "1" * 11, "POLY_CALLS_ENABLED": "1"}
+
+
+def test_polyai_forwarding(environment):
+    workflow = Path(".github/workflows/deploy.yml").read_text()
+    assert "environment: private-demo" in workflow
+    assert "workflow_dispatch:" in workflow and "default: false" in workflow and "push:" not in workflow
+    os.environ.update(POLY)
+    keys = deploy.runtime_keys()
+    for name, value in POLY.items():
+        assert workflow.count(name + ": ${{ secrets." + name + " }}") == 1
+        assert keys[name] == value and name not in os.environ
+
+
+@pytest.mark.parametrize("name", set(POLY) - {"POLY_CALLS_ENABLED"})
+@pytest.mark.parametrize("value", ["", "missing"])
+def test_incomplete_enabled_config_stops_before_publish(environment, name, value):
+    os.environ.update(POLY)
+    os.environ[name] = value
+    with pytest.raises(SystemExit, match=name):
+        deploy.runtime_keys()
+
+
+@pytest.mark.parametrize("name,value", [
+    ("POLY_CALLS_ENABLED", "true"), ("POLY_AGENT_ID", "../wrong"), ("POLY_REGION", "us.invalid"),
+    ("POLY_ENVIRONMENT", "default"), ("POLY_DEMO_NUMBER", "invalid"),
+])
+def test_invalid_polyai_config_redacted(environment, name, value):
+    os.environ.update(POLY)
+    os.environ[name] = value
+    with pytest.raises(SystemExit) as exc:
+        deploy.runtime_keys()
+    assert str(exc.value) == f"Missing or invalid private-demo secret {name}"

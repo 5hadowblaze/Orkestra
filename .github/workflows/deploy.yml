@@ -50,4 +50,9 @@ jobs:
           FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}
           FAL_KEY: ${{ secrets.FAL_KEY }}
           POLY_API_KEY: ${{ secrets.POLY_API_KEY }}
+          POLY_REGION: ${{ secrets.POLY_REGION }}
+          POLY_AGENT_ID: ${{ secrets.POLY_AGENT_ID }}
+          POLY_ENVIRONMENT: ${{ secrets.POLY_ENVIRONMENT }}
+          POLY_DEMO_NUMBER: ${{ secrets.POLY_DEMO_NUMBER }}
+          POLY_CALLS_ENABLED: ${{ secrets.POLY_CALLS_ENABLED }}
         run: python -m scripts.ci_deploy_private

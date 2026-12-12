@@ -6,6 +6,8 @@ import re
 
 import httpx
 
+from backend import polyai_config
+
 # Import the app last. Its image captures DESK_URL at module import time.
 DESK = "harbourline-payments"
 DOCS = "harbourline-docs"
@@ -15,7 +17,7 @@ SERVICES = (
     ("deploy.modal_app", "orkestra_app", "orkestra"),
 )
 SECRET = "orkestra-keys"
-OPTIONAL_KEYS = ("FIRECRAWL_API_KEY", "FAL_KEY", "POLY_API_KEY")
+OPTIONAL_KEYS = ("FIRECRAWL_API_KEY", "FAL_KEY", *polyai_config.SETTINGS)
 RUNTIME_KEYS = ("DEMO_PASSWORD", "FEATHERLESS_API_KEY", *OPTIONAL_KEYS)
 
 
@@ -28,6 +30,10 @@ def runtime_keys():
             raise SystemExit(f"Missing or invalid private-demo secret {name}")
     if not 20 <= len(os.environ["DEMO_PASSWORD"]) <= 128:
         raise SystemExit("Invalid DEMO_PASSWORD length")
+    if os.getenv("POLY_CALLS_ENABLED", "") not in ("", "0"):
+        invalid = polyai_config.invalid_setting(os.environ)
+        if invalid:
+            raise SystemExit(f"Missing or invalid private-demo secret {invalid}")
     # Keep provider keys out of the environment when importing deployment code.
     # Explicit blanks also clear stale optional values when updating a named secret.
     return {name: os.environ.pop(name, "") for name in RUNTIME_KEYS}
@@ -62,13 +68,17 @@ def check_access(client, label, password):
             raise SystemExit("Unexpected app configuration or database state")
 
 
-def publish(modal, keys):
+def store_secret(modal, name, keys):
     # Use the SDK so values never appear in command arguments or a dotenv file.
     try:
-        modal.Secret.objects.create(SECRET, keys)
+        modal.Secret.objects.create(name, keys)
     except modal.exception.AlreadyExistsError:
-        modal.Secret.from_name(SECRET).update(keys)
+        modal.Secret.from_name(name).update(keys)
 
+
+def publish(modal, keys):
+    store_secret(modal, SECRET, keys)
+    store_secret(modal, "orkestra-demo-auth", {"DEMO_PASSWORD": keys["DEMO_PASSWORD"]})
     workspace = None
     for module, function, label in SERVICES:
         print(f"Deploying {label}", flush=True)

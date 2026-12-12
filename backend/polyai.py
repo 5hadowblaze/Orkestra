@@ -1,23 +1,16 @@
 """Optional private-demo question delivery. A phone call never changes the rule."""
 import json
 import os
-import re
 import urllib.request
 
 from . import runtime
+from .polyai_config import invalid_setting
 
 FALLBACK = "PolyAI could not confirm the call. Decide on screen. No retry will be made."
 
 
 def configured():
-    if runtime.PREVIEW or not runtime.PRIVATE or os.getenv("POLY_CALLS_ENABLED") != "1":
-        return False
-    key = os.getenv("POLY_API_KEY", "")
-    return bool(key and key.lower() != "missing" and re.fullmatch(r"[!-~]+", key)
-                and os.getenv("POLY_REGION") in {"studio", "us", "uk", "eu"}
-                and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", os.getenv("POLY_AGENT_ID", ""))
-                and os.getenv("POLY_ENVIRONMENT") in {"sandbox", "pre-release", "live"}
-                and re.fullmatch(r"\+[1-9][0-9]{7,14}", os.getenv("POLY_DEMO_NUMBER", "")))
+    return runtime.PRIVATE and not runtime.PREVIEW and invalid_setting(os.environ) is None
 
 
 def request_call(run, question):

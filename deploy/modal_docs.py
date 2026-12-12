@@ -8,7 +8,7 @@ image = (modal.Image.debian_slim(python_version="3.12")
 
 
 @app.function(image=image, max_containers=1, scaledown_window=1200,
-              secrets=[modal.Secret.from_name("orkestra-keys")])
+              secrets=[modal.Secret.from_name("orkestra-demo-auth")])
 @modal.concurrent(max_inputs=50)
 @modal.asgi_app(label="harbourline-docs")
 def documents():
