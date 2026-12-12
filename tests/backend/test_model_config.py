@@ -17,7 +17,10 @@ def isolated(monkeypatch, tmp_path):
             monkeypatch.delenv(name)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("ORKESTRA_PREVIEW", "1")
-    from backend import runtime
+    # Load the routers in preview before exercising live credential lookup.
+    # Otherwise check.py starts graph warm-up and caches live mode for later tests.
+    from backend import runtime, server
+    assert server.PREVIEW
     monkeypatch.setattr(runtime, "PREVIEW", False)
     monkeypatch.setattr(urllib.request, "urlopen", lambda *_a, **_kw: pytest.fail("unexpected network request"))
     return runtime
@@ -93,12 +96,15 @@ def test_preview_ignores_provider_settings(isolated, monkeypatch):
 
 
 def test_gemini_one_secret_for_text_and_vision(isolated, tmp_path, monkeypatch):
+    from backend import server
     key = secrets.token_urlsafe()
     (tmp_path / "keys.env").write_text('GEMINI_API_KEY="' + key + '"\nORKESTRA_MODEL_NAME=\n')
     assert isolated._key() == key
     key = secrets.token_urlsafe()
     monkeypatch.setenv("GEMINI_API_KEY", key)
     assert isolated._key() == key
+    assert server.api_status()["model"] == "live"
+    assert key not in json.dumps(server.api_status())
     requests = []
 
     def reply(req, timeout):
@@ -127,6 +133,7 @@ def test_gemini_one_secret_for_text_and_vision(isolated, tmp_path, monkeypatch):
     assert len(requests) == 8
     monkeypatch.setattr(isolated, "PREVIEW", True)
     assert isolated._key() is None
+    assert server.api_status()["model"] == "scripted"
 
 
 def test_gemini_never_inherits_a_custom_endpoint(isolated, monkeypatch):
