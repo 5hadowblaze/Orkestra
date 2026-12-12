@@ -15,6 +15,8 @@
   function current(p){
     if(p==="learned"){const g=$("learnedActions");if(!g)return null;
       if(g.querySelector("#viewCheck"))return null;
+      const saved=g.querySelector("#savedCheck");
+      if(saved)return {group:g,buttons:[saved],hint:"Uses saved steps and resets the fictional queue. Start work separately."};
       const run=g.querySelector("#runBtn");
       return run?{group:g,buttons:[run],hint:"Test a payment rule on Harbourline’s fixed set of fictional claims."}
                 :{group:g,buttons:[...g.querySelectorAll("button.primary")],hint:$("runScope")?.querySelector("strong")?"Resets the fictional queue. Start payments separately.":"Check the steps, then approve them."}}

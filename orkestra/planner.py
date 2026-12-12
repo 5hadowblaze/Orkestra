@@ -71,6 +71,39 @@ def harbourline_target(learned) -> bool:
     return branded or _observed_desk(learned, generic=generic)
 
 
+def harbourline_demo_target(learned) -> bool:
+    """At publication only, recognise the saved example. Never authorise replay."""
+    if not isinstance(learned, dict) or learned.get("origin") not in ("recording", "upload"):
+        return False
+    if "demo_target" in learned:
+        # Teach has already frozen the result. Do not infer it from later edits.
+        return False
+    if harbourline_target(learned):
+        return True
+
+    # Watcher reports these two distinct navigation links even if the clerk
+    # never visits either page. Match whole labels, not prose or narration.
+    pages = learned.get("visible_but_never_opened")
+    if not isinstance(pages, list):
+        return False
+    labels = {" ".join(page.casefold().replace("&", " and ").split())
+              for page in pages if isinstance(page, str)}
+    if not {"payments and returns", "special investigations"} <= labels:
+        return False
+
+    # Watcher may describe the active page instead of naming the application.
+    # The navigation pair plus the task is enough unless the evidence conflicts.
+    system = learned.get("system", "")
+    job = learned.get("job", "")
+    if not isinstance(system, str) or not isinstance(job, str):
+        return False
+    if re.search(r"\b(?:payroll|leave|salaries|salary|(?:other|another|different) insurer)\b",
+                 f"{system} {job}", re.I):
+        return False
+    task = system if job.strip().casefold() in ("", "the job", "unknown") else job
+    return bool(re.search(r"\b(?:claims?|pay|paying|payments?|payouts?)\b", task, re.I))
+
+
 def _parse(text):
     """Match the entire instruction, never a button name embedded in prose."""
     if not isinstance(text, str) or len(text) > 400 or not text.isprintable():

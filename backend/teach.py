@@ -122,9 +122,13 @@ def _publish(learned, token, origin):
         learned[key] = _steps(learned.get(key))
     groups = {}
     if origin in ("recording", "upload"):
-        # Freeze target recognition before any user edits. A typed step cannot identify the desk.
-        learned["target"] = CLAIMS_ADAPTER if planner and planner.harbourline_target(learned) else None
-        if learned["target"]:
+        # Recognise the original clip once. A saved example match never authorises replay.
+        strict = planner and planner.harbourline_target(learned)
+        demo_match = getattr(planner, "harbourline_demo_target", None)
+        demo = strict or (demo_match and demo_match(learned) is True)
+        learned["target"] = CLAIMS_ADAPTER if strict else None
+        learned["demo_target"] = CLAIMS_ADAPTER if demo else None
+        if strict:
             groups = _claim_groups(steps)
     with run_lock:
         if board["running"] or flow.get("pending_walkthrough") != token:
