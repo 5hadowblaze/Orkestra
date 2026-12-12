@@ -92,7 +92,16 @@ function show(l,fromVision=false){learned=l;note("");
     +(never.length?`<p class="sublabel">On screen, but you never opened</p><div class="chips">${never.map(x=>`<span>${esc(x)}</span>`).join("")}</div>`:"")
     +`<p style="color:var(--soft);font-size:13px;margin:16px 0 0">Learned from ${esc(l.source||"a recording")}.</p>
      <div class="rulelink"><label for="rulesUrl">Written rules for this job, if you have any</label><input id="rulesUrl" type="url" placeholder="Paste a link to the handbook or procedure document (optional)"><small>Orkestra reads it and checks it against what it finds in your history. Leave it empty if nothing is written down.</small></div>
+     <details class="regulations"><summary>Regulations for claims payments · optional</summary>
+       <p>Search public sources without a handbook link. Review the date, scope and exceptions before deciding whether a rule applies. This lookup never changes the workflow.</p>
+       <div class="actions"><label for="jurisdiction">Jurisdiction</label>
+         <select id="jurisdiction"><option value="">Choose a jurisdiction</option><option value="GB">United Kingdom</option></select>
+         <button type="button" id="findRegulations" disabled>Find regulations</button>
+       </div>
+       <div id="regulationResults" role="status"></div>
+     </details>
      <div class="actions" id="learnedActions"><button class="primary" id="okBtn">Yes, these steps are right</button><button id="againBtn">${preview?"Back to sample":"Record again"}</button></div><div id="runNote" role="alert"></div>`;
+  setupRegulations();
   $("againBtn").onclick=()=>go("teach");
   $("okBtn").onclick=async()=>{
     const rows=[...document.querySelectorAll("#stepList li")];
@@ -114,6 +123,58 @@ function show(l,fromVision=false){learned=l;note("");
     $("runBtn").onclick=startRun};
   go("learned")}
 
+function setupRegulations(){
+  const region=$("jurisdiction"),button=$("findRegulations"),results=$("regulationResults");
+  const messages={
+    preview:"Regulation lookup is offline in preview.",
+    needs_jurisdiction:"Choose a jurisdiction first.",
+    unsupported:"Only the United Kingdom is supported.",
+    unavailable:"Lookup unavailable. Try again later or continue without it.",
+    none:"No verified passages were found. Relevant rules may still apply."
+  };
+  if(preview){
+    region.disabled=button.disabled=true;
+    results.textContent=messages.preview;
+    return;
+  }
+  region.onchange=()=>{
+    results.textContent="";
+    button.disabled=region.value!=="GB";
+  };
+  button.onclick=async()=>{
+    if(button.disabled||region.value!=="GB")return;
+    region.disabled=button.disabled=true;
+    results.textContent="Looking for public sources…";
+    try{
+      const data=await post("/api/regulations",{jurisdiction:"GB"});
+      if(data?.status!=="found"){
+        results.textContent=Object.hasOwn(messages,data?.status)?messages[data.status]:messages.unavailable;
+        return;
+      }
+      results.textContent="Candidate sources for human review";
+      let count=0;
+      for(const source of Array.isArray(data.sources)?data.sources:[]){
+        if(![source?.title,source?.quote,source?.url].every(s=>typeof s==="string"&&s.trim()))continue;
+        let url;
+        try{url=new URL(source.url)}catch{continue}
+        if(url.protocol!=="https:"||url.username||url.password)continue;
+        const item=document.createElement("p"),link=document.createElement("a");
+        link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
+        link.textContent=source.title;
+        const date=typeof source.date==="string"&&source.date.trim()||"Date unknown";
+        item.append(link," · "+url.hostname+" · "+date,document.createElement("br"),"“"+source.quote+"”");
+        results.append(item);
+        count++;
+      }
+      if(!count)results.textContent=messages.none;
+    }catch{
+      results.textContent=messages.unavailable;
+    }finally{
+      region.disabled=false;
+      button.disabled=region.value!=="GB";
+    }
+  };
+}
 
 if (preview) {
   document.querySelector("#p-teach .lede").textContent = "Follow a fictional claims clerk through the payment queue. You can edit the steps before you approve them.";

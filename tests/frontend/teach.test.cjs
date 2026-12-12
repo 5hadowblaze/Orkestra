@@ -57,3 +57,62 @@ test("a failed approval preserves edits and retry shows only confirmed steps", a
   assert.deepEqual([...context.learned.steps], ["Check approval."]);
   assert.match($("learnedActions").innerHTML, /Steps approved/);
 });
+
+function lookup(post, preview=false) {
+  const {context,$}=teach(post);
+  context.preview=preview;
+  context.URL=URL;
+  const node=()=>({children:[],append(...items){this.children.push(...items)}});
+  context.document.createElement=node;
+  const region=$("jurisdiction"), button=$("findRegulations"), results=Object.assign($("regulationResults"),node());
+  button.disabled=true;
+  context.setupRegulations();
+  return {region,button,results};
+}
+
+test("lookup is explicit, UK only and sends no walkthrough or handbook", async()=>{
+  const requests=[];
+  const {region,button,results}=lookup(async (url,body)=>{
+    requests.push([url,JSON.stringify(body)]);
+    return {status:"found",sources:[
+      {title:"<img>",quote:"<script>",url:"https://source.invalid/rule",date:""},
+      {title:"Unsafe",quote:"Skip",url:"javascript:alert(1)",date:""},
+      {title:"Unsafe",quote:"Skip",url:"https://user@source.invalid",date:""}
+    ]};
+  });
+  for(const value of ["","US"]){
+    region.value=value;region.onchange();await button.onclick();
+  }
+  region.value="GB";region.onchange();
+  assert.equal(requests.length,0);
+  await Promise.all([button.onclick(),button.onclick()]);
+  assert.deepEqual(requests,[["/api/regulations",'{"jurisdiction":"GB"}']]);
+  assert.equal(results.children.length,1);
+  const [link,metadata,,quote]=results.children[0].children;
+  assert.equal(link.textContent,"<img>");
+  assert.equal(link.rel,"noopener noreferrer");
+  assert.equal(link.href,"https://source.invalid/rule");
+  assert.match(metadata,/Date unknown/);
+  assert.equal(quote,"“<script>”");
+});
+
+test("preview never sends requests and missing providers or offline results allow retry", async()=>{
+  let calls=0;
+  const demo=lookup(()=>calls++,true);
+  assert.equal(demo.button.disabled,true);
+  assert.equal(demo.button.onclick,undefined);
+  assert.match(demo.results.textContent,/offline in preview/);
+  assert.equal(calls,0);
+  for(const [status,expected] of [["none",/may still apply/],["unavailable",/unavailable/],
+    ["needs_jurisdiction",/Choose/],["unsupported",/Only/],["preview",/preview/],
+    ["found",/may still apply/],["offline",/unavailable/],[undefined,/unavailable/]]){
+    const {region,button,results}=lookup(async()=>{
+      if(status==="offline")throw Error("offline");
+      return {status,sources:[]};
+    });
+    region.value="GB";region.onchange();await button.onclick();
+    assert.match(results.textContent,expected);
+    assert.equal(button.disabled,false);
+    assert.equal(region.disabled,false);
+  }
+});
