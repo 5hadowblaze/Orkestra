@@ -313,11 +313,26 @@ def test_no_transcript_times_out_without_a_choice(voice):
     assert page.evaluate("choices") == []
 
 
+def test_availability_exposes_only_known_reasons_without_media(voice):
+    page, posts, state = voice
+    assert page.evaluate("OrkestraVoice.availability()") == {"available": True}
+    for reason in ("preview", "unconfigured", "not_waiting", "session_used", "unavailable", None, "private error"):
+        state.update(available=False, reason=reason)
+        expected = reason if reason and reason != "private error" else "unavailable"
+        assert page.evaluate("OrkestraVoice.availability()") == {"available": False, "reason": expected}
+        assert not page.evaluate("OrkestraVoice.available()")
+    state.update(available=True, voice_context=None)
+    assert page.evaluate("OrkestraVoice.availability()") == {"available": False, "reason": "unavailable"}
+    assert page.evaluate("captures") == 0 and not posts
+
+
 def test_no_capture_in_preview_disabled_or_stale(voice):
     page, posts, state = voice
-    page.evaluate('document.documentElement.dataset.preview = "1"')
-    assert not page.evaluate("OrkestraVoice.available()")
-    page.evaluate('document.documentElement.dataset.preview = "0"')
+    for mode in ("staging", "preview"):
+        page.evaluate('mode => document.documentElement.dataset[mode] = "1"', mode)
+        assert page.evaluate("OrkestraVoice.availability()") == {"available": False, "reason": "preview"}
+        assert not page.evaluate("OrkestraVoice.available()")
+        page.evaluate('mode => document.documentElement.dataset[mode] = "0"', mode)
     state["available"] = False
     assert not page.evaluate("OrkestraVoice.available()")
     state.update(available=True, run=8)

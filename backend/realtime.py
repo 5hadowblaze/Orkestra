@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from . import runtime, work
 from .check import lock
-from .voice_context import LIVE_SCRIPTS
+from .voice_context import VOICE_SCRIPTS
 
 router = APIRouter(prefix="/api/realtime", tags=["clarification"])
 # One shared presenter and one process, like the run board. Guarded by the run lock.
@@ -32,17 +32,26 @@ _SESSION = {
 }
 
 
-def _enabled(request):
-    return (runtime.PRIVATE and not runtime.PREVIEW and "ORKESTRA_STAGING_WORKSPACE" not in os.environ
-            and getattr(request.state, "demo_authenticated", False)
-            and os.getenv("ORKESTRA_REALTIME_ENABLED") == "1"
-            and bool(os.getenv("OPENAI_API_KEY", "").strip()))
+def _disabled_reason(request):
+    if runtime.PREVIEW or "ORKESTRA_STAGING_WORKSPACE" in os.environ:
+        return "preview"
+    if not runtime.PRIVATE or not getattr(request.state, "demo_authenticated", False):
+        return "unavailable"
+    if os.getenv("ORKESTRA_REALTIME_ENABLED") != "1" or not os.getenv("OPENAI_API_KEY", "").strip():
+        return "unconfigured"
+    return None
 
 
-def _waiting(run):
-    return (work.current_run({"run": run}) and work.flow["answer"] is None
-            and work.flow["question"].get("voice_available") is True
-            and work.flow["question"].get("voice_context") in LIVE_SCRIPTS)
+def _question_reason(run):
+    if not work.current_run({"run": run}) or work.flow["answer"] is not None:
+        return "not_waiting"
+    question = work.flow["question"]
+    script = question.get("voice_context")
+    if not isinstance(script, str) or script not in VOICE_SCRIPTS:
+        return "unavailable"
+    if question.get("voice_available") is not True:
+        return "session_used"
+    return None
 
 
 @router.get("/available")
@@ -50,9 +59,10 @@ def available(request: Request, response: Response):
     response.headers["Cache-Control"] = "no-store"
     with lock:
         run = work.board["run"]
-        ready = _enabled(request) and _waiting(run) and time.monotonic() >= _next_attempt
-        return {"available": ready, "run": run if ready else None,
-                "voice_context": work.flow["question"]["voice_context"] if ready else None}
+        reason = _disabled_reason(request) or _question_reason(run)
+        if reason or time.monotonic() < _next_attempt:
+            return {"available": False, "run": None, "voice_context": None, "reason": reason or "unavailable"}
+        return {"available": True, "run": run, "voice_context": work.flow["question"]["voice_context"]}
 
 
 def _valid_sdp(value):
@@ -63,7 +73,7 @@ def _valid_sdp(value):
 
 
 async def _offer(request: Request):
-    if (not _enabled(request) or request.headers.get("origin") != "https://" + request.headers["host"]
+    if (_disabled_reason(request) or request.headers.get("origin") != "https://" + request.headers["host"]
             or request.headers.get("content-type") != "application/json"):
         raise HTTPException(403)
     raw = bytearray()
@@ -86,7 +96,7 @@ def session(body: dict = Depends(_offer)):
     global _next_attempt
     run = body["run"]
     with lock:
-        if not _waiting(run):
+        if _question_reason(run):
             raise HTTPException(409)
         if time.monotonic() < _next_attempt:
             raise HTTPException(429)
