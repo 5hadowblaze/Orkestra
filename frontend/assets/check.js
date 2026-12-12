@@ -46,17 +46,21 @@ function apply(e){
   if(d&&e.kind==="guess"){appear("detectives");S.guesses[d]={d,round:S.round,why:e.why||e.text,condition:e.condition};pip("detectives",d-1,"ok")}
   if(d&&["late","rejected","repeat"].includes(e.kind)){pip("detectives",d-1,"out");
     S.rows.push({round:S.round,d,why:{late:"Too slow, left out of this round",rejected:"Guess refused: it tried to look at the answer",repeat:"Repeated an earlier guess, skipped"}[e.kind],stopped:null});guesses()}
-  if(e.kind==="score"){const k=+(e.by.match(/\d/)||[])[0],g=S.guesses[k];if(!g)return;
-    Object.assign(g,{stopped:e.stopped,missed:e.missed,wrong:e.wrongly_blocked});g.f=e.stopped?2*e.stopped/(2*e.stopped+e.missed+e.wrongly_blocked):0;
-    S.rows.push({...g});guesses();lit("scoring",`Checked Detective ${k}'s guess`);wire("detectives","scoring");wire("scoring","records");
-    if(!S.best||g.f>S.best.f){S.best={...g};for(const p of $("pips-detectives").children)if(p.classList.contains("best"))p.className="ok";pip("detectives",k-1,"best")}
-    $("st-detectives").textContent=`Best guess: Detective ${S.best.d}`;
-    if(S.roundLi)S.roundLi.querySelector(".sub").innerHTML=`Best so far, from Detective ${S.best.d}: “${esc(cap(S.best.why))}”. Checked on every record, it catches <strong>${S.best.stopped} of ${S.flagged}</strong> and wrongly holds <strong>${S.best.wrong.toLocaleString()}</strong> normal ones.`}
+  if(e.kind==="score"){
+    const k=+(e.by.match(/\d/)||[])[0],g=S.guesses[k];if(!g)return;
+    lit("scoring",`Checked Detective ${k}'s guess`);wire("detectives","scoring");wire("scoring","records");
+    recordScore(g,e);
+  }
+  // The backend includes scores on a combine event only when the pair wins.
+  if(e.kind==="combine"&&e.stopped>0){
+    recordScore({why:`Best of ${e.tested} pairs tested`},e);
+    tell("<strong>Scoring code</strong> found a stronger combination.",esc(e.text));
+  }
   if(e.kind==="rule"&&e.repaired){
     S.roundWon=0;S.repaired=true;S.roundCases=0;
     lit("fixer","Revised the rule",true);wire("attackers","fixer");
     tell("<strong>Fixer</strong> revised the rule after the failed test.",esc(e.text.replace(/^Repaired the rule: /,"")))}
-  else if(e.kind==="rule"&&e.code){S.rule=e.text;lit("fixer","Wrote the rule",true);wire("conductor","fixer");tell(`<strong>Fixer</strong> turned the best guess into a rule.`,esc(e.text))}
+  else if(e.kind==="rule"&&e.code){S.rule=e.text;guesses();lit("fixer","Wrote the rule",true);wire("conductor","fixer");tell(`<strong>Fixer</strong> turned the best guess into a rule.`,esc(e.text))}
   else if(e.kind==="rule"){lit("fixer","Could not repair it");tell(`<strong>Fixer</strong> could not repair the rule.`,esc(e.text))}
   const dr=e.agent==="conductor"&&e.text.match(/^Duel round (\d+): (\d+) attackers design/);
   if(dr){S.duel=+dr[1];S.roundWon=0;S.roundCases=0;appear("attackers");lit("conductor",`Asked the attackers, round ${dr[1]}`);wire("conductor","attackers");for(let i=0;i<5;i++)pip("attackers",i,"think");$("st-attackers").textContent="Designing attacks";
@@ -98,9 +102,31 @@ function apply(e){
   if(e.kind==="question"){S.question=e.text;S.plain=e.plain;S.ifYes=e.if_yes;S.ifNo=e.if_no;lit("questioner","Waiting for your answer");wire("conductor","questioner");wire("questioner","expert");
     tell(`<strong>Questioner</strong> is asking you whether to switch the rule on.`);decision()}
 }
-function guesses(){const ok=S.rows.filter(g=>g.stopped>0).sort((x,y)=>(y.stopped-y.wrong/50)-(x.stopped-x.wrong/50))[0];
-  $("guessRows").innerHTML=S.rows.map(g=>{const v=g.stopped===null?"Not tested":g===ok?"Chosen":g.stopped===0?"Caught nothing":g.wrong>0?"Too many false alarms":"Also works";
-    return `<tr><td>Detective ${g.d}${g.round>1?" (round "+g.round+")":""}</td><td>${esc(cap(g.why))}</td><td class="num">${g.stopped===null?"":g.stopped+" of "+S.flagged}</td><td class="num">${g.stopped===null?"":g.wrong.toLocaleString()}</td><td style="font-weight:500" class="${v==="Chosen"?"good":""}">${v}</td></tr>`}).join("")}
+// Match orchestra.balance and its tie-break, including across rounds.
+function recordScore(guess,e){
+  const caught=e.stopped/Math.max(e.stopped+e.missed,1);
+  const right=e.stopped/Math.max(e.stopped+e.wrongly_blocked,1);
+  const f=caught+right?2*caught*right/(caught+right):0;
+  const row={...guess,stopped:e.stopped,wrong:e.wrongly_blocked,f};
+  S.rows.push(row);
+  if(row.stopped>0&&(!S.best||f>S.best.f||(f===S.best.f&&row.wrong<S.best.wrong)))S.best=row;
+  guesses();
+  const best=S.best;
+  const leader=best?.d?`Detective ${best.d}`:"Combined guess";
+  $("st-detectives").textContent=best?`Best guess: ${leader}`:"No matches yet";
+  if(!best){
+    if(S.roundLi)S.roundLi.querySelector(".sub").textContent="No flagged records caught so far.";
+    return;
+  }
+  for(const p of $("pips-detectives").children)if(p.classList.contains("best"))p.className="ok";
+  if(best.d)pip("detectives",best.d-1,"best");
+  if(S.roundLi)S.roundLi.querySelector(".sub").innerHTML=`${leader} leads with “${esc(cap(best.why))}”. It catches <strong>${best.stopped} of ${S.flagged}</strong> flagged records and wrongly holds <strong>${best.wrong.toLocaleString()}</strong> normal ones.`;
+}
+function guesses(){
+  $("guessRows").innerHTML=S.rows.map(g=>{
+    const v=g.stopped===null?"Not tested":g===S.best?(S.rule?"Chosen":"Leading"):g.stopped===0?"Caught nothing":"Scored";
+    const label=g.d?`Detective ${g.d}${g.round>1?" (round "+g.round+")":""}`:"Combined guess";
+    return `<tr><td>${label}</td><td>${esc(cap(g.why))}</td><td class="num">${g.stopped===null?"":g.stopped+" of "+S.flagged}</td><td class="num">${g.stopped===null?"":g.wrong.toLocaleString()}</td><td style="font-weight:500" class="${v==="Chosen"?"good":""}">${v}</td></tr>`}).join("")}
 async function poll(){if(!watching)return;try{
   const r=await getJSON("/api/board?since="+seen);if(r.run!==run)return;
   updateRunMode(r);

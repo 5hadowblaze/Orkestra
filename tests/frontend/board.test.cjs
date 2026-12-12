@@ -80,3 +80,51 @@ test("the decision distinguishes unresolved attacks, a repair and a new test", (
   emit("attacker 1","attack","Passed",{won:false,cases:3});
   assert.match(ask(),/passed 3 cases in the last round/);
 });
+
+function rankedPage() {
+  const {nodes, emit} = page();
+  emit("explorer","history","History",{flagged:4,total:100});
+  function score(id, stopped, wrongly_blocked) {
+    const by = "detective " + id;
+    emit(by,"guess","A guess");
+    emit("code","score","Scored",{by,stopped,missed:4-stopped,wrongly_blocked});
+  }
+  function chosen() {
+    emit("fixer","rule","Hold the payment when an investigation is open.",{code:"hold"});
+    return nodes.guessRows.innerHTML.split("</tr>").filter(row => row.includes("Chosen"));
+  }
+  return {score, chosen, emit, nodes};
+}
+
+test("the table and the map agree when fewer false holds outweigh a missed payment", () => {
+  const {score, chosen, nodes} = rankedPage();
+  score(1,4,10);
+  score(2,3,0);
+  assert.match(nodes["st-detectives"].textContent,/Detective 2/);
+  assert.doesNotMatch(nodes.guessRows.innerHTML,/Chosen/);
+  const rows = chosen();
+  assert.equal(rows.length,1);
+  assert.match(rows[0],/Detective 2/);
+});
+
+test("equal F1 scores prefer fewer false holds and then the first guess", () => {
+  const {score, chosen, emit, nodes} = rankedPage();
+  score(1,4,4);
+  emit("conductor","decision","Round 2: 5 detectives, what do the flagged records have in common?");
+  score(2,2,0);
+  score(3,2,0);
+  assert.match(nodes["st-detectives"].textContent,/Detective 2/);
+  assert.match(chosen()[0],/Detective 2 \(round 2\)/);
+});
+
+test("a winning combination supersedes single guesses and zero catches never lead", () => {
+  const {score, chosen, emit, nodes} = rankedPage();
+  score(1,0,0);
+  assert.doesNotMatch(nodes.guessRows.innerHTML,/Leading|Chosen/);
+  score(2,3,0);
+  emit("code","combine","A better pair",{tested:12,stopped:4,missed:0,wrongly_blocked:0});
+  assert.match(nodes["st-detectives"].textContent,/Combined guess/);
+  const rows = chosen();
+  assert.equal(rows.length,1);
+  assert.match(rows[0],/Combined guess/);
+});
