@@ -13,7 +13,7 @@ function page(preview = false) {
   const status = {};
   status.promise = new Promise((resolve, reject) => Object.assign(status, {resolve, reject}));
   const context = vm.createContext({
-    preview, run: null, seen: 0, S: {}, esc: String, cap: String,
+    preview, run: null, seen: 0, S: {}, learned: null, esc: String, cap: String,
     document: {createElement: () => ({}), querySelectorAll: () => []}, ResizeObserver: class { observe() {} },
     $: id => nodes[id] ??= {dataset: {}, appendChild() {}},
     getJSON: () => status.promise,
@@ -151,4 +151,36 @@ test("a failed start or an empty final feed leaves a retry available", async () 
   tick();
   assert.match(nodes.storyAsk.innerHTML, /Retry check/);
   assert.doesNotMatch(nodes.storyAsk.innerHTML, /scriptedCheck/);
+});
+
+test("only an explicit demo selection follows retries of the same walkthrough", async () => {
+  const {context, nodes, feed, tick} = page();
+  const adapter = "harbourline_claims", requests = [];
+  context.learned = {walkthrough_id:"stock", origin:"upload", job:"Count stock"};
+  context.post = async (path, body) => {
+    assert.equal(path, "/api/run");
+    requests.push(JSON.parse(JSON.stringify(body)));
+    return {ok:true, run:requests.length, model:body.scripted ? "scripted" : "live"};
+  };
+  await context.startRun({adapter});
+  await feed([], false);
+  tick();
+  await nodes.retryCheck.onclick();
+  await feed([], false);
+  tick();
+  await nodes.scriptedCheck.onclick();
+  assert.deepEqual(requests.map(r=>[r.walkthrough_id,r.adapter,r.scripted]),
+    [["stock",adapter,false], ["stock",adapter,false], ["stock",adapter,true]]);
+
+  await feed([], false);
+  tick();
+  context.learned = {walkthrough_id:"report", origin:"recording", job:"Export a report"};
+  await nodes.retryCheck.onclick();
+  assert.equal(requests.length, 3);
+  await context.startRun();
+  assert.equal("adapter" in requests[3], false);
+  context.learned = {walkthrough_id:"sample", origin:"sample"};
+  await context.startRun({type:"click", adapter, scripted:true});
+  assert.equal("adapter" in requests[4], false);
+  assert.equal(requests[4].scripted, false);
 });

@@ -18,19 +18,24 @@ function resetRun(){S={flagged:0,total:0,round:0,best:null,guesses:{},rows:[],ro
   build();$("story").innerHTML="";$("storyAsk").innerHTML="";$("guessRows").innerHTML="";$("logRows").innerHTML="";$("workBody").innerHTML=""}
 
 let starting=false;
-async function startRun({scripted=false}={}){
+async function startRun(options={}){
+  // The sample button passes its click event directly. Only run options can opt in.
+  const {scripted=false,adapter}=options.type ? {} : options;
+  const walkthrough=learned;
   const button=$("runBtn");
-  if(starting)return;
+  if(starting||!button)return;
   starting=true;
   button.disabled=true;
   $("runNote").innerHTML="";
   let r;
   try {
-    r=await post("/api/run",{rules_url:($("rulesUrl")||{}).value||"",scripted});
+    r=await post("/api/run",{rules_url:($("rulesUrl")||{}).value||"",scripted,
+      walkthrough_id:walkthrough?.walkthrough_id,adapter});
   } catch {
     r={ok:false,error:"Could not confirm the check started. Check your connection and retry."};
   }
   starting=false;
+  if(walkthrough!==learned)return;
   if(!r.ok){
     button.disabled=false;
     $("runNote").innerHTML=`<div class="note warn">${esc(r.error)}</div>`;
@@ -38,6 +43,8 @@ async function startRun({scripted=false}={}){
     return;
   }
   run=r.run;showAgentMode(r.model);resetRun();watching=true;live=true;Q=[];
+  S.walkthrough=walkthrough;
+  S.adapter=adapter;
   checkModel=r.model;
   go("check");status(true,"Agents working");
   appear("conductor");lit("conductor","Starting");
@@ -165,15 +172,18 @@ function guesses(){
     return `<tr><td>${label}</td><td>${esc(cap(g.why))}</td><td class="num">${g.stopped===null?"":g.stopped+" of "+S.flagged}</td><td class="num">${g.stopped===null?"":g.wrong.toLocaleString()}</td><td style="font-weight:500" class="${v==="Chosen"?"good":""}">${v}</td></tr>`}).join("")}
 let Q=[],live=false,checkModel=null;
 function offerRetry(){
+  const {walkthrough,adapter}=S;
   const canUseScript=checkModel==="live"&&!preview;
   watching=false;
   status(false,"Check stopped");
+  if(walkthrough!==learned||!$("runBtn"))return;
   $("runBtn").disabled=false;
   $("storyAsk").innerHTML=`<div role="status" class="note warn">${esc(S.stopReason||"The check ended without a rule to review.")}</div>
     <div class="actions"><button class="primary" id="retryCheck">Retry check</button>
     ${canUseScript?'<button id="scriptedCheck">Retry with scripted replies</button>':""}</div>`;
-  $("retryCheck").onclick=()=>startRun({scripted:checkModel==="scripted"});
-  if(canUseScript)$("scriptedCheck").onclick=()=>startRun({scripted:true});
+  const retry=scripted=>walkthrough===learned ? startRun({scripted,adapter}) : go("learned");
+  $("retryCheck").onclick=()=>retry(checkModel==="scripted");
+  if(canUseScript)$("scriptedCheck").onclick=()=>retry(true);
 }
 async function poll(){
   if(!watching)return;
