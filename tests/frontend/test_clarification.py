@@ -181,3 +181,22 @@ def test_voice_failure_keeps_manual_choices_and_replay_quiet(desk):
     pw.expect(page.locator("#clarification")).to_contain_text("Choose on screen")
     pw.expect(page.locator(".call-choices")).to_be_visible()
     assert page.evaluate("notes.length") == 14 and not posts
+
+
+def test_reload_does_not_ring_and_a_fresh_muted_run_stays_silent(desk):
+    page, state, posts = desk
+    incoming(page)
+    page.locator(".call-mute").click()
+    page.reload()
+    page.keyboard.press("Tab")
+    page.evaluate("""question => {
+      run=8; go("check"); resetRun(); S.question=question; decision();
+    }""", QUESTION)
+    pw.expect(page.locator("#phoneOption")).to_contain_text("unavailable")
+    page.evaluate("navigator.locks.request('orkestra.clarification', () => {})")
+    pw.expect(page.locator("#clarification")).to_have_count(0)
+    state["run"] = 9
+    page.evaluate("run=9; decision()")
+    pw.expect(page.locator(".call-mute")).to_have_attribute("aria-pressed", "true")
+    page.locator(".pickup").click()
+    assert page.evaluate("!spoken.length && !notes.length") and not posts
