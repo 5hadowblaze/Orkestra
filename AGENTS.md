@@ -23,9 +23,9 @@ Use the corresponding feature CSS and FastAPI router. Keep shared edits small, p
 
 ## Branches and deployment
 
-- **`staging` is the integration branch.** Start task branches from `origin/staging`. Target `staging` explicitly when opening team PRs, for example `gh pr create --base staging --draft`. Rehearse on the offline preview. Staging has no live deployment or deployment secrets.
+- **`staging` is the integration branch.** Start task branches from `origin/staging`. Target `staging` explicitly when opening team PRs, for example `gh pr create --base staging --draft`. Rehearse offline or on the separately authenticated, simulated Modal staging services. The staging branch has no deployment secrets.
 - **`main` is the release branch and GitHub default.** When the team authorises a release, open a PR from `staging` to `main`. Check the release diff, wait for Team checks and rehearse both decisions. A maintainer merges the reviewed PR with a merge commit. The automatic queue never promotes a release.
-- **Deployment is separate.** Only an explicitly confirmed manual run of [Deploy private demo to Modal](.github/workflows/deploy.yml) on the latest `main` can use `private-demo` to deploy. Keep one private demo and the offline local preview. Never deploy as part of a merge.
+- **Deployment is separate.** Run [Deploy private demo to Modal](.github/workflows/deploy.yml) for production or [Deploy private staging to Modal](.github/workflows/deploy-staging.yml) for rehearsal only when explicitly authorised. Both require manual confirmation on the latest `main` with the protected `private-demo` environment. Staging requires the reviewed full SHA of the current `origin/staging`. Never run candidate code on the deployment runner, pass production runtime secrets to staging or deploy as part of a merge.
 
 ## Git rhythm during active work
 

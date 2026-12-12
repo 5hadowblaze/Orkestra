@@ -25,7 +25,7 @@ def service(root, label, password, workspace, desk):
         image = image.add_local_dir(root / folder, "/root/" + folder)
 
     # The serialized factory closes over labels only. No candidate code runs here.
-    @app.function(image=image, max_containers=1, scaledown_window=300, serialized=True,
+    @app.function(name="endpoint", image=image, max_containers=1, scaledown_window=300, serialized=True,
                   secrets=[modal.Secret.from_dict({"STAGING_DEMO_PASSWORD": password})])
     @modal.concurrent(max_inputs=50)
     @modal.asgi_app(label=label)

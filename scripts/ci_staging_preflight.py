@@ -49,6 +49,9 @@ def main():
             assert app.name == label
             client = stack.enter_context(TestClient(endpoint.local(), follow_redirects=False))
             verify(client, label, key, desk)
+            if label != STAGING_APP:
+                page = "/" if label == STAGING_DESK else "/d/claims-and-payments-handbook"
+                assert "Staging · " in client.get(page, auth=("demo", key)).text
             return client
 
         payments = open_service(STAGING_DESK)
