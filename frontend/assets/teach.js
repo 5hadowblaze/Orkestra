@@ -107,7 +107,7 @@ function show(l,fromVision=false){learned=l;note("");
     +`<p style="color:var(--soft);font-size:13px;margin:16px 0 0">Learned from ${esc(l.source||"a recording")}.</p>
      <div class="rulelink"><label for="rulesUrl">Written rules for this job, if you have any</label><input id="rulesUrl" type="url" placeholder="Paste a link to the handbook or procedure document (optional)"><small>Orkestra reads it and checks it against what it finds in your history. Leave it empty if nothing is written down.</small></div>
      <details class="regulations"><summary>Regulations for claims payments · optional</summary>
-       <p>Search public sources without a handbook link. Review the date, scope and exceptions before deciding whether a rule applies. This lookup never changes the workflow.</p>
+       <p>Search public sources for UK claims rules. Only the jurisdiction is sent. Review dates, scope and exceptions before relying on a passage. Results do not change this workflow.</p>
        <div class="actions"><label for="jurisdiction">Jurisdiction</label>
          <select id="jurisdiction"><option value="">Choose a jurisdiction</option><option value="GB">United Kingdom</option></select>
          <button type="button" id="findRegulations" disabled>Find regulations</button>
@@ -137,6 +137,26 @@ function show(l,fromVision=false){learned=l;note("");
     $("runBtn").onclick=startRun};
   go("learned")}
 
+// The API checks the complete provision against the official page. A second
+// site can only be linked as a copy of that exact passage, never as authority.
+function publicCopyURL(source,official){
+  const value=source?.url;
+  if(source?.provenance!=="secondary" || source.title!=="Copy of "+official.title || source.quote!==official.quote ||
+     typeof value!=="string" || value.length>2048 || /[\\\s\x00-\x1f\x7f]/.test(value))return null;
+  const authority=value.match(/^https:\/\/([a-zA-Z0-9.-]+)(?::443)?(?:[/?]|$)/);
+  if(!authority)return null;
+  const host=authority[1].toLowerCase(),labels=host.split("."),suffix=labels.at(-1);
+  if(host.length>253 || labels.length<2 || !/^(?:[a-z]{2,63}|xn--[a-z0-9-]+)$/.test(suffix) ||
+     labels.some(label=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) ||
+     /^(localhost|local|internal|invalid|test|onion|home|lan|arpa|example|corp|intranet)$/.test(suffix))return null;
+  // Never turn alternate paths, subdomains or imitations of the two official hosts into copies.
+  if(/(?:fcaorguk|legislationgovuk)/.test(host.replace(/[.-]/g,"")))return null;
+  try{
+    const url=new URL(value);
+    return url.hostname===host && !url.hash ? url : null;
+  }catch{return null}
+}
+
 function setupRegulations(){
   const region=$("jurisdiction"),button=$("findRegulations"),results=$("regulationResults");
   const officialPages=new Set([
@@ -155,37 +175,57 @@ function setupRegulations(){
     results.textContent=messages.preview;
     return;
   }
+  let revision=0;
   region.onchange=()=>{
+    revision++;
     results.textContent="";
     button.disabled=region.value!=="GB";
   };
   button.onclick=async()=>{
     if(button.disabled||region.value!=="GB")return;
+    const request=++revision;
+    const current=()=>request===revision && $("regulationResults")===results && region.value==="GB";
     region.disabled=button.disabled=true;
     results.textContent="Looking for public sources…";
     try{
       const data=await post("/api/regulations",{jurisdiction:"GB"});
+      if(!current())return;
       if(data?.status!=="found"){
         results.textContent=Object.hasOwn(messages,data?.status)?messages[data.status]:messages.unavailable;
         return;
       }
-      results.textContent="Candidate sources for human review";
-      let count=0;
-      for(const source of Array.isArray(data.sources)?data.sources:[]){
-        if(![source?.title,source?.quote,source?.url].every(s=>typeof s==="string"&&s.trim()))continue;
-        if(!officialPages.has(source.url))continue;
-        const url=new URL(source.url);
-        const item=document.createElement("p"),link=document.createElement("a");
-        link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
-        link.textContent=source.title;
-        const date=typeof source.date==="string"&&source.date.trim()||"Date unknown";
-        item.append(link," · "+url.hostname+" · "+date,document.createElement("br"),"“"+source.quote+"”");
-        results.append(item);
-        count++;
+      const [first,second]=Array.isArray(data.sources)?data.sources:[];
+      const official=source=>source?.provenance==="official" && officialPages.has(source.url) &&
+        [source.title,source.quote].every(s=>typeof s==="string"&&s.trim());
+      if(!official(first)){
+        results.textContent=messages.none;
+        return;
       }
-      if(!count)results.textContent=messages.none;
+      results.textContent="Sources for human review";
+      function addSource(source,url,copy=false){
+        const item=document.createElement("p"),link=document.createElement("a");
+        link.href=url.href;
+        link.target="_blank";
+        link.rel="noopener noreferrer";
+        if(copy){
+          item.className="regulationCopy";
+          link.textContent="Unofficial copy · "+url.hostname;
+          item.append(link," · Contains the same passage as the official source above.");
+        }else{
+          link.textContent=source.title;
+          const date=typeof source.date==="string"&&source.date.trim()||"Date unknown";
+          item.append(link," · "+url.hostname+" · "+date,document.createElement("br"),"“"+source.quote+"”");
+        }
+        results.append(item);
+      }
+      addSource(first,new URL(first.url));
+      if(official(second)&&second.url!==first.url)addSource(second,new URL(second.url));
+      else{
+        const copy=publicCopyURL(second,first);
+        if(copy)addSource(second,copy,true);
+      }
     }catch{
-      results.textContent=messages.unavailable;
+      if(current())results.textContent=messages.unavailable;
     }finally{
       region.disabled=false;
       button.disabled=region.value!=="GB";

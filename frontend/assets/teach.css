@@ -8,3 +8,5 @@ html[data-preview="1"] :is(#recBtn, #savedBtn, .rulelink) { display:none }
 .regulations select { max-width:100%; font:inherit; padding:9px; border:1px solid var(--line); border-radius:8px; background:white }
 .regulations a { color:var(--play); text-decoration:underline }
 #regulationResults { margin-top:12px }
+.regulations .regulationCopy { color:var(--soft) }
+.regulations .regulationCopy a { font-weight:600 }
