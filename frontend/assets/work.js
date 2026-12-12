@@ -69,22 +69,66 @@ function askAloud(){const b=$("voiceBtn"),SR=window.SpeechRecognition||window.we
     try{r.start()}catch(x){b.disabled=false}};
   speechSynthesis.cancel();speechSynthesis.speak(u)}
 
-async function answer(d){const r=await post("/api/answer",{run,decision:d,by:"expert, in the app"});
-  if(!r.ok){tell(`<strong>Nothing was changed.</strong>`,esc(r.error));return}S.answered=true;status(false,"Agents finished");answerState=d;
+async function answer(d){
+  if(answerState || S.answering) return;
+  const current = run;
+  S.answering = true;
+  const buttons = $("storyAsk").querySelectorAll("button");
+  buttons.forEach(button => button.disabled = true);
+  try {
+    const r = await post("/api/answer", {run:current, decision:d, by:"expert, in the app"});
+    if(current !== run) return;
+    if(!r.ok || r.rule_on !== (d === "yes")) throw new Error(r.error || "Check the rule at the payment desk.");
+  } catch(err) {
+    if(current !== run) return;
+    // A lost reply may follow a successful write. Only resume the recorded decision.
+    const board = await getJSON("/api/board").catch(() => null);
+    if(current !== run) return;
+    if(board?.run !== current || board.answer?.decision !== d) {
+      S.answering = false;
+      buttons.forEach(button => button.disabled = false);
+      tell("<strong>Could not confirm your decision.</strong>",esc(err.message));
+      return;
+    }
+  }
+  S.answered=true;watching=false;status(false,"Agents finished");answerState=d;
   tell(`<strong>You</strong> ${d==="yes"?"approved the rule. Orkestra will hold these records and ask a person each time.":"rejected the rule. Orkestra keeps doing the job as you taught it."}`);decision();
   if(d==="yes"){lit("questioner","You said yes",true);wire("questioner","worker");$("st-worker").textContent="Ready, with the rule"}else{lit("questioner","You said no");appear("worker");$("st-worker").textContent="Ready, as taught"}}
-function toWork(){$("workBody").innerHTML=`<div class="banner ${answerState==="yes"?"yes":"no"}" style="margin-top:0">${answerState==="yes"?"The rule you approved is on in the payment system.":"No rule is on. Orkestra will do the job exactly as you taught it."}</div>
+function toWork(){if($("workBtn"))return go("work");$("workBody").innerHTML=`<div class="banner ${answerState==="yes"?"yes":"no"}" style="margin-top:0">${answerState==="yes"?"The rule you approved is on in the payment system.":"No rule is on. Orkestra will do the job exactly as you taught it."}</div>
   <div class="actions" style="margin-top:14px"><button class="primary" id="screenBtn" onclick="watchScreen()">Watch Orkestra do the next claim on screen</button><button id="workBtn" onclick="work()">Let Orkestra work the rest of the queue</button><button onclick="copyAgent()">Compare with a click-copier</button><a class="btn" href="${deskURL}/log" target="_blank" rel="noopener">Open the payment system's list</a></div>
-  <div id="screenBox"></div><div id="workTotals"></div><div id="copyResult"></div><div id="heldBox"></div><div id="workResult"></div>
+  <div id="screenBox"></div><div id="workNote" role="alert"></div><div id="workTotals"></div><div id="copyResult"></div><div id="heldBox"></div><div id="workResult"></div>
   <details id="auditBox" ontoggle="if(this.open)audit()"><summary>Audit trail: every decision, who made it and on what evidence</summary><div style="margin:10px 0"><a class="btn" href="/api/audit?fmt=csv" style="padding:6px 14px;font-size:14px">Download as a spreadsheet file</a></div><table class="fit"><thead><tr><th>When</th><th>Stage</th><th>Who</th><th>What</th></tr></thead><tbody id="auditRows"></tbody></table></details>`;go("work")}
-async function audit(){const r=await getJSON("/api/audit");$("auditRows").innerHTML=r.map(x=>`<tr><td>${esc(x.when)}</td><td>${esc(x.stage)}</td><td>${esc(x.who)}</td><td style="white-space:normal">${esc(x.what)}</td></tr>`).join("")}
-async function watchScreen(){const b=$("screenBtn");b.disabled=true;
+async function audit(){
+  const rows=$("auditRows");
+  try {
+    const r=await getJSON("/api/audit");
+    rows.innerHTML=r.map(x=>`<tr><td>${esc(x.when)}</td><td>${esc(x.stage)}</td><td>${esc(x.who)}</td><td style="white-space:normal">${esc(x.what)}</td></tr>`).join("");
+  } catch {
+    rows.innerHTML='<tr><td colspan="4">Audit unavailable. Reopen to retry.</td></tr>';
+  }
+}
+async function watchScreen(){
+  const b=$("screenBtn"), queue=$("workBtn");
+  if(b.disabled || queue.disabled) return;
+  b.disabled=queue.disabled=true;
+  try {
+    await playScreen(b);
+  } catch {
+    if(b.isConnected) {
+      status(false,"Browser status unknown");
+      $("screenBox").textContent="Could not confirm the browser result. Check the payment log before retrying.";
+    }
+  } finally {
+    b.disabled=queue.disabled=false;
+  }
+}
+async function playScreen(b){
   const r=await post("/api/work/screen",{run,learned});if(!r.ok){$("screenBox").innerHTML=`<div class="note warn">${esc(r.error)}</div>`;b.disabled=false;return}
   appear("worker");lit("worker","Working in the browser");status(true,"Browser agent working");
   $("screenBox").innerHTML=`<div class="bwin"><div class="bbar"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i><span>Harbourline payment system, operated by Orkestra</span><span class="chip" id="scChip">Working on ${r.claim}</span></div>
     <div class="bbody"><div class="bshot"><img id="scImg" alt="The payment system as the agent sees it"></div><div class="bside"><div class="sidelabel" style="padding:0 0 8px">What the agent is doing</div><ol class="story" id="scLog" style="max-height:340px"></ol></div></div></div><div id="scResult"></div>`;
   let n=0,i=0;
-  while(true){const f=await getJSON(`/api/work/screen/${r.run}?since=${n}`);if(!f.ok)break;
+  while(true){const f=await getJSON(`/api/work/screen/${r.run}?since=${n}`);if(!f.ok)throw new Error("Browser status unknown");
     for(const x of f.frames){n++;if(x.img)$("scImg").src=x.img;
       if(x.kind==="act"||x.kind==="look"){const li=document.createElement("li");li.className="new";$("scLog").querySelectorAll("li.new").forEach(l=>l.classList.remove("new"));li.innerHTML=`<span class="n">${++i}</span><div><p>${esc(x.caption)}</p><div class="sub"></div></div>`;$("scLog").appendChild(li);$("scLog").scrollTop=1e6}
       if(x.kind==="why"){const l=$("scLog").lastElementChild;if(l)l.querySelector(".sub").textContent=x.caption}
@@ -94,40 +138,133 @@ async function watchScreen(){const b=$("screenBtn");b.disabled=true;
       $("scResult").innerHTML=f.error?`<div class="note warn">The browser agent stopped: ${esc(f.error)}</div>`:
         `<div class="banner ${st==="paid"?"yes":"no"}">${r.claim}: ${st==="paid"?"paid by the agent, clicking through the same screens you used.":st==="held"?"the agent pressed Issue payment, and the rule you approved held it. "+esc(res.reason)+".":st==="sent back"?"sent back to the claims team. "+esc(res.reason)+".":"the agent stopped without finishing, so the claim is still in the queue."} ${res?res.actions.length+" actions in "+res.seconds+" seconds.":""}</div>`;
       if(f.sight&&!f.sight.error)$("scResult").insertAdjacentHTML("beforeend",`<p style="color:var(--soft);font-size:14.5px;margin:6px 2px 0">A second agent looked at the final screen and read: “${esc(f.sight.read)}”. ${f.sight.agrees?"That matches what the payment system recorded.":"That does not match the payment system's record ("+esc(st||"in queue")+"), so a person should check this claim."}</p>`);
-      lit("worker",`Handled ${r.claim} on screen`,true);status(false,"Browser agent finished");b.disabled=false;b.textContent="Watch it do the next claim";break}
+      const handled = !f.error && ["paid","held","sent back"].includes(st);
+      lit("worker",handled ? `Handled ${r.claim} on screen` : "Check the payment log",handled);
+      status(false,handled ? "Browser agent finished" : "Browser agent stopped");b.textContent="Watch it do the next claim";await refreshWork();break}
     await new Promise(z=>setTimeout(z,400))}}
-async function work(){$("workBtn").disabled=true;appear("worker");lit("worker","Working the queue");status(true,"Worker handling claims");
-  const q=(await getJSON("/api/work/queue")).filter(c=>c.status==="in queue"||c.status==="approved");let paid=0,held=0,back=0;
-  $("workResult").innerHTML=`<table><thead><tr><th>Claim</th><th>Payee</th><th class="num">Amount</th><th>Result</th><th>Why</th></tr></thead><tbody id="workRows"></tbody></table>`;
-  const totals=x=>$("workTotals").innerHTML=`<div class="pair"><div><strong>${paid}</strong><span>paid</span></div><div><strong>${back}</strong><span>sent back, as you taught it</span></div><div><strong class="${held?"good":""}">${held}</strong><span>held by the rule you approved</span></div>${x||""}</div>`;
-  const one=async c=>{const r=await post("/api/work/pay",{run,claim:c.claim});
-    if (!["paid","held","sent back"].includes(r.result)) throw new Error(r.error || "Unexpected desk response.");
-    const res=r.result==="held"?"Held":r.result==="sent back"?"Sent back":"Paid";
-    if(res==="Held")held++;else if(res==="Sent back")back++;else paid++;
-    const tr=document.createElement("tr");tr.dataset.claim=c.claim;if(res==="Held")tr.dataset.held="1";tr.innerHTML=`<td>${c.claim}</td><td>${esc(c.payee)}</td><td class="num">$${c.amount.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td style="font-weight:600" class="${res==="Paid"?"good":res==="Held"?"hold":""}">${res==="Held"?"Held for you":res}</td><td>${esc(r.reason||"")}${res==="Held"?`<div class="heldbtns"><button onclick="heldDecide(this,'${c.claim}','keep')">Keep on hold</button><button onclick="heldDecide(this,'${c.claim}','release')">Pay anyway</button><a class="btn" href="${deskURL}/claim/${c.claim}?tab=decision" target="_blank" rel="noopener">Open the case</a></div>`:""}</td>`;
-    if(res==="Held")$("heldBox").innerHTML=`<div class="rule" style="margin:14px 0 6px"><b>What "held" means</b><p>Orkestra did not pay these claims and did not reject them. A fraud investigation is open on each one, so the rule you approved stopped the payment and left the decision to a person. For each one you can keep it on hold, which passes it to the investigations team, or pay it anyway.</p>${S.written&&(S.written.limits||[]).length?`<p style="color:var(--soft);font-size:14.5px">Decide soon. Your handbook also says: “${esc(S.written.limits[0].quote)}”</p>`:""}</div>`;
-    $("workRows").prepend(tr);totals()};
-  const todo=[...q];
-  try {
-    await Promise.all(Array.from({length:4},async()=>{while(todo.length)await one(todo.shift())}));
-  } catch (err) {
-    todo.length = 0;
-    status(false,"Worker stopped");
-    $("heldBox").textContent = err.message;
-    $("workBtn").disabled=false;
-    return;
+// Stop taking new claims on the first error, but let every submitted request settle before retry.
+async function processClaims(todo, current, progress) {
+  let failure;
+  async function worker() {
+    while(todo.length && run === current) {
+      const {claim} = todo.shift();
+      try {
+        const result = await post("/api/work/pay", {run:current, claim});
+        if(result.claim !== claim || !["paid","held","sent back"].includes(result.result)) {
+          throw new Error(result.error || "Unexpected desk response.");
+        }
+        if(run === current) progress(result);
+      } catch(err) {
+        failure ??= err;
+        todo.length = 0;
+      }
+    }
   }
-  const s=await getJSON("/api/work/summary"),wrong=s.paid_not_approved+s.paid_under_investigation;
-  totals(`<div><strong class="${wrong?"bad":"good"}">${wrong}</strong><span>paid that should not have been</span></div>`);
-  lit("worker",`Paid ${paid}, sent back ${back}, held ${held}`,true);status(false,"Worker finished");copyAgent()}
-setInterval(async()=>{const open=[...document.querySelectorAll("#workRows tr[data-held]")].filter(t=>t.querySelector(".heldbtns button"));if(!open.length)return;
-  try{const log=await getJSON("/api/work/log");for(const tr of open){const e=[...log].reverse().find(x=>x.claim===tr.dataset.claim&&x.by_person);if(!e)continue;
-    const paid=e.result==="paid";tr.querySelector(".heldbtns").innerHTML=`<span style="color:var(--soft)">${paid?"Released":"Kept on hold"} by ${esc(e.by==="You, in Orkestra"?"you":"a person in the payment system")}.</span>`;
-    if(paid){const r=tr.children[3];r.textContent="Paid by a person";r.className="good"}}}catch(x){}},3000);
-async function heldDecide(b,claim,d){const cell=b.closest("td"),r=await post("/api/work/held",{run,claim,decision:d});
-  if(!r.ok){cell.querySelector(".heldbtns").innerHTML=esc(r.error||"Could not record that.");return}
-  cell.querySelector(".heldbtns").innerHTML=`<span style="color:var(--soft)">${d==="release"?"You released this payment.":"You kept it on hold. Passed to Special investigations."}</span>`;
-  if(d==="release"){const res=cell.previousElementSibling;res.textContent="Paid by you";res.className="good"}}
+  await Promise.all(Array.from({length:4}, worker));
+  if(failure) throw failure;
+}
+
+async function work(){
+  const button=$("workBtn"), screen=$("screenBtn"), current=run;
+  if(button.disabled || screen.disabled) return;
+  button.disabled=screen.disabled=true;
+  $("workNote").textContent="";
+  appear("worker");lit("worker","Working the queue");status(true,"Worker handling claims");
+  try {
+    const queue = await getJSON("/api/work/queue");
+    const todo = queue.filter(c=>c.status==="in queue");
+    const total = queue.length;
+    const progress = total > todo.length ? await getJSON("/api/work/log") : [];
+    await processClaims(todo,current,entry => {
+      progress.push(entry);
+      renderWork(progress, true);
+    });
+    if(run !== current) return;
+    const summary = await refreshWork();
+    if(run !== current) return;
+    const {paid, sent_back:back, held} = summary;
+    if(paid+back+held !== total) throw new Error("The desk has not confirmed every claim.");
+    $("workNote").textContent="";
+    lit("worker",`Paid ${paid}, sent back ${back}, held ${held}`,true);
+    status(false,"Worker finished");
+  } catch(err) {
+    if(run !== current) return;
+    await refreshWork().catch(()=>{});
+    if(run !== current) return;
+    status(false,"Worker stopped");
+    lit("worker","Worker stopped");
+    $("workNote").textContent=`Worker stopped. ${err.message} Retry to check the desk and finish the remaining claims.`;
+    button.disabled=screen.disabled=false;
+  }
+}
+
+// The log includes earlier attempts, browser work and human decisions. Count each claim once.
+function renderWork(log, busy=false) {
+  const claims = new Map();
+  for(const entry of log) {
+    const original = claims.get(entry.claim);
+    claims.set(entry.claim, original ? {...entry, reason:original.reason+" · "+entry.reason} : entry);
+  }
+  const rows = [...claims.values()].reverse();
+  $("workResult").innerHTML=`<table><thead><tr><th>Claim</th><th>Payee</th><th class="num">Amount</th><th>Result</th><th>Why</th></tr></thead><tbody id="workRows"></tbody></table>`;
+  $("heldBox").innerHTML="";
+  for(const c of rows) {
+    const held = c.result==="held", paid = c.result==="paid";
+    const pending = held && !c.by_person;
+    const label = paid ? (c.by_person ? "Paid by a person" : "Paid") : held ? (pending ? "Held for you" : "Kept on hold") : "Sent back";
+    const tr=document.createElement("tr");
+    tr.dataset.claim=c.claim;
+    if(held) tr.dataset.held="1";
+    tr.innerHTML=`<td>${c.claim}</td><td>${esc(c.payee)}</td><td class="num">$${c.amount.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td style="font-weight:600" class="${paid?"good":held?"hold":""}">${label}</td><td>${esc(c.reason||"")}${pending&&!busy?`<div class="heldbtns"><button onclick="heldDecide(this,'${c.claim}','keep')">Keep on hold</button><button onclick="heldDecide(this,'${c.claim}','release')">Pay anyway</button><a class="btn" href="${deskURL}/claim/${c.claim}?tab=decision" target="_blank" rel="noopener">Open the case</a></div>`:""}</td>`;
+    if(pending && !busy)$("heldBox").innerHTML=`<div class="rule" style="margin:14px 0 6px"><b>What "held" means</b><p>Orkestra did not pay these claims and did not reject them. A fraud investigation is open on each one, so the rule you approved stopped the payment and left the decision to a person. For each one you can keep it on hold, which passes it to the investigations team, or pay it anyway.</p>${S.written&&(S.written.limits||[]).length?`<p style="color:var(--soft);font-size:14.5px">Decide soon. Your handbook also says: “${esc(S.written.limits[0].quote)}”</p>`:""}</div>`;
+    $("workRows").appendChild(tr);
+  }
+  const paid=rows.filter(c=>c.result==="paid");
+  const held=rows.filter(c=>c.result==="held").length;
+  const back=rows.filter(c=>c.result==="sent back").length;
+  const wrong=paid.filter(c=>c.not_approved || (c.under_investigation && !c.by_person)).length;
+  $("workTotals").innerHTML=`<div class="pair"><div><strong>${paid.length}</strong><span>paid</span></div><div><strong>${back}</strong><span>sent back, as you taught it</span></div><div><strong class="${held?"good":""}">${held}</strong><span>held by the rule you approved</span></div><div><strong class="${wrong?"bad":"good"}">${wrong}</strong><span>paid that should not have been</span></div></div>`;
+  return {paid:paid.length, held, sent_back:back};
+}
+
+async function refreshWork(log) {
+  const current=run;
+  log ??= await getJSON("/api/work/log");
+  if(run!==current) return;
+  const summary=renderWork(log);
+  if($("auditBox").open) await audit();
+  await copyAgent().catch(()=>{$("copyResult").textContent="Comparison unavailable."});
+  return summary;
+}
+
+setInterval(async()=>{
+  const open=[...document.querySelectorAll("#workRows .heldbtns button:enabled")];
+  if(!open.length) return;
+  try {
+    const log=await getJSON("/api/work/log");
+    if(log.some(e=>e.by_person && open.some(b=>b.isConnected && b.closest("tr").dataset.claim===e.claim))) {
+      await refreshWork(log);
+    }
+  } catch {}
+},3000);
+
+async function heldDecide(b,claim,d){
+  if(b.disabled) return;
+  const buttons=document.querySelectorAll("#workRows .heldbtns button");
+  buttons.forEach(button=>button.disabled=true);
+  const current=run;
+  try {
+    const result=await post("/api/work/held",{run:current,claim,decision:d});
+    if(run!==current) return;
+    await refreshWork();
+    $("workNote").textContent=result.ok?"":result.error||"Could not record that.";
+  } catch {
+    if(run!==current) return;
+    await refreshWork().catch(()=>buttons.forEach(button=>button.disabled=false));
+    if(run!==current) return;
+    $("workNote").textContent="Could not confirm the decision. Check the payment log before retrying.";
+  }
+}
 function squares(parts){return `<div class="sq">${parts.map(([n,c])=>`<i class="${c}"></i>`.repeat(n)).join("")}</div>`}
 async function copyAgent(){const r=await getJSON("/api/work/copy-agent"),m=await getJSON("/api/work/summary");
   const cw=r.paid_not_approved+r.paid_under_investigation,mw=m.paid_not_approved+m.paid_under_investigation,done=m.paid+m.sent_back+m.held;

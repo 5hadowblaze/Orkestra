@@ -16,9 +16,29 @@ function pip(group,i,cls){const p=$("pips-"+group);if(p&&p.children[i])p.childre
 function resetRun(){S={flagged:0,total:0,round:0,best:null,guesses:{},rows:[],roundCases:0,roundWon:0,n:0,rule:"",bt:null,question:null};answerState=null;seen=0;
   build();$("story").innerHTML="";$("storyAsk").innerHTML="";$("guessRows").innerHTML="";$("logRows").innerHTML="";$("workBody").innerHTML=""}
 
-async function startRun(){$("runBtn").disabled=true;$("runNote").innerHTML="";
-  const r=await post("/api/run",{rules_url:($("rulesUrl")||{}).value||""});if(!r.ok){$("runBtn").disabled=false;$("runNote").innerHTML=`<div class="note warn">${esc(r.error)}</div>`;return}
-  run=r.run;showAgentMode(r.model);resetRun();watching=true;go("check");status(true,"Agents working");
+let starting=false;
+async function startRun({scripted=false}={}){
+  const button=$("runBtn");
+  if(starting)return;
+  starting=true;
+  button.disabled=true;
+  $("runNote").innerHTML="";
+  let r;
+  try {
+    r=await post("/api/run",{rules_url:($("rulesUrl")||{}).value||"",scripted});
+  } catch {
+    r={ok:false,error:"Could not confirm the check started. Check your connection and retry."};
+  }
+  starting=false;
+  if(!r.ok){
+    button.disabled=false;
+    $("runNote").innerHTML=`<div class="note warn">${esc(r.error)}</div>`;
+    if($("retryCheck"))go("learned");
+    return;
+  }
+  run=r.run;showAgentMode(r.model);resetRun();watching=true;live=true;Q=[];
+  checkModel=r.model;
+  go("check");status(true,"Agents working");
   appear("conductor");lit("conductor","Starting");
   if(preview)tell("<strong>Local preview</strong> · Simulated events for UI testing.");
   else if(r.model!=="live")tell("<strong>Note:</strong> the detectives are using scripted replies. Live work requires Gemini or a custom model.")}
@@ -28,10 +48,11 @@ function apply(e){
   if(e.kind==="written"&&e.via&&!e.same?.length)e={...e,text:"No matching passage was verified."};
   const tr=document.createElement("tr");tr.innerHTML=`<td>${e.t.toFixed(1)}s</td><td>${esc(cap(e.agent))}</td><td>${esc(e.text)}</td>`;$("logRows").appendChild(tr);
   const d=+(e.agent.match(/^detective (\d)/)||[])[1];
-  if(e.kind==="error"){lit("conductor","Stopped");tell(`<strong>Conductor</strong> stopped the run.`,esc(e.text))}
+  if(e.kind==="error"){S.stopReason=e.text;lit("conductor","Stopped");tell(`<strong>Conductor</strong> stopped the run.`,esc(e.text))}
   if(e.kind==="steps"){lit("watcher",`Handed over ${e.steps.length} steps`,true);wire("expert","watcher");wire("watcher","conductor");
     tell(`<strong>Watcher</strong> handed the conductor the ${e.steps.length} steps it learned from your recording.`)}
   if(e.agent==="conductor"&&e.kind==="decision"){const r=e.text.match(/^Round (\d+)/);
+    if(/^(No usable guess|No guess caught|Nothing was flagged)/.test(e.text))S.stopReason=e.text;
     if(/^Before doing/.test(e.text)){lit("conductor","Test it on history first");wire("conductor","explorer");tell(`<strong>Conductor</strong> decided: before doing this job for real, test it on the company's past records.`)}
     else if(r){S.round=+r[1];lit("conductor",`Asked the detectives, round ${r[1]}`);wire("conductor","detectives");for(let i=0;i<5;i++)pip("detectives",i,"think");$("st-detectives").textContent="Thinking";
       S.roundLi=tell(`<strong>Conductor</strong> asked five detectives the same question: what do the ${S.flagged} flagged records have in common?`+(S.round>1?` This is round ${S.round}, and they can see each other's scores.`:""),"Waiting for their guesses.")}
@@ -47,7 +68,7 @@ function apply(e){
     tell(`<strong>Scoring code</strong> checked the job as you taught it: an agent that copies it would repeat all ${S.flagged} flagged records.`)}
   if(d&&e.kind==="guess"){appear("detectives");S.guesses[d]={d,round:S.round,why:e.why||e.text,condition:e.condition};pip("detectives",d-1,"ok")}
   if(d&&["late","rejected","repeat"].includes(e.kind)){pip("detectives",d-1,"out");
-    S.rows.push({round:S.round,d,why:{late:"Too slow, left out of this round",rejected:"Guess refused: it tried to look at the answer",repeat:"Repeated an earlier guess, skipped"}[e.kind],stopped:null});guesses()}
+    S.rows.push({round:S.round,d,why:{late:"Too slow, left out of this round",rejected:"No usable reply",repeat:"Repeated an earlier guess, skipped"}[e.kind],stopped:null});guesses()}
   if(e.kind==="score"){
     const k=+(e.by.match(/\d/)||[])[0],g=S.guesses[k];if(!g)return;
     lit("scoring",`Checked Detective ${k}'s guess`);wire("detectives","scoring");wire("scoring","records");
@@ -135,13 +156,37 @@ function guesses(){
     const v=g.stopped===null?"Not tested":g===S.best?(S.rule?"Chosen":"Leading"):g.stopped===0?"Caught nothing":"Scored";
     const label=g.d?`Detective ${g.d}${g.round>1?" (round "+g.round+")":""}`:"Combined guess";
     return `<tr><td>${label}</td><td>${esc(cap(g.why))}</td><td class="num">${g.stopped===null?"":g.stopped+" of "+S.flagged}</td><td class="num">${g.stopped===null?"":g.wrong.toLocaleString()}</td><td style="font-weight:500" class="${v==="Chosen"?"good":""}">${v}</td></tr>`}).join("")}
-async function poll(){if(!watching)return;try{
-  const r=await getJSON("/api/board?since="+seen);if(r.run!==run)return;
-  updateRunMode(r);
-  if(r.entries.length){Q.push(...r.entries);seen+=r.entries.length}
-  live=r.running;
-}catch(x){}}
-let Q=[],live=false;
-setInterval(()=>{if(Q.length){apply(Q.shift());if(Q.length||live)status(true,"Agents running")}
-  else if(!live&&seen>0&&watching){status(false,S.question&&!S.answered?"Waiting for your answer":"Agents finished");document.querySelectorAll(".pips i.think").forEach(p=>p.className="out")}},900);
+let Q=[],live=false,checkModel=null;
+function offerRetry(){
+  const canUseScript=checkModel==="live"&&!preview;
+  watching=false;
+  status(false,"Check stopped");
+  $("runBtn").disabled=false;
+  $("storyAsk").innerHTML=`<div role="status" class="note warn">${esc(S.stopReason||"The check ended without a rule to review.")}</div>
+    <div class="actions"><button class="primary" id="retryCheck">Retry check</button>
+    ${canUseScript?'<button id="scriptedCheck">Retry with scripted replies</button>':""}</div>`;
+  $("retryCheck").onclick=()=>startRun({scripted:checkModel==="scripted"});
+  if(canUseScript)$("scriptedCheck").onclick=()=>startRun({scripted:true});
+}
+async function poll(){
+  if(!watching)return;
+  const offset=seen;
+  try{
+    const r=await getJSON("/api/board?since="+offset);
+    if(!watching||r.run!==run||offset!==seen)return;
+    updateRunMode(r);
+    if(r.entries.length){Q.push(...r.entries);seen+=r.entries.length}
+    live=r.running;
+  }catch{
+    if(watching&&live)status(true,"Reconnecting to the check…");
+  }
+}
+setInterval(()=>{
+  if(Q.length){apply(Q.shift());if(Q.length||live)status(true,"Agents running")}
+  else if(!live&&watching){
+    if(!S.question)offerRetry();
+    else status(false,!S.answered?"Waiting for your answer":"Agents finished");
+    document.querySelectorAll(".pips i.think").forEach(p=>p.className="out")
+  }
+},900);
 setInterval(poll,600);addEventListener("resize",wires);document.fonts&&document.fonts.ready.then(wires);

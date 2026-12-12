@@ -186,3 +186,33 @@ def test_reader_keeps_only_quotes_that_are_really_on_the_page(monkeypatch):
     monkeypatch.setattr(reader, "fetch", lambda url: ("## Standard\n\n- **No payment.** Indemnity is not released while an SIU referral is open.", "a test"))
     out = reader.read("http://x", "hold it", Fake())
     assert [q["heading"] for q in out["same"]] == ["Standard"] and out["dropped"] == 1
+
+
+def test_hold_requires_one_explicit_person_decision():
+    client.post("/api/gate", json={"on": True})
+    claim = BAD[0]
+    held = pay(claim, "worker")
+    assert not client.post("/api/held-decision", json={"claim": claim, "decision": "typo"}).json()["ok"]
+    assert pay(claim, "retry")["result"] == "already held"
+    assert send_back(claim, "retry", "reason")["result"] == "already held"
+    assert state["log"] == [held]
+    keep = client.post("/api/held-decision", json={"claim": claim, "decision": "keep"}).json()
+    assert keep["ok"] and keep["by_person"]
+    for decision in ("keep", "release"):
+        assert not client.post("/api/held-decision", json={"claim": claim, "decision": decision}).json()["ok"]
+    assert len(state["log"]) == 2
+    assert state["log"][-1]["result"] == "held"
+    assert client.get("/api/summary").json()["paid"] == 0
+
+
+def test_release_preserves_the_initial_hold_in_the_audit():
+    client.post("/api/gate", json={"on": True})
+    pay(BAD[0], "worker")
+    body = {"claim": BAD[0], "decision": "release", "by": "A clerk"}
+    assert client.post("/api/held-decision", json=body).json()["ok"]
+    assert not client.post("/api/held-decision", json=body).json()["ok"]
+    log = client.get("/api/log").json()
+    assert [(e["result"], e["by"]) for e in log] == [("held", "worker"), ("paid", "A clerk")]
+    assert "SIU-" in log[0]["reason"]
+    summary = client.get("/api/summary").json()
+    assert (summary["paid"], summary["held"], summary["paid_under_investigation"]) == (1, 0, 0)
