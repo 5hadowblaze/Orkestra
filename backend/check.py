@@ -127,12 +127,31 @@ def _rules_url(url) -> str | None:
 @router.post("/api/run")
 def api_run(body: dict | None = None):
     with lock:
-        if not flow["confirmed"] or not flow["learned"]:
+        body = body or {}
+        direct = body.get("saved_sample") is True
+        if not flow["learned"] or (not direct and not flow["confirmed"]):
             return {"ok": False, "error": "Confirm the steps before starting a run."}
         learned = flow["learned"]
-        body = body or {}
         if "walkthrough_id" in body and body["walkthrough_id"] != learned.get("walkthrough_id"):
             return {"ok": False, "error": "The walkthrough changed. Review the current steps before starting."}
+        # A recognised clip selects the bundled procedure. Its inferred steps
+        # remain unapproved and never reach either the agents or the worker.
+        sample_for = None
+        if direct:
+            sample_for = body.get("walkthrough_id")
+            if (PREVIEW or not sample_for or flow.get("pending_walkthrough")
+                    or set(body) != {"walkthrough_id", "saved_sample"}):
+                return {"ok": False, "error": "Analyse the current Harbourline recording again."}
+            if board.get("sample_for") == sample_for:
+                if board.get("reset_pending"):
+                    return {"ok": False, "pending": True}
+                if board.get("reset_error"):
+                    return {"ok": False, "error": board["reset_error"]}
+                return {"ok": True, "run": board["run"], "model": board["sample_model"], "sample": learned}
+            if (learned.get("origin") not in ("recording", "upload")
+                    or learned.get("target") != CLAIMS_ADAPTER or flow.get("approval_id") or flow["confirmed"]):
+                return {"ok": False, "error": "This walkthrough cannot start the Harbourline check."}
+            learned = dict(runtime.saved_walkthrough(), walkthrough_id=sample_for)
         approval, batches = None, None
         if learned.get("origin") == "sample":
             if "adapter" in body or "approval_id" in body or "approved_steps" in body:
@@ -174,7 +193,10 @@ def api_run(body: dict | None = None):
         procedure = {"rules_url": _rules_url(body.get("rules_url")),
                      "job": job[0].upper() + job[1:], "company": "insurance_claims", "record": "ClaimPayment",
                      "date": "issued_date", "steps": list(learned["steps"])}
-        board.update(run=board["run"] + 1, entries=[], running=True,
+        model = "live" if live else "scripted"
+        if direct:
+            flow.update(learned=learned, step_indices=[], claim_groups={}, review_frames=None)
+        board.update(run=board["run"] + 1, entries=[], running=True, sample_for=sample_for, sample_model=model,
                      approval_id=approval, batches=batches, next_batch=0, assigned_claim=None, recorded_holds=[],
                      approved_steps=tuple(learned["steps"]) if approval else None,
                      reset_pending=True, reset_error=None)
@@ -197,7 +219,7 @@ def api_run(body: dict | None = None):
             _run_orchestra(procedure, live)
 
     threading.Thread(target=investigate, daemon=True).start()
-    return {"ok": True, "run": board["run"], "model": "live" if live else "scripted"}
+    return {"ok": True, "run": board["run"], "model": model, **({"sample": learned} if direct else {})}
 
 
 @router.get("/api/board")

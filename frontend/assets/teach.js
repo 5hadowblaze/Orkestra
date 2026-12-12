@@ -1,4 +1,4 @@
-/* A capture or upload stays local until Analyse. Saved steps load only on a sample request. */
+/* A capture or upload stays local until Analyse. Only recognised Harbourline clips start the saved check. */
 let clip=null,walkthroughRevision=0;
 function note(html,warn){
   $("teachNote").innerHTML=html?`<div class="note${warn?" warn":""}">${html}</div>`:"";
@@ -318,6 +318,13 @@ async function loadWalkthrough(recording,owner){
   }
   const video=owner?.video;
   if(owner)discardClip();
+  const {origin,target,walkthrough_id}=r.learned;
+  if(!preview&&recording&&origin===recording.origin&&["upload","recording"].includes(origin)&&
+     target==="harbourline_claims"&&walkthrough_id){
+    learned={origin:"sample",walkthrough_id};
+    window.jobName=$("crumb").textContent="Harbourline claims check";
+    return startRun({saved:true});
+  }
   show(r.learned,recording ? recording.origin||"recording" : "sample");
   if(video)loadStepFrames(video,recording.frame_timestamps_ms,r.learned);
 }

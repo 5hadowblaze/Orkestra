@@ -279,7 +279,8 @@ def test_recording_review(browser):
 
 
 @pytest.mark.parametrize("origin", ["recording", "upload"])
-def test_approved_harbourline_handoff(browser, origin):
+@pytest.mark.parametrize("direct", [True, False])
+def test_harbourline_handoff(browser, origin, direct):
     page = browser.new_page(service_workers="block", reduced_motion="reduce",
                             viewport={"width": 390 if origin == "upload" else 1366, "height": 844})
     page.set_default_timeout(5000)
@@ -299,6 +300,9 @@ def test_approved_harbourline_handoff(browser, origin):
             return route.fulfill(path=ROOT / url.path.lstrip("/"))
         if route.request.method == "POST":
             writes.append(url.path)
+        if url.path == "/api/recording":
+            return route.fulfill(json={"ok": True, "learned": {"steps": ["Review an unclear action"],
+                                      "origin": origin, "target": "harbourline_claims", "walkthrough_id": "desk1"}})
         if url.path == "/api/confirm-steps":
             confirms.append(route.request.post_data_json)
             valid = len(confirms) > 1
@@ -322,6 +326,25 @@ def test_approved_harbourline_handoff(browser, origin):
 
     page.route("**/*", respond)
     page.goto("https://offline.invalid/app")
+    if direct:
+        with page.expect_request("**/api/run"):
+            page.evaluate("origin=>{void loadWalkthrough({origin,frames:['fixture']})}", origin)
+        page.wait_for_selector("#p-check")
+        assert not page.locator("#okBtn,#runBtn,#useClaimsDemo").count()
+        assert starts[0].request.post_data_json == {"walkthrough_id": "desk1", "saved_sample": True}
+        assert writes == ["/api/recording", "/api/run"]
+        starts[0].fulfill(json={"ok": True, "run": 8, "model": "scripted", "sample": {
+            "origin": "sample", "walkthrough_id": "desk1", "steps": ["Saved example"]}})
+        page.locator('#storyAsk button[onclick^="answer("]').last.wait_for()
+        assert "Saved sample walkthrough" in page.inner_text("#storyAsk")
+        assert "Scripted mode" in page.inner_text("#modeBar")
+        assert not page.is_visible("#approvedPlan")
+        page.locator('#storyAsk button[onclick^="answer("]').last.click()
+        page.locator('#storyAsk button[onclick="toWork()"]').click()
+        assert page.is_visible("#workBtn") and "saved Harbourline steps" in page.inner_text("#workBody")
+        assert writes == ["/api/recording", "/api/run", "/api/answer"] and not errors
+        page.close()
+        return
     page.evaluate("""origin=>show({origin,walkthrough_id:"desk1",target:"harbourline_claims",
       job:"Process a claim payment",steps:["Open the queue.","Unrelated action.","Check details."]},origin)""", origin)
     assert "resets the fictional queue" in page.inner_text("#runScope")
