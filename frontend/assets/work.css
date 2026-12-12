@@ -10,3 +10,5 @@ html[data-preview="1"] :is(#screenBtn, #voiceBtn) { display:none }
     animation:arrive 200ms var(--glide);
   }
 }
+
+#phoneOption audio { display:block; max-width:100%; margin-top:6px }

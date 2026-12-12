@@ -44,6 +44,10 @@ async function offerCall(currentRun) {
   try {
     const q = await getJSON("/api/question");
     if (run !== currentRun || answerState || !box.isConnected) return;
+    if (q.run === currentRun && q.waiting && q.audio_token) {
+      offerPolyAudio(box, currentRun, q.audio_token);
+      return;
+    }
     if (q.run !== currentRun || !q.waiting || !q.call_token) {
       box.textContent = fallback;
       return;
@@ -67,6 +71,45 @@ async function offerCall(currentRun) {
     box.textContent = fallback;
   }
 }
+function offerPolyAudio(box, currentRun, token) {
+  const button = document.createElement("button");
+  const active = () => box.isConnected && currentRun === run && !answerState && !S.answering;
+  button.textContent = "Hear the check with PolyAI";
+  button.onclick = async () => {
+    if (button.disabled || !active()) return;
+    if (!window.confirm("Send the fictional hold rule and backtest counts to PolyAI for one spoken explanation? This uses credits. No microphone or phone call.")) return;
+    button.disabled = true;
+    box.textContent = "PolyAI is preparing the explanation…";
+    try {
+      const response = await fetch("/api/question/audio", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({run: currentRun, audio_token: token, consent: true}),
+        signal: AbortSignal.timeout(45000)
+      });
+      if (!response.ok || response.headers.get("content-type") !== "audio/wav") throw Error();
+      const clip = await response.blob();
+      if (!active()) return;
+      const player = document.createElement("audio");
+      player.controls = true;
+      player.setAttribute("aria-label", "PolyAI explanation of the investigation hold");
+      const url = URL.createObjectURL(clip);
+      player.onloadeddata = () => URL.revokeObjectURL(url);
+      player.onerror = () => {
+        URL.revokeObjectURL(url);
+        box.textContent = "Could not play the explanation. Decide on screen.";
+      };
+      box.textContent = "PolyAI · Decide on screen";
+      box.appendChild(player);
+      player.src = url;
+      // If autoplay is blocked, the native play button is still available.
+      await player.play().catch(() => {});
+    } catch {
+      if (active()) box.textContent = "PolyAI audio unavailable. You can still decide on screen.";
+    }
+  };
+  box.appendChild(button);
+}
+
 function askAloud(){const b=$("voiceBtn"),SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!window.speechSynthesis||!SR){b.textContent="This browser cannot talk";return}
   const h=document.querySelector("#storyAsk h2"),bt=S.bt||{};
@@ -87,6 +130,7 @@ async function answer(d){
   if(answerState || S.answering) return;
   const current = run;
   S.answering = true;
+  $("phoneOption")?.querySelector?.("audio")?.pause();
   const buttons = $("storyAsk").querySelectorAll("button");
   buttons.forEach(button => button.disabled = true);
   try {

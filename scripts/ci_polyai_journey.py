@@ -3,6 +3,7 @@ import io
 import json
 import os
 import secrets
+import wave
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
@@ -56,9 +57,19 @@ def rehearse(browser, client, runtime, case, approve):
             assert os.environ[name] not in response.text
         route.fulfill(status=response.status_code, headers=dict(response.headers), body=response.content)
 
+    def speak(script):
+        if case == "audio-failure":
+            raise TimeoutError()
+        assert case == "audio" and "investigation" in script
+        data = io.BytesIO()
+        with wave.open(data, "wb") as wav:
+            wav.setparams((1, 2, 24000, 0, "NONE", "NONE"))
+            wav.writeframes(bytes(48000))
+        return data.getvalue()
+
     page.route("**/*", route_request)
     page.set_default_timeout(6000)
-    with patch.object(runtime, "desk", desk), patch("urllib.request.OpenerDirector.open", side_effect=provider):
+    with patch("backend.polyai_voice.speak", speak), patch.object(runtime, "desk", desk), patch("urllib.request.OpenerDirector.open", side_effect=provider):
         page.goto(ORIGIN + "/app")
         expect(page.locator('[data-preview="0"]')).to_have_count(1)
         page.get_by_role("button", name="Try now").click()
@@ -67,7 +78,21 @@ def rehearse(browser, client, runtime, case, approve):
         page.locator("#runBtn").click()
         box = page.locator("#phoneOption")
         button = box.get_by_role("button")
-        if case in {"disabled", "scripted"}:
+        if case.startswith("audio"):
+            expect(button).to_contain_text("PolyAI")
+            page.once("dialog", lambda dialog: dialog.dismiss())
+            button.click()
+            expect(button).to_be_enabled()
+            page.once("dialog", lambda dialog: dialog.accept())
+            button.click()
+            if case == "audio":
+                player = box.locator("audio")
+                expect(player).to_be_visible()
+                page.wait_for_function('document.querySelector("#phoneOption audio")?.readyState >= 2')
+            else:
+                expect(box).to_contain_text("audio unavailable")
+            assert not submissions and not calls
+        elif case in {"disabled", "scripted"}:
             expect(box).to_contain_text("unavailable")
             expect(button).to_have_count(0)
             assert not submissions
@@ -92,7 +117,7 @@ def rehearse(browser, client, runtime, case, approve):
         assert runtime.flow["answer"] is None and not gates
         name = "Approve the rule" if approve else "Keep the job as taught"
         page.get_by_role("button", name=name).click()
-        expect(page.get_by_role("button", name="Put it to work")).to_be_visible()
+        expect(page.locator("#storyAsk").get_by_role("button", name="Put it to work")).to_be_visible()
         assert gates == [approve] and not errors
         assert len(calls) == int(case in {"queued", "timeout"})
         if calls:
@@ -120,9 +145,11 @@ def main():
         client.headers["Authorization"] = "Bearer " + os.environ["DEMO_PASSWORD"]
         assert client.post(CALL, json={}, headers={"Origin": "https://other.invalid"}).status_code == 403
         browser = playwright.chromium.launch()
-        for case in ("queued", "timeout", "stale", "disconnect", "scripted", "disabled"):
+        for case in ("queued", "timeout", "stale", "disconnect", "scripted", "audio", "audio-failure", "disabled"):
+            if case.startswith("audio"):
+                os.environ.pop("POLY_CALLS_ENABLED", None)
             if case == "disabled":
-                os.environ.pop("POLY_CALLS_ENABLED")
+                os.environ.pop("POLY_REGION")
             with patch.dict(os.environ, ORKESTRA_MODEL_URL="" if case == "scripted" else ORIGIN):
                 rehearse(browser, client, runtime, case, case in {"queued", "stale"})
         browser.close()

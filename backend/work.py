@@ -3,10 +3,10 @@ import threading
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from orkestra import activity
 
-from . import polyai, runtime
+from . import polyai, polyai_voice, runtime
 from .check import lock as run_lock
 from .runtime import PREVIEW, DESK_URL, board, flow, _key
 
@@ -27,11 +27,35 @@ def api_question(request: Request):
     waiting = bool(q) and flow["answer"] is None and not board["running"] and flow["confirmed"]
     signed_in = getattr(request.state, "demo_authenticated", False)
     token = q.get("call_token") if waiting and signed_in and polyai.configured() else None
-    return {"run": board["run"], "waiting": waiting, "job": q and q["job"],
+    audio = q.get("call_token") if waiting and signed_in and polyai_voice.available() else None
+    return {"audio_token": audio, "run": board["run"], "waiting": waiting, "job": q and q["job"],
             "question": q and q["spoken"], "if_yes": q and q["if_yes"], "call_token": token}
 
 
 _call_lock = threading.Lock()
+
+
+@router.post("/api/question/audio")
+def question_audio(body: dict, request: Request):
+    """In-app playback has no telephone, microphone or approval side effects."""
+    with run_lock:
+        q = flow["question"]
+        if (not getattr(request.state, "demo_authenticated", False) or not polyai_voice.available()
+                or not current_run(body) or flow["answer"] is not None
+                or set(body) != {"run", "consent", "audio_token"} or body["consent"] is not True
+                or not q.get("call_token") or body["audio_token"] != q["call_token"]):
+            return Response(status_code=409)
+        q.pop("call_token")
+        text = polyai_voice.script(board.get("entries", []))
+    try:
+        audio = polyai_voice.speak(text)
+    except Exception:
+        # No provider diagnostics, recordings or secrets in the response or logs.
+        return Response(status_code=502)
+    with run_lock:
+        if flow["question"] is not q or not current_run(body) or flow["answer"] is not None:
+            return Response(status_code=409)
+    return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 
 @router.post("/api/question/call")

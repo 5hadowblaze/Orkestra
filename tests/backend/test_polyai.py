@@ -133,3 +133,90 @@ def test_ambiguous_or_failed_response_never_retries(demo, monkeypatch, status, r
     assert app.post(PATH, json=BODY).json() == {"ok": False, "message": work.polyai.FALLBACK}
     assert not app.post(PATH, json=BODY).json()["ok"]
     assert len(requests) == 1 and work.flow["answer"] is None
+
+
+AUDIO = "/api/question/audio"
+PLAY = {"run": 3, "consent": True, "audio_token": "current"}
+
+
+def test_audio_consent_and_scope(demo, monkeypatch):
+    app, config, calls, work = demo
+    audio_requests = []
+    monkeypatch.setattr(work.polyai_voice, "speak", lambda text: audio_requests.append(text) or b"audio")
+    assert app.get("/api/question").json()["audio_token"] is None
+    assert app.post(AUDIO, json=PLAY).status_code == 409
+    monkeypatch.delenv("POLY_CALLS_ENABLED")
+    monkeypatch.delenv("POLY_DEMO_NUMBER")
+    work.board["entries"] = [{"kind": "backtest", "flagged": 4, "stopped": 3, "wrongly_blocked": 1}]
+    question = app.get("/api/question").json()
+    assert question["audio_token"] == "current" and question["call_token"] is None
+    assert app.post(AUDIO, json=PLAY, headers={"Authorization": ""}).status_code == 401
+    assert app.post(AUDIO, json=PLAY, headers={"Origin": "https://other.invalid"}).status_code == 403
+    for bad in ({"run": 2}, {"consent": 1}, {"audio_token": "old"}, {"prompt": "custom"}):
+        assert app.post(AUDIO, json={**PLAY, **bad}).status_code == 409
+    assert not audio_requests
+    result = app.post(AUDIO, json=PLAY)
+    assert result.content == b"audio" and result.headers["content-type"] == "audio/wav"
+    assert result.headers["cache-control"] == "no-store"
+    assert app.post(AUDIO, json=PLAY).status_code == 409
+    script, = audio_requests
+    assert "3 of 4" in script and "1 unflagged" in script
+    assert question["question"] not in script and config["POLY_API_KEY"] not in script
+    assert not calls and work.flow["answer"] is None
+
+
+def test_audio_failure_and_late_answer(demo, monkeypatch):
+    app, config, calls, work = demo
+    monkeypatch.setenv("POLY_CALLS_ENABLED", "0")
+    for key, val in (("POLY_REGION", "studio.invalid"), ("POLY_API_KEY", "missing")):
+        with monkeypatch.context() as m:
+            m.setenv(key, val)
+            assert app.get("/api/question").json()["audio_token"] is None
+            assert app.post(AUDIO, json=PLAY).status_code == 409
+    with monkeypatch.context() as m:
+        m.setattr(work.runtime, "PREVIEW", True)
+        assert app.post(AUDIO, json=PLAY).status_code == 409
+
+    def fail(text):
+        raise TimeoutError(config["POLY_API_KEY"])
+
+    monkeypatch.setattr(work.polyai_voice, "speak", fail)
+    result = app.post(AUDIO, json=PLAY)
+    assert result.status_code == 502 and not result.content
+    assert app.post(AUDIO, json=PLAY).status_code == 409
+    work.flow["question"]["call_token"] = "next"
+
+    def late(text):
+        work.flow["answer"] = {"decision": "no"}
+        return b"stale"
+
+    monkeypatch.setattr(work.polyai_voice, "speak", late)
+    assert app.post(AUDIO, json={**PLAY, "audio_token": "next"}).status_code == 409
+    assert not calls
+
+
+def test_dialog_audio_transport(monkeypatch):
+    import base64
+    import wave
+    from unittest.mock import Mock
+    from backend import polyai_voice
+
+    text = polyai_voice.script([])
+    samples = b"\x80\x01" * 24000
+    ws = Mock()
+
+    def turn(*events):
+        ws.recv.side_effect = [json.dumps(e) for e in (
+            {"type": "session.created"}, {"type": "session.updated"},
+            {"type": "response.output_audio_transcript.delta", "delta": text}, *events)]
+        return polyai_voice._turn(ws, text)
+
+    done = {"type": "response.done", "response": {"status": "completed"}}
+    delta = {"type": "response.output_audio.delta", "delta": base64.b64encode(samples).decode()}
+    with wave.open(BytesIO(turn(delta, done))) as wav:
+        assert wav.getframerate() == 24000 and wav.getnchannels() == 1 and wav.getsampwidth() == 2
+        assert wav.readframes(24000) == samples
+    for events in ((done,), ({"type": "error"},), (delta, {**done, "response": {"status": "failed"}}),
+                   ({**delta, "delta": "not base64"}, done)):
+        with pytest.raises(ValueError):
+            turn(*events)

@@ -71,6 +71,10 @@ This rehearsal uses **Staging preview** with a saved walkthrough, simulated inve
 
 The job verifies private reads, the desk's form policy, the displayed mode and the 24-claim queue through both services. It never submits a claim. The three services update in sequence. If a step fails, pause rehearsal and rerun with a newly verified current SHA after fixing the cause. For offline checks install `modal==1.7.0` in the preview environment and run `python -m scripts.ci_staging_preflight`.
 
+## In-app PolyAI explanation
+
+For a signed-in live review, set `POLY_API_KEY` and `POLY_REGION` in the private demo and leave `POLY_CALLS_ENABLED` unset or `0`. The Modal app includes `websocket-client==1.9.0`. **Hear the check with PolyAI** requests one [Dialog-RSN-1](https://docs.poly.ai/dialog-rsn-1/quickstart) spoken explanation after confirmation. Only the fixed Harbourline hold question and numeric backtest totals go to the service. It uses credits and requires Model API access. Playback needs no microphone or phone number. Replay the clip with the audio controls without another request. Decide on screen even if playback fails. Preview and scripted runs never request audio.
+
 ## Optional PolyAI question call
 
 The live decision page can request one explanatory call to a fixed team phone. The [Agents API](https://docs.poly.ai/api-reference/agents/endpoint/outbound-calls/trigger-outbound-call) must be enabled for your agent. Confirm outbound access, an assigned caller number, recipient consent and available credits with the team before enabling this. Use a workspace key with access to the chosen agent. A Model API key alone is insufficient.
