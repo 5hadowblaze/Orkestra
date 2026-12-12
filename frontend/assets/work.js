@@ -31,17 +31,17 @@ function decision(){const b=S.bt||{};
    <div><strong class="${b.wrong==="0"?"good":"bad"}">${b.wrong??"?"}</strong><span>of ${b.normal??"?"} normal ones wrongly held</span></div></div>`;
   const state=answerState?`<div class="banner ${answerState==="yes"?"yes":"no"}">${answerState==="yes"?"Approved. The demo hold is on.":"Declined. The demo hold is off."}</div>`:"";
   $("storyAsk").innerHTML=`<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:16px">${ask}${state}
-    <div class="actions" style="margin-top:8px">${answerState?'<button class="primary" onclick="toWork()">Put it to work</button>':`<button class="primary" onclick="answer('yes')">Approve the rule</button><button onclick="answer('no')">${sample?"Keep the job as taught":"Leave the hold off"}</button><button class="text" id="voiceBtn" onclick="askAloud()">Ask me out loud</button>`}</div><div id="phoneOption" role="status"></div></div>`;
+    <div class="actions" style="margin-top:8px">${answerState?'<button class="primary" onclick="toWork()">Put it to work</button>':`<button class="primary" onclick="answer('yes')">Approve the rule</button><button onclick="answer('no')">${sample?"Keep the job as taught":"Leave the hold off"}</button><button class="text" id="voiceBtn" onclick="offerCall(run, true)">Show call</button>`}</div><div id="phoneOption" role="status"></div></div>`;
   // Answering redraws the question. Only the receipt is new.
   if(answerState) globalThis.deskMotion?.enter($("storyAsk").querySelector(".banner"));
   else globalThis.deskMotion?.enter($("storyAsk"),0,12,280);
   if (!answerState && S.question) offerCall(run);
 }
 
-async function offerCall(currentRun, readAloud = false) {
+async function offerCall(currentRun, reopen = false) {
   const box = $("phoneOption");
   const local = typeof preview !== "undefined" && preview;
-  const fallback = local ? "" : "PolyAI calling is unavailable. You can still decide on screen.";
+  if (run !== currentRun || answerState || S.answering) return;
   try {
     const q = await getJSON("/api/question");
     if (run !== currentRun || answerState || !box.isConnected) return;
@@ -67,43 +67,17 @@ async function offerCall(currentRun, readAloud = false) {
         return latest.run === currentRun && latest.waiting === true &&
           latest.question === q.question && latest.voice_context === context;
       };
-      globalThis.OrkestraClarification.show({run:currentRun, question, isCurrent, answer, readAloud,
+      box.textContent = "";
+      globalThis.OrkestraClarification.show({run:currentRun, question, isCurrent, answer, reopen,
         verifyWaiting:matched && !local ? verifyWaiting : null});
-    } else if (readAloud) {
-      $("voiceBtn").textContent = "Question unavailable. Choose on screen.";
-    }
-    if (readAloud) return;
-    if (!waiting || !q.call_token || local) {
-      box.textContent = fallback;
       return;
     }
-    const button = document.createElement("button");
-    button.textContent = "Call the team phone with PolyAI";
-    button.onclick = async () => {
-      if (button.disabled || run !== currentRun || answerState || !box.isConnected) return;
-      globalThis.OrkestraClarification?.close();
-      if (!window.confirm("Place one real call to the configured team phone? Confirm the recipient has agreed. This sends the question to PolyAI and may use credits. You will still decide on screen.")) return;
-      button.disabled = true;
-      button.textContent = "Requesting call…";
-      try {
-        const result = await post("/api/question/call", {run: currentRun, consent: true, call_token: q.call_token});
-        box.textContent = result.message || fallback;
-      } catch {
-        box.textContent = "Call status unknown. Decide on screen. No automatic retry.";
-      }
-    };
-    box.appendChild(button);
   } catch {
-    if (readAloud) {
-      if (run === currentRun && box.isConnected) $("voiceBtn").textContent = "Read the question on screen";
-      return;
-    }
-    box.textContent = fallback;
+    // Keep manual choices usable if the current question cannot be verified.
   }
-}
-// A replay alone never authorises microphone access.
-function askAloud(){
-  if (!answerState && !S.answering) offerCall(run, true);
+  if (run === currentRun && box.isConnected && !answerState) {
+    box.textContent = "Call unavailable. Choose on screen.";
+  }
 }
 
 async function answer(d, spoken = false){
