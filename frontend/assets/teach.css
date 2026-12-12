@@ -21,3 +21,12 @@ html[data-preview="1"] .micOption { display:none }
 html[data-preview="1"] :is(#recBtn, #savedBtn, .rulelink) { display:none }
 #p-learned .transcript { margin-block: 12px; color: var(--soft) }
 #p-learned .transcript summary { cursor:pointer; font-weight:500; color:var(--ink) }
+.regulations { font-size:14px; overflow-wrap:anywhere }
+.regulations summary { font-weight:500; color:var(--ink) }
+.regulations p { line-height:1.5; margin:10px 0 }
+.regulations .actions { margin-top:12px; gap:10px }
+.regulations select { max-width:100%; font:inherit; padding:9px; border:1px solid var(--line); border-radius:8px; background:white }
+.regulations a { color:var(--play); text-decoration:underline }
+#regulationResults { margin-top:12px }
+.regulations .regulationCopy { color:var(--soft) }
+.regulations .regulationCopy a { font-weight:600 }
