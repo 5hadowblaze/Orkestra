@@ -83,7 +83,7 @@ async function startRun(options={}){
   checkModel=r.model;
   go("check");status(true,"Agents working");
   appear("conductor");lit("conductor","Starting");
-  if(preview)tell("<strong>Local preview</strong> · Simulated events for UI testing.");
+  if(preview)tell("<strong>Preview</strong> · Simulated events for UI testing.");
   else if(r.model!=="live")tell("<strong>Note:</strong> the detectives are using scripted replies. Live work requires Gemini or a custom model.")}
 
 // The event stream also serves the general-purpose agents. Keep the original

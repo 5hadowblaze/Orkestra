@@ -5,13 +5,13 @@ const path=require("node:path");
 const vm=require("node:vm");
 
 const script=fs.readFileSync(path.join(__dirname,"../../frontend/assets/workspace.js"),"utf8");
-function tracker(){
+function tracker(preview=false){
   let poll,visibility;
   const elements={},requests=[];
   const $=id=>elements[id]??={classList:{contains:()=>true,add(){}},innerHTML:""};
   const document={hidden:false,querySelectorAll:()=>[],querySelector:()=>null,
     addEventListener(_,fn){visibility=fn}};
-  const context={$,document,cap:s=>s[0].toUpperCase()+s.slice(1),location:{pathname:"/app"},
+  const context={$,document,preview,cap:s=>s[0].toUpperCase()+s.slice(1),location:{pathname:"/app"},
     deskURL:"",reached:new Set(),AbortController,setTimeout,clearTimeout,
     MutationObserver:class{observe(){}},setInterval(fn){poll=fn},
     fetch(url,options){return new Promise(resolve=>requests.push({url,options,resolve}))}};
@@ -23,7 +23,7 @@ function tracker(){
     }
     await new Promise(resolve=>setImmediate(resolve));
   }
-  return {poll,finish,requests,hide(value){document.hidden=value;visibility()},
+  return {poll,finish,requests,previewHidden:()=>$("agentPreview").hidden,hide(value){document.hidden=value;visibility()},
     rows:()=>$("agentRows").innerHTML,stats:()=>$("agentStats").innerHTML,note:()=>$("agentNote").textContent};
 }
 const row={id:1,agent:"reader",action:"handbook",provider:"Firecrawl",status:"running",attempt:1,fallback:false,duration_ms:null};
@@ -89,4 +89,14 @@ test("the latest completed scrapes stay distinct without burying running work",a
   assert.match(t.rows(),/Secondary source/);
   assert.match(t.rows(),/FCA/);
   assert.equal(t.rows().match(/Read source/g).length,2);
+});
+
+test("the preview notice survives both feed failures and successful snapshots",async()=>{
+  for(const preview of [true,false]){
+    const t=tracker(preview);
+    t.poll();await t.finish(null);
+    assert.equal(t.previewHidden(),!preview);
+    t.poll();await t.finish(feed(row),undefined,2);
+    assert.equal(t.previewHidden(),!preview);
+  }
 });

@@ -7,21 +7,24 @@ import secrets
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import PlainTextResponse
 
-from .modal_hosts import DESK, modal_workspace
+from .modal_hosts import DESK, STAGING_DESK, modal_workspace
 
 USER = "demo"
 
 
 def password():
-    value = os.environ.get("DEMO_PASSWORD", "")
+    name = "STAGING_DEMO_PASSWORD" if "ORKESTRA_STAGING_WORKSPACE" in os.environ else "DEMO_PASSWORD"
+    value = os.environ.get(name, "")
     if not re.fullmatch(r"[!-~]{20,128}", value):
-        raise RuntimeError("Set DEMO_PASSWORD to 20–128 random printable ASCII characters without spaces.")
+        raise RuntimeError(f"Set {name} to 20–128 random printable ASCII characters without spaces.")
     return value
 
 
 def desk_credentials(origin):
     """Scope Chromium's HTTP challenge response to the configured Modal desk."""
-    if not modal_workspace(origin, DESK):
+    staging = os.getenv("ORKESTRA_STAGING_WORKSPACE")
+    owner = modal_workspace(origin, STAGING_DESK if staging is not None else DESK)
+    if not owner or (staging is not None and owner != staging):
         raise RuntimeError("DESK_URL must be the team's HTTPS Modal desk origin.")
     return {"origin": origin, "username": USER, "password": password()}
 

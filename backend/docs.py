@@ -2,6 +2,7 @@
 handbook in a document store. The one document here is built only from the insurer dataset's own procedures and
 written requirements (see scripts/build_handbook.py)."""
 import json
+import os
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -24,6 +25,7 @@ def home():
 
 @docs.get("/d/claims-and-payments-handbook", response_class=HTMLResponse)
 def handbook():
+    prefix = "Staging · " if "ORKESTRA_STAGING_WORKSPACE" in os.environ else ""
     by_source: dict = {}
     for r in BOOK["requirements"]:
         by_source.setdefault(r["source"], []).append(r)
@@ -32,7 +34,7 @@ def handbook():
     procs = "".join(f'<h3>{p["name"]}</h3><p>{p["summary"]}</p><ol>' + "".join(f"<li>{s}</li>" for s in p["steps"]) + "</ol>"
                     for p in BOOK["procedures"])
     return HTMLResponse(
-        f"<!doctype html><meta charset=utf-8><title>Claims and payments handbook · Harbourline Mutual</title><style>{CSS}</style>"
-        "<div class=bar><i></i><div>Claims and payments handbook<br><span>Harbourline Mutual · shared with Claims operations · view only</span></div></div>"
+        f"<!doctype html><meta charset=utf-8><title>{prefix}Claims and payments handbook · Harbourline Mutual</title><style>{CSS}</style>"
+        f"<div class=bar><i></i><div>{prefix}Claims and payments handbook<br><span>Harbourline Mutual · shared with Claims operations · view only</span></div></div>"
         "<main class=sheet><h1>Claims and payments handbook</h1><p class=meta>Harbourline Mutual. For claims, payments and special investigations staff.</p>"
         f"<h2>Part 1. What we are required to do</h2>{reqs}<h2>Part 2. How we do it</h2>{procs}</main>")

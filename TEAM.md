@@ -43,11 +43,15 @@ The [activity feed](orkestra/activity.py) at `GET /api/activity` shows recent at
 
 Use one presenter at a time. In a fresh browser profile, sign in as `demo` on the app, payment desk and handbook before recording or sharing your screen. Check that a separate signed-out browser cannot open the queue. The team's private handbook link uses the bundled text. Verify the live model and graph with a rehearsal before presenting. Keep the local preview available offline.
 
+## Rehearse on private staging
+
+Use the three verified staging URLs from the [staging workflow](.github/workflows/deploy-staging.yml) and the separate staging password. Look for **Staging preview** on the app and **Staging** on both Harbourline sites. The saved walkthrough, both decisions and the isolated 24-claim queue work as in local preview. Starting a check resets the shared staging desk. The handbook is viewable. Investigation events are simulated and do not retrieve the page. Keep one presenter at a time and avoid leaving a run idle because containers can restart.
+
 ## Rehearse locally
 
 From [setup](README.md) run `python -m backend.preview`. Open the [start](http://127.0.0.1:8765/app), [Teach](http://127.0.0.1:8765/app?start=teach), [Check](http://127.0.0.1:8765/app?start=check) or [Work](http://127.0.0.1:8765/app?start=work) view. Check and Work start a simulated run and reset that instance's queue. Work stops at the question. Run one session per instance. Preview does not place calls or use live models.
 
-Try the sample job → confirm → Run Orkestra → Approve the rule → Put it to work → work the queue. A bar at the bottom of the screen keeps the current step’s button in reach. It never answers the question: it only scrolls to it. The sidebar's Workspace group opens two read-only pages at any time: Agents (`/agents`) lists every agent, its state and the partner technology it runs on, and Claims system (`/claims`) shows what the separate Harbourline desk has recorded. The partner marks in `frontend/assets/logos` are simplified stand-ins: replace them with official logo files of the same name if the partner allows it. On a fresh run, repeat with **Keep the job as taught**.
+Try the sample job → confirm → Run Orkestra → Approve the rule → Put it to work → work the queue. A bar at the bottom of the screen keeps the current step’s button in reach. It never answers the question: it only scrolls to it. The sidebar's Workspace group opens two read-only pages at any time: Agents (`/agents`) shows reported attempts, outcomes and skipped steps for the current walkthrough, with a separate count of board messages, and Claims system (`/claims`) shows what the separate Harbourline desk has recorded. The partner marks in `frontend/assets/logos` are simplified stand-ins: replace them with official logo files of the same name if the partner allows it. On a fresh run, repeat with **Keep the job as taught**.
 
 | Scenario | Paid | Sent back | Held | Incorrect payments |
 | --- | ---: | ---: | ---: | ---: |

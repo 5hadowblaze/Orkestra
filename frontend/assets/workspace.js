@@ -65,6 +65,7 @@
     note.hidden=!message;
   }
 
+  $("agentPreview").hidden=!preview;
   let generation=0, pending=null;
   function stopAgents(){
     generation++;
