@@ -65,30 +65,37 @@ def rehearse(browser, client, runtime, case, approve):
         page.locator("#sampleBtn").click()
         page.locator("#okBtn").click()
         page.locator("#runBtn").click()
-        box = page.locator("#phoneOption")
-        button = box.get_by_role("button")
+        # Even when the independent phone API is configured, pickup never dials it.
+        card = page.locator("#clarification")
+        expect(card).to_contain_text("Text only")
+        expect(page.locator("#storyAsk")).not_to_contain_text("PolyAI")
+        card.locator(".pickup").click()
+        expect(card).to_contain_text("Choose on screen")
+        card.locator(".cancel").click()
+        assert not submissions and not calls
+
+        # Exercise the existing authenticated endpoint separately with a mocked provider.
+        question = client.get("/api/question").json()
         if case in {"disabled", "scripted"}:
-            expect(box).to_contain_text("unavailable")
-            expect(button).to_have_count(0)
-            assert not submissions
+            assert not question["call_token"]
         else:
-            page.once("dialog", lambda dialog: dialog.dismiss())
-            button.click()
-            expect(button).to_be_enabled()
-            assert not submissions and not calls
+            body = dict(run=question["run"], consent=True, call_token=question["call_token"])
             if case == "stale":
                 runtime.flow["question"]["call_token"] = secrets.token_urlsafe()
-            page.once("dialog", lambda dialog: dialog.accept())
-            button.click()
-            expect(box).to_contain_text({"queued": "queued", "timeout": "could not confirm",
-                                         "stale": "unavailable", "disconnect": "status unknown"}[case])
-            expect(button).to_have_count(0)
-            body, = submissions
-            assert body["consent"] is True
-            if case != "disconnect":
-                assert not page.evaluate("""async body => (await (await fetch('/api/question/call', {
-                    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
-                })).json()).ok""", body)
+            submit = """async body => {
+                try {
+                    return await (await fetch('/api/question/call', {
+                        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+                    })).json()
+                } catch { return null }
+            }"""
+            result = page.evaluate(submit, body)
+            assert submissions == [body]
+            if case == "disconnect":
+                assert result is None
+            else:
+                assert {"queued":"queued", "timeout":"could not confirm", "stale":"unavailable"}[case] in result["message"]
+                assert not page.evaluate(submit, body)["ok"]
         assert runtime.flow["answer"] is None and not gates
         name = "Approve the rule" if approve else "Keep the job as taught"
         page.get_by_role("button", name=name).click()
@@ -103,7 +110,7 @@ def rehearse(browser, client, runtime, case, approve):
 
 
 def main():
-    os.environ.update(ORKESTRA_PRIVATE="1", ORKESTRA_PREVIEW="0", DEMO_PASSWORD=secrets.token_urlsafe(),
+    os.environ.update(ORKESTRA_REALTIME_ENABLED="0", ORKESTRA_PRIVATE="1", ORKESTRA_PREVIEW="0", DEMO_PASSWORD=secrets.token_urlsafe(),
                       ORKESTRA_MODEL_KEY=secrets.token_urlsafe(), ORKESTRA_MODEL_URL=ORIGIN,
                       ORKESTRA_KEYS_FILE=os.devnull, GEMINI_API_KEY="",
                       POLY_API_KEY=secrets.token_urlsafe(),

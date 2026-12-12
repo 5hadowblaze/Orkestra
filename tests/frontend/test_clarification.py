@@ -116,7 +116,7 @@ def test_pickup_and_explicit_choice(desk, choice):
     page.get_by_role("button", name="Pick up").press("Enter")
     page.wait_for_function("notes.every(n=>n.finished)")
     assert page.evaluate("fades.length") == 1
-    assert page.evaluate("spoken") == [CONTEXT]
+    assert not page.evaluate("spoken")
     pw.expect(card.locator("p")).to_have_text(CONTEXT)
     assert not posts
     card.locator(f'[data-choice="{choice}"]').dblclick(force=True)
@@ -149,11 +149,13 @@ def test_stop_and_no_replay(desk, action):
     assert not posts
 
 
-def consent(page):
+def pick_up(page):
     page.evaluate("""window.OrkestraVoice = {
       available:async()=>true,
       async start(opts) {
+        window.starts = (window.starts || 0) + 1;
         window.voice = opts;
+        opts.onStatus("Listening for 5 seconds. Say yes or no.");
         window.reply = async (text, choice, override = {}) => {
           opts.onTranscript(opts.question, "assistant");
           opts.onTranscript(text, "user");
@@ -165,10 +167,12 @@ def consent(page):
       }
     }""")
     incoming(page)
-    page.locator(".pickup").click()
-    pw.expect(page.locator("#voiceConsent")).to_contain_text("applies immediately")
+    pw.expect(page.locator("#micNotice")).to_contain_text("OpenAI")
+    page.evaluate("document.querySelector('.pickup').click()")
     assert not page.evaluate("!!window.voice")
-    page.locator(".call-opt-in button").press("Enter")
+    page.get_by_role("button", name="Pick up · Mic").press("Enter")
+    pw.expect(page.locator(".call-head")).to_contain_text("Listening")
+    assert page.evaluate("starts === 1 && !spoken.length")
     assert page.evaluate("voice.applySpokenDecision && voice.run === 8")
     assert page.evaluate("voice.question") == CONTEXT
 
@@ -176,15 +180,15 @@ def consent(page):
 @pytest.mark.parametrize("choice", ["yes", "no"])
 def test_verified_reply_applies_once_and_receipt_keeps_work_paused(desk, choice):
     page, _, posts = desk
-    consent(page)
+    pick_up(page)
     assert not posts
-    assert page.evaluate("spoken[0]") == CONTEXT
     page.evaluate("choice=>reply(choice, choice)", choice)
     pw.expect(page.locator("#storyAsk .banner")).to_be_visible()
     assert page.evaluate("voice.signal.aborted && stopped")
     pw.expect(page.locator("#clarificationToast")).to_contain_text("queue is still paused")
-    assert ("hold is on" if choice == "yes" else "hold is off") in page.evaluate("spoken.at(-1)")
+    pw.expect(page.locator("#clarificationToast")).to_contain_text("hold is on" if choice == "yes" else "hold is off")
     page.evaluate("reply('yes','yes')")
+    assert page.evaluate("notes.length === 16 && !spoken.length")
     assert posts == [("/api/answer", dict(run=8, decision=choice, by="expert, by voice in the app"))]
     assert page.locator("#workBtn").count() == 0
 
@@ -200,7 +204,7 @@ def test_verified_reply_applies_once_and_receipt_keeps_work_paused(desk, choice)
 ])
 def test_unsafe_voices_require_manual_choice(desk, invoke):
     page, _, posts = desk
-    consent(page)
+    pick_up(page)
     page.evaluate(invoke)
     pw.expect(page.locator("#clarification")).to_contain_text("Choose on screen")
     page.evaluate("reply('no','no')")
@@ -211,7 +215,7 @@ def test_unsafe_voices_require_manual_choice(desk, invoke):
 @pytest.mark.parametrize("change", ["cancel", "mute", "run", "answered", "context", "heading", "manual"])
 def test_stale_reply_is_ignored(desk, change):
     page, state, posts = desk
-    consent(page)
+    pick_up(page)
     if change == "cancel":
         page.locator(".cancel").click()
     elif change == "mute":
@@ -236,8 +240,9 @@ def test_mismatched_context_uses_safe_manual_prompt(desk):
     page.evaluate("window.OrkestraVoice = {available:async()=>true}")
     incoming(page)
     page.locator(".pickup").click()
-    pw.expect(page.locator(".call-opt-in")).not_to_be_visible()
-    line, = page.evaluate("spoken")
+    pw.expect(page.locator(".call-head")).to_contain_text("Text only")
+    assert not page.evaluate("spoken")
+    line = page.locator(".call-live p").inner_text()
     assert "Unexpected" not in line and QUESTION not in line and line.endswith("human review?")
     assert not posts
 
@@ -252,18 +257,46 @@ def test_only_the_current_waiting_question_rings(desk, unavailable):
     assert not page.evaluate("notes.length") and not posts
 
 
-def test_voice_failure_keeps_manual_choices_and_replay_quiet(desk):
-    page, state, posts = desk
-    page.evaluate("""window.OrkestraVoice = {
-      available:async()=>true, start:async()=>{throw Error("offline")}
-    }""")
+@pytest.mark.parametrize("retry", [True, False])
+def test_voice_failure_keeps_manual_choices_and_only_retries_when_eligible(desk, retry):
+    page, _, posts = desk
+    page.evaluate("""retry => {
+      window.attempts = 0;
+      window.OrkestraVoice = {
+        available:async()=>!attempts || retry,
+        start:async()=>{ attempts++; throw Error("permission denied") }
+      }
+    }""", retry)
     incoming(page)
     page.locator(".decline").click()
     page.locator("#voiceBtn").click()
-    page.locator(".call-opt-in button").click()
+    pw.expect(page.locator(".pickup")).to_be_visible()
+    assert not page.evaluate("attempts")
+    page.locator(".pickup").dblclick()
     pw.expect(page.locator("#clarification")).to_contain_text("Choose on screen")
     pw.expect(page.locator(".call-choices")).to_be_visible()
-    assert page.evaluate("notes.length") == 14 and not posts
+    assert page.evaluate("notes.length === 14 && attempts === 1 && !spoken.length") and not posts
+    if retry:
+        page.locator(".call-retry").click()
+        assert page.evaluate("attempts") == 2
+    else:
+        pw.expect(page.locator(".call-retry")).to_be_hidden()
+    page.locator('[data-choice="no"]').click()
+    pw.expect(page.locator("#storyAsk .banner")).to_be_visible()
+    assert posts == [("/api/answer", dict(run=8, decision="no", by="expert, in the app"))]
+
+
+def test_mute_before_pickup_keeps_mic_off(desk):
+    page, _, posts = desk
+    page.evaluate("""window.OrkestraVoice = {
+      available:async()=>true, start:async()=>{window.started=true}
+    }""")
+    incoming(page)
+    page.locator(".call-mute").click()
+    pw.expect(page.locator(".call-head")).to_contain_text("Muted")
+    page.locator(".pickup").click()
+    pw.expect(page.locator(".call-choices")).to_be_visible()
+    assert page.evaluate("!window.started && !spoken.length") and not posts
 
 
 def test_reload_does_not_ring_and_a_fresh_muted_run_stays_silent(desk):
@@ -275,7 +308,7 @@ def test_reload_does_not_ring_and_a_fresh_muted_run_stays_silent(desk):
     page.evaluate("""question => {
       run=8; go("check"); resetRun(); S.question=question; decision();
     }""", QUESTION)
-    pw.expect(page.locator("#phoneOption")).to_contain_text("unavailable")
+    pw.expect(page.locator("#storyAsk h2")).to_be_visible()
     page.evaluate("navigator.locks.request('orkestra.clarification', () => {})")
     pw.expect(page.locator("#clarification")).to_have_count(0)
     state["run"] = 9

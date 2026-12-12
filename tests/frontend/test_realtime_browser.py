@@ -51,10 +51,13 @@ const begin = () => {
   emit("response.created",{response:{id:"resp"}});
   emit("output_audio_buffer.started",{response_id:"resp"});
 };
-const finalQuestion = (text="Hold?",id="resp") => {
+const questionDone = (text="Hold?",id="resp") => {
   emit("response.done", {response:{id,status:"completed",output:[
     {id:"assistant",type:"message",role:"assistant",content:[{type:"output_audio",transcript:text}]}
   ]}});
+};
+const finalQuestion = (text="Hold?",id="resp") => {
+  questionDone(text,id);
   emit("output_audio_buffer.stopped",{response_id:id});
 };
 const ack = (previous="assistant") => emit("input_audio_buffer.committed",{item_id:"reply",previous_item_id:previous});
@@ -99,7 +102,7 @@ def voice(browser):
         if url.hostname == "offline.invalid":
             if url.path == "/":
                 return route.fulfill(content_type="text/html", headers={"Referrer-Policy": "no-referrer"},
-                                     body='<script>' + MOCKS + '</script><button onclick="start()">Use voice</button><script src="/voice.js"></script>')
+                                     body='<script>' + MOCKS + '</script><button onclick="start()">Pick up</button><script src="/voice.js"></script>')
             if url.path == "/voice.js":
                 return route.fulfill(path=ASSET)
             if url.path == "/api/realtime/available" and request.method == "GET":
@@ -180,13 +183,89 @@ def test_unverified_replies_fall_back(voice, script):
     'emit("output_audio_buffer.stopped",{response_id:"other"})',
     'emit("response.output_audio_transcript.done",{response_id:"resp",item_id:"assistant",transcript:"Release?"})',
     'emit("response.output_audio_transcript.done",{response_id:"resp",item_id:"wrong",transcript:"Hold?"}); finalQuestion()',
-    'emit("output_audio_buffer.stopped",{response_id:"resp"})',
     'emit("output_audio_buffer.cleared")', 'emit("response.created",{response:{id:"resp"}})',
 ])
 def test_wrong_or_incomplete_prompt_never_unmutes(voice, script):
     page, _, _ = voice
     play_question(page, script)
     assert page.evaluate("errors.length === 1 && !mic.enabled && !choices.length && peer.closed")
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_waits_for_delayed_prompt_confirmation_after_playback(voice, complete):
+    page, posts, _ = voice
+    play_question(page, 'emit("output_audio_buffer.stopped",{response_id:"resp"})')
+    page.clock.run_for(800)
+    assert page.evaluate("!mic.enabled && !errors.length && !peer.closed")
+    if complete:
+        page.evaluate("questionDone()")
+        assert page.evaluate("mic.enabled")
+        finish_turn(page)
+        page.evaluate('ack(); reply("No.")')
+        assert page.evaluate("choices") == ["no"]
+    else:
+        page.clock.fast_forward(2100)
+        assert page.evaluate("errors.length === 1 && !mic.enabled && !choices.length")
+    assert len(posts) == 1 and page.evaluate("mic.ended && speaker.ended && peer.closed")
+
+
+def test_pickup_does_not_capture_twice_while_permission_pending(voice):
+    page, posts, _ = voice
+    page.evaluate("delay = true")
+    page.click("button")
+    page.wait_for_function("!!grant")
+    page.click("button")
+    page.wait_for_function("!!rejected")
+    assert page.evaluate("captures") == 1 and not posts
+    page.evaluate("grant()")
+    page.wait_for_function("!!handle")
+    assert len(posts) == 1 and page.evaluate("captures === 1 && !mic.enabled")
+    page.evaluate("handle.stop()")
+    assert page.evaluate("mic.ended && speaker.ended && peer.closed")
+
+
+def test_slow_permission_does_not_cut_short_the_answer_window(voice):
+    page, posts, _ = voice
+    page.clock.install()
+    page.evaluate("delay = true")
+    page.click("button")
+    page.wait_for_function("!!grant")
+    page.clock.fast_forward(21000)
+    assert not posts
+    page.evaluate("grant()")
+    page.wait_for_function("!!handle")
+    page.evaluate("begin()")
+    page.clock.run_for(11000)
+    assert page.evaluate("!mic.enabled && !peer.closed")
+    page.evaluate("finalQuestion()")
+    page.clock.run_for(350)
+    assert page.evaluate("mic.enabled")
+    finish_turn(page)
+    page.evaluate('ack(); reply("Yes.")')
+    assert len(posts) == 1 and page.evaluate("choices") == ["yes"]
+    assert page.evaluate("mic.ended && speaker.ended && peer.closed")
+
+
+def test_permission_timeout_releases_late_grant_without_post(voice):
+    page, posts, _ = voice
+    page.clock.install()
+    page.evaluate("delay = true")
+    page.click("button")
+    page.wait_for_function("!!grant")
+    page.clock.fast_forward(31000)
+    page.wait_for_function("!!rejected")
+    page.evaluate("grant()")
+    page.wait_for_function("mic.ended")
+    assert not posts and page.evaluate("!choices.length")
+
+
+def test_playback_denied_stops_session_without_listening(voice):
+    page, posts, _ = voice
+    page.evaluate('() => {window.Audio.prototype.play = async () => {throw Error("autoplay denied")}}')
+    page.click("button")
+    page.wait_for_function("!!rejected || errors.length")
+    assert len(posts) == 1
+    assert page.evaluate("mic.ended && !mic.enabled && speaker.ended && peer.closed && !choices.length")
 
 
 @pytest.mark.parametrize("silence", ["speakerLoud=false", "micLoud=false"])

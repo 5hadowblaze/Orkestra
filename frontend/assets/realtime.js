@@ -37,7 +37,7 @@
     return !busy && (await readyRun(new AbortController().signal)) !== null;
   }
 
-  // Call directly from the live voice consent button. The server owns the question.
+  // Call synchronously from Pick up, while the microphone action is user-activated.
   async function start({run, question, applySpokenDecision, signal, onStatus, onTranscript, onChoice, onError}) {
     if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
     if (busy || !Number.isSafeInteger(run) || !navigator.userActivation?.isActive ||
@@ -50,7 +50,7 @@
     let stopped = false, listening = false, asked = false, connected = false;
     let responseId, assistantId, expected, replyId, caption, inputDelta = "";
     let started = false, finished = false, drained = false, playing = false, cleared = false, commitSent = false;
-    let audio, meter, samples = 0, playbackTimer;
+    let audio, meter, samples = 0, playbackTimer, played = false;
 
     function stop() {
       if (stopped) return;
@@ -110,9 +110,9 @@
     }
 
     function listen() {
-      if (stopped) return;
+      if (stopped || listening || !played || !finished) return;
       try {
-        if (!playing || samples < 4 || !finished || !drained) return fail();
+        clearTimeout(playbackTimer);
         listening = true;
         events.send(JSON.stringify({type: "input_audio_buffer.clear"}));
         const mic = stream.getAudioTracks()[0];
@@ -137,6 +137,7 @@
       assistantId = item.id;
       finished = true;
       onTranscript?.((part.transcript ?? caption).trim(), "assistant");
+      listen();
     }
 
     function message({data}) {
@@ -171,8 +172,14 @@
           case "output_audio_buffer.stopped":
             if (!started || event.response_id !== responseId || drained) return fail();
             drained = true;
-            // The data channel can lead the media track by the playout buffer.
-            playbackTimer = setTimeout(listen, 300);
+            // Allow playout to drain. Final response metadata can arrive later.
+            playbackTimer = setTimeout(() => {
+              clearInterval(meter);
+              if (!playing || samples < 4) return fail();
+              played = true;
+              if (finished) listen();
+              else playbackTimer = setTimeout(fail, 2000);
+            }, 300);
             break;
           case "input_audio_buffer.cleared":
             if (listening && !commitSent) cleared = true;
@@ -268,6 +275,9 @@
       onStatus?.("Connecting to OpenAI…");
       await Promise.race([connect(), cancelled]);
       if (stopped) throw new Error(fallback);
+      // Native permission and SDP setup must not consume the spoken turn's timeout.
+      clearTimeout(timer);
+      timer = setTimeout(fail, 30000);
       connected = true;
       return {stop};
     } catch {
