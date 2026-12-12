@@ -78,6 +78,14 @@ To check the original key locally, run `python -m scripts.check_polyai_access` i
 
 Configure the agent to read `orkestra_question` from the call metadata for `orkestra_run`, explain the proposed hold and direct the listener back to the app to decide. Use fictional inputs only. No transcript, recording or phone response is processed by Orkestra. A queued request does not confirm delivery. If a call times out, continue on screen and check the provider dashboard before any further attempt.
 
+### Optional OpenAI voice clarification
+
+Voice is off by default. The private HTTPS app needs a live investigation provider, a server-only `OPENAI_API_KEY` with access to `gpt-realtime-2.1` and `gpt-4o-mini-transcribe`, and `ORKESTRA_REALTIME_ENABLED=1`. Leave the flag unset to disable it. Preview, staging and scripted runs always use the visual fallback.
+
+Before enabling this on Modal, verify that [the private workflow](.github/workflows/deploy.yml) forwards both `private-demo` environment secrets and [the deployment script](scripts/ci_deploy_private.py) includes them in `OPTIONAL_KEYS` for the app’s `orkestra-keys` secret. This transport change alone does not wire those settings. Use the normal reviewed main release and confirmed manual deployment. Keep both settings out of browser assets, staging, payments and the handbook.
+
+For a trusted presenter with an unanswered run, **Use microphone with OpenAI** starts one [WebRTC exchange](https://developers.openai.com/api/docs/guides/voice-webrtc?voice-api=realtime). The server sends a fixed fictional question and the browser sends reply audio directly to OpenAI. Voice and transcription may cost credits. Use only a spoken yes or no. The app shows a suggestion for you to confirm, then you start work separately. It stores no audio or transcript on the server. The browser stops after one reply or 30 seconds. The server allows one attempt per question and one per minute per instance, including failures.
+
 ## Checks
 
 GitHub Actions runs the checks in [.github/workflows/checks.yml](.github/workflows/checks.yml).
