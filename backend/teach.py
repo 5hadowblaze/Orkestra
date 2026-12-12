@@ -121,15 +121,16 @@ def api_recording(body: dict):
                 narration = narration.strip()
                 if not narration:
                     provider = None
-            if not narration.strip() and str(body.get("heard") or "").strip():
-                # A live recording also carries the browser's own listening. Use it only when the sound gave nothing.
-                narration, provider = str(body["heard"])[:3000], "the browser"
+            heard = body.get("heard")
+            if not narration and isinstance(heard, str) and heard.strip():
+                # Older live clients include a browser transcript as an audio fallback.
+                narration, provider = heard.strip(), "the browser"
             learned = watch(folder, narration=narration)
             learned["narration"] = narration[:TRANSCRIPT_LIMIT]
     except Exception:  # noqa: BLE001
         return {"ok": False, "error": "The watcher could not read the recording. Try again or use the saved recording."}
-    # Older upload clients include audio even when the video is silent.
-    upload = body.get("origin") == "upload" or ("origin" not in body and "audio" in body)
+    # Before explicit origins, live microphone recordings also included "heard".
+    upload = body.get("origin") == "upload" or ("origin" not in body and "audio" in body and "heard" not in body)
     source = "your uploaded video" if upload else "your recording"
     screens = "1 screen" if len(frames) == 1 else f"{len(frames)} screens"
     learned["source"] = f"{source}, {screens}"
