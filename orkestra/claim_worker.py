@@ -1,5 +1,4 @@
 """Agent decision only. The backend owns all payment actions."""
-import os
 
 WORKER = ("You are a worker doing a job exactly as an expert taught you. You are given the steps the expert took, any rules "
           "the expert said aloud, and what one case shows on its screens. Decide what the expert would do with this case: "
@@ -13,9 +12,8 @@ def decide(view: dict, learned: dict, key: str | None) -> dict:
     if not key:
         return {"action": "send_back", "reason": "No worker model available. Human review required."}
     try:
-        os.environ.setdefault("FEATHERLESS_API_KEY", key)
         from orkestra.model import LiveModel
-        out = LiveModel(model=os.getenv("ORKESTRA_WORKER_MODEL", "deepseek-ai/DeepSeek-V4.1-Flash")).ask(
+        out = LiveModel(key=key, role="WORKER").ask(
             "worker", WORKER, {"steps_the_expert_took": learned.get("steps", []), "rules_the_expert_said": learned.get("rules_said", []),
                                "this_case": view})
         action = "pay" if str(out.get("action", "")).strip().lower() == "pay" else "send_back"

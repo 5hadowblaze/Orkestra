@@ -1,37 +1,61 @@
-name: Deploy to Modal
+name: Deploy private demo to Modal
 on:
-  push:
-    branches: [main]
-    paths: ["deploy/**", "frontend/**", "backend/**", "orkestra/**", "procedures/**", ".github/workflows/deploy.yml"]
   workflow_dispatch:
+    inputs:
+      confirm:
+        description: Deploy this main commit to the shared private demo
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
 jobs:
+  checks:
+    if: github.repository == '5hadowblaze/Orkestra' && github.ref == 'refs/heads/main' && inputs.confirm
+    uses: ./.github/workflows/checks.yml
+
   deploy:
-    # A fork must never reset the template author's queue.
-    if: vars.DESK_URL != ''
+    needs: checks
+    if: github.event_name == 'workflow_dispatch' && github.repository == '5hadowblaze/Orkestra' && github.ref == 'refs/heads/main' && inputs.confirm
     runs-on: ubuntu-latest
-    env:
-      DESK_URL: ${{ vars.DESK_URL }}
-      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      FEATHERLESS_API_KEY: ${{ secrets.FEATHERLESS_API_KEY }}
-      FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}
-      FAL_KEY: ${{ secrets.FAL_KEY }}
+    timeout-minutes: 45
+    environment: private-demo
+    concurrency:
+      group: orkestra-private-demo
+      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install modal
-      - name: Deploy
+      - run: python -m pip install modal==1.7.0 httpx==0.28.1
+      - name: Reject stale dispatches and reruns
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          export MODAL_TOKEN_ID="$(printf %s "$MODAL_TOKEN_ID" | tr -d '[:space:]')"
-          export MODAL_TOKEN_SECRET="$(printf %s "$MODAL_TOKEN_SECRET" | tr -d '[:space:]')"
-          echo "id length ${#MODAL_TOKEN_ID}, secret length ${#MODAL_TOKEN_SECRET}"
-          KEY="$(printf %s "$FEATHERLESS_API_KEY" | tr -d '[:space:]')"
-          FC="$(printf %s "$FIRECRAWL_API_KEY" | tr -d '[:space:]')"
-          FAL="$(printf %s "$FAL_KEY" | tr -d '[:space:]')"
-          modal secret create orkestra-keys FEATHERLESS_API_KEY="${KEY:-missing}" FIRECRAWL_API_KEY="${FC:-missing}" FAL_KEY="${FAL:-missing}" --force > /dev/null
-          echo "model key present: $([ -n "$KEY" ] && echo yes || echo no), firecrawl: $([ -n "$FC" ] && echo yes || echo no), fal: $([ -n "$FAL" ] && echo yes || echo no)"
-          modal deploy deploy/modal_docs.py
-          modal deploy deploy/modal_payments.py
-          modal deploy deploy/modal_app.py
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          test -s backend/demo_auth.py
+      - name: Deploy and check private services
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
+          # Use Gemini alone or the custom endpoint pair. Leave all three unset for scripted mode.
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ORKESTRA_MODEL_KEY: ${{ secrets.ORKESTRA_MODEL_KEY }}
+          ORKESTRA_MODEL_URL: ${{ secrets.ORKESTRA_MODEL_URL }}
+          FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}
+          FAL_KEY: ${{ secrets.FAL_KEY }}
+          POLY_API_KEY: ${{ secrets.POLY_API_KEY }}
+          POLY_REGION: ${{ secrets.POLY_REGION }}
+          POLY_AGENT_ID: ${{ secrets.POLY_AGENT_ID }}
+          POLY_ENVIRONMENT: ${{ secrets.POLY_ENVIRONMENT }}
+          POLY_DEMO_NUMBER: ${{ secrets.POLY_DEMO_NUMBER }}
+          POLY_CALLS_ENABLED: ${{ secrets.POLY_CALLS_ENABLED }}
+        run: python -m scripts.ci_deploy_private

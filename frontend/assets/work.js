@@ -13,7 +13,39 @@ function decision(){const b=S.bt||{};
    <div><strong class="${b.wrong==="0"?"good":"bad"}">${b.wrong??"?"}</strong><span>of ${b.normal??"?"} normal ones wrongly held</span></div></div>`;
   const state=answerState?`<div class="banner ${answerState==="yes"?"yes":"no"}">${answerState==="yes"?"Approved. The rule is on.":"Rejected. The job stays as you taught it."}</div>`:"";
   $("storyAsk").innerHTML=`<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:16px">${ask}${state}
-    <div class="actions" style="margin-top:8px">${answerState?'<button class="primary" onclick="toWork()">Put it to work</button>':`<button class="primary" onclick="answer('yes')">Approve the rule</button><button onclick="answer('no')">Keep the job as taught</button><button class="text" id="voiceBtn" onclick="askAloud()">Ask me out loud</button>`}</div></div>`}
+    <div class="actions" style="margin-top:8px">${answerState?'<button class="primary" onclick="toWork()">Put it to work</button>':`<button class="primary" onclick="answer('yes')">Approve the rule</button><button onclick="answer('no')">Keep the job as taught</button><button class="text" id="voiceBtn" onclick="askAloud()">Ask me out loud</button>`}</div><div id="phoneOption" role="status"></div></div>`;
+  if (!answerState && typeof preview !== "undefined" && !preview) offerCall(run);
+}
+
+async function offerCall(currentRun) {
+  const box = $("phoneOption");
+  const fallback = "PolyAI calling is unavailable. You can still decide on screen.";
+  try {
+    const q = await getJSON("/api/question");
+    if (run !== currentRun || answerState || !box.isConnected) return;
+    if (q.run !== currentRun || !q.waiting || !q.call_token) {
+      box.textContent = fallback;
+      return;
+    }
+    const button = document.createElement("button");
+    button.textContent = "Call the team phone with PolyAI";
+    button.onclick = async () => {
+      if (button.disabled || run !== currentRun || answerState || !box.isConnected) return;
+      if (!window.confirm("Place one real call to the configured team phone? Confirm the recipient has agreed. This sends the question to PolyAI and may use credits. You will still decide on screen.")) return;
+      button.disabled = true;
+      button.textContent = "Requesting call…";
+      try {
+        const result = await post("/api/question/call", {run: currentRun, consent: true, call_token: q.call_token});
+        box.textContent = result.message || fallback;
+      } catch {
+        box.textContent = "Call status unknown. Decide on screen. No automatic retry.";
+      }
+    };
+    box.appendChild(button);
+  } catch {
+    box.textContent = fallback;
+  }
+}
 function askAloud(){const b=$("voiceBtn"),SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!window.speechSynthesis||!SR){b.textContent="This browser cannot talk";return}
   const h=document.querySelector("#storyAsk h2"),bt=S.bt||{};

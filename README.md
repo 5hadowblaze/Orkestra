@@ -31,7 +31,15 @@ python -m playwright install chromium
 cp -n keys.env.example keys.env
 ```
 
-Set the model key in the ignored `keys.env` file. The template uses Featherless for the Watcher, ensemble and worker. Check model availability before a live demo. Use environment variables for model overrides. Optional `FAL_KEY` enables transcription of uploaded audio. Optional `FIRECRAWL_API_KEY` enables retrieval of an HTTPS handbook. Use only sample material suitable for those providers.
+Set only `GEMINI_API_KEY` in the ignored `keys.env` file or server environment to use [Gemini 3.1 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite) directly. The Watcher sends sampled screenshots and narration, the investigators send fictional case data and the worker sends claim details. Use only fictional examples. The app uses [Google's Chat Completions endpoint](https://ai.google.dev/gemini-api/docs/openai) and the same model for all roles by default.
+
+For a different compatible service, leave `GEMINI_API_KEY` blank and set both `ORKESTRA_MODEL_URL` and `ORKESTRA_MODEL_KEY`. Use a trusted HTTPS base URL including any version prefix. Orkestra appends `/chat/completions`. HTTP is supported on loopback only. Mixing provider credentials disables live requests and blocks private deployment.
+
+Environment values override the file. Locally, `ORKESTRA_MODEL_NAME` overrides the shared model ID. A custom service without a model ID uses its own default. Set `ORKESTRA_WATCHER_MODEL` for image inputs, `ORKESTRA_WORKER_MODEL` for claims or `ORKESTRA_MODELS` for a comma-separated rotation across detective seats.
+
+Without a configured model, the saved walkthrough and scripted investigation remain available. New recordings and live queue work are disabled. For a simulated end-to-end run without a graph, use the local preview.
+
+Optional `FAL_KEY` enables transcription of uploaded audio. Optional `FIRECRAWL_API_KEY` enables retrieval of an HTTPS handbook. Use only sample material suitable for those providers.
 
 Load the `insurance_claims` graph using the TuringDB dataset instructions, or set `ORKESTRA_DATASETS` to the absolute path of the dataset checkout for local startup. Stop the preview, then run each command in its own terminal with the environment activated.
 
@@ -43,15 +51,44 @@ python -m uvicorn backend.docs:docs --port 8767
 
 Check [status](http://127.0.0.1:8765/api/status) and [the mock desk](http://127.0.0.1:8766/). A configured key is not proof that a model call succeeded. Scripted mode outside preview still needs the graph. The local handbook is for inspection. Give Firecrawl a reachable HTTPS copy of the sample handbook.
 
-## Deployment and checks
+## Private Modal demo
 
-GitHub Actions runs the checks in [.github/workflows/checks.yml](.github/workflows/checks.yml). The [Modal workflow](.github/workflows/deploy.yml) skips deployment until the repository variable `DESK_URL` points at your team's desk. Set the Modal token pair and provider keys in GitHub Actions secrets. The app uses the Modal name `orkestra` and secret `orkestra-keys`. A new project does not inherit earlier cloud resources.
+The Modal entry points wrap Orkestra, Harbourline Payments and the handbook in [team authentication](backend/demo_auth.py). Use HTTPS and sign in as `demo` with the team's shared `DEMO_PASSWORD`. Each site may ask separately. Use a fresh browser profile for the presentation and close it afterwards. Anyone with the password can access the same queue and start runs that consume provider credits.
+
+Use a password manager to generate a unique 32-character password. The server accepts 20–128 printable ASCII characters without spaces and refuses to start without a valid password. Store it in the GitHub `private-demo` environment alongside `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`. Add `GEMINI_API_KEY` as an environment secret for Gemini and leave the custom model pair unset. Leaving all three model settings blank selects scripted mode and disables phone requests. Add `FAL_KEY` and `FIRECRAWL_API_KEY` only for the optional integrations. Keep repository-level `DESK_URL` unset. The manual main workflow supplies `orkestra-keys` to the app. The desk and handbook use a separate `orkestra-demo-auth` secret containing only `DEMO_PASSWORD`.
+
+The app needs the team's exact HTTPS desk origin ending in `--harbourline-payments.modal.run`. For the matching private handbook URL, the Reader uses the bundled copy. Only supply external links that can be shared with Firecrawl. The team password stays out of the model inputs and the handbook request. The local preview and local Uvicorn commands above are for loopback use only.
+
+### Optional PolyAI question call
+
+The live decision page can request one explanatory call to a fixed team phone. The [Agents API](https://docs.poly.ai/api-reference/agents/endpoint/outbound-calls/trigger-outbound-call) must be enabled for your agent. Confirm outbound access, an assigned caller number, recipient consent and available credits with the team before enabling this. Use a workspace key with access to the chosen agent. A Model API key alone is insufficient.
+
+| Server setting | Purpose |
+| --- | --- |
+| `POLY_API_KEY` | Workspace credential for the Agents API |
+| `POLY_REGION` | Workspace host prefix, one of `studio`, `uk`, `eu` or `us` |
+| `POLY_AGENT_ID` | Dialog Studio agent or project ID |
+| `POLY_ENVIRONMENT` | Explicitly select `sandbox`, `pre-release` or `live`. Any call may reach a real phone. |
+| `POLY_DEMO_NUMBER` | One consenting team recipient in E.164 format. Store as a secret. |
+| `POLY_CALLS_ENABLED` | Leave unset to disable. Set to `1` only after verifying the setup. |
+
+Use GitHub **environment secrets** in `private-demo` for all six settings. The confirmed manual deployment forwards them to the app and clears removed settings. Passing just the key leaves calling disabled. Enabling with incomplete or invalid settings stops deployment before any Modal changes.
+
+To check the original key locally, run `python -m scripts.check_polyai_access` in the activated preview environment. Supply the region, prefixed workspace ID and agent ID from Studio. Enter the key only at the hidden prompt. The script makes one [list agents](https://docs.poly.ai/api-reference/agents/endpoint/agents/list-agents) request and checks for the matching workspace and agent. It cannot compare against GitHub's stored value or confirm telephony access.
+
+Configure the agent to read `orkestra_question` from the call metadata for `orkestra_run`, explain the proposed hold and direct the listener back to the app to decide. Use fictional inputs only. No transcript, recording or phone response is processed by Orkestra. A queued request does not confirm delivery. If a call times out, continue on screen and check the provider dashboard before any further attempt.
+
+## Checks
+
+GitHub Actions runs the checks in [.github/workflows/checks.yml](.github/workflows/checks.yml).
 
 ```sh
 python3 scripts/context.py --check
 python -m pytest -q tests/frontend tests/backend
 node --test tests/frontend/*.test.cjs
 ```
+
+With the CI browser and Modal dependencies installed, run `python -m scripts.ci_private_preflight` and `python -m scripts.ci_polyai_journey` to exercise authentication and the simulated phone flow offline.
 
 For graph-backed checks, use the live setup and run `python -m pytest -q -rs`. See [TEAM.md](TEAM.md) for sponsor verification and the difference between benchmark and preview numbers.
 

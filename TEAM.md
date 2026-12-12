@@ -20,10 +20,10 @@ The design brief describes 17 agents. The implementation mixes model calls, dete
 | Modal | Host app, browser, sample documents and payment service | Check your own deployment and desk URL. Local rehearsal works without Modal. |
 | fal | Transcribe narrated video uploads | Check `learned.transcribed_by`. Local Whisper can take over. Live recording uses the browser. |
 | Firecrawl | Retrieve an HTTPS handbook | Inspect the written event's `via` field and verified quotes. A direct read is a different retrieval path. |
-| PolyAI | Optional outbound call to explain and ask the question | The app exposes the question and answer endpoints. Browser speech does not establish a phone connection. Verify provider access, authenticated callbacks and run binding before attempting a consented test. Otherwise use the on-screen decision. |
+| PolyAI | Optional call to explain the current question | [Configure a consenting team phone](README.md#optional-polyai-question-call) and verify the agent and credits first. The presenter confirms one request. A queued call is unverified until answered. Use the on-screen buttons to decide. Browser speech is separate. |
 | Brox and VASA PANO | Optional product feedback and design references | Use during development if helpful. Keep both out of the critical demo path. |
 
-The Watcher, ensemble and worker also need a compatible model service. Check access early. Do not rely on an event credit or a configured key as evidence of a successful call.
+The live demo uses Gemini 3.1 Flash-Lite directly with `GEMINI_API_KEY`. Five detective seats share one model. In a live rehearsal, verify that the Watcher reads the fictional frames, detective replies arrive within the 12-second round and the worker explains its decision. A configured key alone proves none of these. If quota or access blocks a run, use the offline preview and identify it as simulated.
 
 ## Four hours from the actual team kickoff
 
@@ -34,6 +34,10 @@ The Watcher, ensemble and worker also need a compatible model service. Check acc
 | 60–150 min | Prove live paths, prioritising a verified handbook quote, one tested repair and a visible worker decision. Drop phone calls if access is blocked after 15 minutes. |
 | 150–195 min | Stop adding providers. Pair on failures, check the audit and record a fallback demo. |
 | 195–240 min | Freeze the demo commit, rehearse twice and submit with time to spare. |
+
+## Rehearse the private demo
+
+Use one presenter at a time. In a fresh browser profile, sign in as `demo` on the app, payment desk and handbook before recording or sharing your screen. Check that a separate signed-out browser cannot open the queue. The team's private handbook link uses the bundled text. Verify the live model and graph with a rehearsal before presenting. Keep the local preview available offline.
 
 ## Rehearse locally
 

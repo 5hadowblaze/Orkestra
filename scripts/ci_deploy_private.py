@@ -1,0 +1,128 @@
+"""Publish the one private demo. Only invoked by the confirmed main workflow."""
+from importlib import import_module
+import os
+from pathlib import Path
+import re
+from urllib.parse import urlsplit
+
+import httpx
+
+from backend import polyai_config
+
+# Import the app last. Its image captures DESK_URL at module import time.
+DESK = "harbourline-payments"
+DOCS = "harbourline-docs"
+SERVICES = (
+    ("deploy.modal_payments", "payments", DESK),
+    ("deploy.modal_docs", "documents", DOCS),
+    ("deploy.modal_app", "orkestra_app", "orkestra"),
+)
+SECRET = "orkestra-keys"
+MODEL_SETTINGS = ("GEMINI_API_KEY", "ORKESTRA_MODEL_KEY", "ORKESTRA_MODEL_URL")
+OPTIONAL_KEYS = (*MODEL_SETTINGS, "FIRECRAWL_API_KEY", "FAL_KEY", *polyai_config.SETTINGS)
+RUNTIME_KEYS = ("DEMO_PASSWORD", *OPTIONAL_KEYS)
+
+
+def runtime_keys():
+    for name in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", *RUNTIME_KEYS):
+        value = os.environ.get(name, "")
+        if not value and name in OPTIONAL_KEYS:
+            continue
+        if not re.fullmatch(r"[!-~]+", value) or value.lower() == "missing":
+            raise SystemExit(f"Missing or invalid private-demo secret {name}")
+    if not 20 <= len(os.environ["DEMO_PASSWORD"]) <= 128:
+        raise SystemExit("Invalid DEMO_PASSWORD length")
+    if os.getenv("POLY_CALLS_ENABLED", "") not in ("", "0"):
+        invalid = polyai_config.invalid_setting(os.environ)
+        if invalid:
+            raise SystemExit(f"Missing or invalid private-demo secret {invalid}")
+    url = os.getenv("ORKESTRA_MODEL_URL", "")
+    if os.getenv("GEMINI_API_KEY") and (url or os.getenv("ORKESTRA_MODEL_KEY")):
+        raise SystemExit("Use GEMINI_API_KEY alone or the custom model settings, never both")
+    if bool(os.getenv("ORKESTRA_MODEL_KEY")) != bool(url):
+        raise SystemExit("Configure ORKESTRA_MODEL_KEY and ORKESTRA_MODEL_URL together or leave both unset")
+    if url:
+        try:
+            endpoint = urlsplit(url)
+            if (endpoint.scheme != "https" or not endpoint.hostname or endpoint.port == 0
+                    or endpoint.username is not None or any(char in url for char in "?#\\")):
+                raise ValueError
+        except ValueError:
+            raise SystemExit("ORKESTRA_MODEL_URL must be an HTTPS base URL without credentials, query or fragment") from None
+    # Keep provider keys out of the environment when importing deployment code.
+    # Explicit blanks also clear stale optional values when updating a named secret.
+    return {name: os.environ.pop(name, "") for name in RUNTIME_KEYS}
+
+
+def modal_origin(url, label, workspace):
+    # Only use metadata from the function we just deployed with the team's token.
+    # No workflow input, repository variable, build log, or HTTP redirect supplies a host.
+    match = re.fullmatch(r"https://([a-z0-9][a-z0-9-]*)--" + re.escape(label)
+                         + r"\.modal\.run/?", url or "")
+    if not match or (workspace and workspace != match[1]):
+        raise SystemExit(f"Unexpected Modal origin for {label}")
+    return url.rstrip("/"), match[1]
+
+
+def check_access(client, label, password, *, expected_model="scripted"):
+    path = "/api/status" if label == "orkestra" else "/"
+    if client.get(path).status_code != 401:
+        raise SystemExit(f"{label} did not reject anonymous access")
+    # The handbook root normally redirects. Read its fixed page directly.
+    if label == DOCS:
+        path = "/d/claims-and-payments-handbook"
+        if client.get(path).status_code != 401:
+            raise SystemExit("Handbook did not reject anonymous access")
+    response = client.get(path, headers={"Authorization": f"Bearer {password}"})
+    if response.status_code != 200:
+        raise SystemExit(f"{label} failed its authenticated read")
+    if label == "orkestra":
+        status = response.json()
+        if (status.get("desk") != os.environ["DESK_URL"] or status.get("model") != expected_model
+                or status.get("db") not in {"starting", "ready"}):
+            raise SystemExit("Unexpected app configuration or database state")
+
+
+def store_secret(modal, name, keys):
+    # Use the SDK so values never appear in command arguments or a dotenv file.
+    try:
+        modal.Secret.objects.create(name, keys)
+    except modal.exception.AlreadyExistsError:
+        modal.Secret.from_name(name).update(keys)
+
+
+def publish(modal, keys):
+    store_secret(modal, SECRET, keys)
+    store_secret(modal, "orkestra-demo-auth", {"DEMO_PASSWORD": keys["DEMO_PASSWORD"]})
+    workspace = None
+    for module, function, label in SERVICES:
+        print(f"Deploying {label}", flush=True)
+        service = import_module(module)
+        service.app.deploy(tag=os.environ["GITHUB_SHA"], strategy="recreate")
+        url = getattr(service, function).get_web_url()
+        origin, workspace = modal_origin(url, label, workspace)
+        with httpx.Client(base_url=origin, timeout=120, trust_env=False, follow_redirects=False) as client:
+            mode = "live" if keys["GEMINI_API_KEY"] or keys["ORKESTRA_MODEL_KEY"] else "scripted"
+            check_access(client, label, keys["DEMO_PASSWORD"], expected_model=mode)
+        if label == DESK:
+            os.environ["DESK_URL"] = origin
+        print(f"Verified private access for {label}", flush=True)
+
+
+def main():
+    if (os.getenv("GITHUB_EVENT_NAME") != "workflow_dispatch"
+            or os.getenv("GITHUB_REPOSITORY") != "5hadowblaze/Orkestra"
+            or os.getenv("GITHUB_REF") != "refs/heads/main"
+            or not Path("backend/demo_auth.py").is_file()):
+        raise SystemExit("Requires the private main deployment workflow and demo authentication")
+    keys = runtime_keys()
+    import modal
+    try:
+        publish(modal, keys)
+    except Exception as exc:
+        # SDK and HTTP exceptions can include request data. Never echo them.
+        raise SystemExit(f"Private deployment failed ({type(exc).__name__})") from None
+
+
+if __name__ == "__main__":
+    main()

@@ -1,12 +1,11 @@
 """Approval, worker actions, payment decisions and audit."""
-import os
 import threading
 import time
 from datetime import datetime, timezone
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
-from . import runtime
+from . import polyai, runtime
 from .runtime import PREVIEW, DESK_URL, board, flow, _key
 
 router = APIRouter(tags=["work"])
@@ -21,9 +20,34 @@ def can_work(body: dict) -> bool:
 
 
 @router.get("/api/question")
-def api_question():
+def api_question(request: Request):
     q = flow["question"]
-    return {"run": board["run"], "waiting": bool(q) and flow["answer"] is None, "job": q and q["job"], "question": q and q["spoken"], "if_yes": q and q["if_yes"]}
+    waiting = bool(q) and flow["answer"] is None and not board["running"] and flow["confirmed"]
+    signed_in = getattr(request.state, "demo_authenticated", False)
+    token = q.get("call_token") if waiting and signed_in and polyai.configured() else None
+    return {"run": board["run"], "waiting": waiting, "job": q and q["job"],
+            "question": q and q["spoken"], "if_yes": q and q["if_yes"], "call_token": token}
+
+
+_call_lock = threading.Lock()
+
+
+@router.post("/api/question/call")
+def call_expert(body: dict, request: Request):
+    """Only the team's preconfigured number. Consume consent once, even on ambiguous failure."""
+    with _call_lock:
+        q = flow["question"]
+        if (not getattr(request.state, "demo_authenticated", False) or not polyai.configured()
+                or type(body.get("run")) is not int
+                or not q or not current_run(body) or flow["answer"] is not None
+                or body.get("consent") is not True or not q.get("call_token")
+                or body.get("call_token") != q["call_token"]
+                or set(body) != {"run", "consent", "call_token"}):
+            return {"ok": False, "message": "Calling is unavailable for this question. Decide on screen."}
+        q.pop("call_token")
+    queued = polyai.request_call(body["run"], q["spoken"])
+    return {"ok": queued, "message": "PolyAI queued the call. Confirm your decision on screen."
+            if queued else polyai.FALLBACK}
 
 
 @router.post("/api/answer")
@@ -53,6 +77,9 @@ def api_work_pay(body: dict):
     """The worker handles one claim: reads it as the clerk would, decides as taught, then acts through the payment system's own gate."""
     if not can_work(body):
         return {"ok": False, "error": "Answer the current run’s question before starting work."}
+    key = None if PREVIEW else _key()
+    if not PREVIEW and not key:
+        return {"ok": False, "error": "Live worker unavailable. Configure Gemini or a custom model. The queue is unchanged."}
     claim = body["claim"]
     view = runtime.desk(f"/api/claim/{claim}")
     if PREVIEW:
@@ -60,7 +87,7 @@ def api_work_pay(body: dict):
         d = decide(view)
     else:
         from orkestra.claim_worker import decide
-        d = decide(view, flow["learned"] or {}, _key())
+        d = decide(view, flow["learned"] or {}, key)
     if d["action"] == "send_back":
         r = runtime.desk("/api/send-back", {"claim": claim, "by": "Orkestra worker", "reason": d["reason"]})
     else:
@@ -115,7 +142,7 @@ def api_work_screen(body: dict):
     if not can_work(body):
         return {"ok": False, "error": "Answer the current run’s question before starting work."}
     if not _key():
-        return {"ok": False, "error": "No model key on this server, so the browser agent cannot run."}
+        return {"ok": False, "error": "Configure Gemini or a custom model before running the browser agent."}
     claim = body.get("claim") or next((c["claim"] for c in runtime.desk("/api/queue") if c["status"] == "in queue"), None)
     if not claim:
         return {"ok": False, "error": "Nothing is left in the queue."}
@@ -125,12 +152,12 @@ def api_work_screen(body: dict):
 
     def go():
         try:
-            os.environ.setdefault("FEATHERLESS_API_KEY", _key())
             from orkestra import screen
             from orkestra.model import LiveModel
-            model = LiveModel(model=os.getenv("ORKESTRA_WORKER_MODEL", "deepseek-ai/DeepSeek-V4.1-Flash"))
+            model = LiveModel(role="WORKER")
             out = screen.run(DESK_URL, claim, learned, model,
                              lambda img, caption, kind: run["frames"].append({"img": img, "caption": caption, "kind": kind}),
+                             http_credentials=runtime.desk_credentials(DESK_URL) if runtime.PRIVATE else None,
                              finished=lambda: any(c["claim"] == claim and c["status"] != "in queue" for c in runtime.desk("/api/queue")))
             status = next((c["status"] for c in runtime.desk("/api/queue") if c["claim"] == claim), "in queue")
             entry = next((e for e in reversed(runtime.desk("/api/log")) if e["claim"] == claim), {}) if status != "in queue" else {}
