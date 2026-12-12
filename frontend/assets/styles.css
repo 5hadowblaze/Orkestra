@@ -339,7 +339,15 @@ body { height:auto; min-height:100% }
 }
 #modeBar:not([data-mode]) { display:none }
 #modeBar[data-mode="preview"] { background:#17335c; color:white; border-color:#102746 }
-#modeBar[data-mode="unknown"] { background:#42464c; color:white; border-color:#303338 }
+#modeBar:is([data-mode="unknown"], [data-mode="configured"], [data-mode="waiting"]) {
+  background:#42464c; color:white; border-color:#303338;
+}
+#modeBar:is([data-mode="live"], [data-mode="recording"]) {
+  background:#087443; color:white; border-color:#065f37;
+}
+#modeBar[data-mode="stopped"] { background:#a32821; color:white; border-color:#8a221c }
+#modeBar .tick, #modeBar:is([data-mode="live"], [data-mode="recording"]) .notice { display:none }
+#modeBar:is([data-mode="live"], [data-mode="recording"]) .tick { display:block }
 #modeBar strong { font-weight:700 }
 #modeBar span { border-left:1px solid currentColor; padding-left:10px }
 .app > .bar { top:var(--mode-height, 0px) }

@@ -36,7 +36,7 @@ async function finish(){
   note(`Watching your recording (${pick.length} screens). This takes about fifteen seconds.`);
   await new Promise(z=>setTimeout(z,600));   // let the last words arrive
   const r=await post("/api/recording",{frames:pick,narration:said.join(". ")});
-  if(r.ok){show(r.learned)}else{$("teachActions").style.display="flex";note(esc(r.error),true)}
+  if(r.ok){show(r.learned,true)}else{$("teachActions").style.display="flex";note(esc(r.error),true)}
 }
 /* ---------- 1b. upload a screen video recorded earlier ---------- */
 $("savedBtn").onclick=()=>$("upFile").click();
@@ -65,9 +65,10 @@ $("upFile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f
     const u8=new Uint8Array(wav.buffer);let bin="";for(let i=0;i<u8.length;i+=32768)bin+=String.fromCharCode.apply(null,u8.subarray(i,i+32768));audio=btoa(bin)}catch(x){audio=""}
   note(`Watching your video (${pick.length} screens${audio?" and your voice":", no voice found"}). This takes up to a minute.`);
   let r;try{r=await post("/api/recording",{frames:pick,narration:"",audio})}catch(x){return fail("The video could not be sent. Check the connection and try again.")}
-  if(r.ok){show(r.learned)}else fail(esc(r.error))};
+  if(r.ok){show(r.learned,true)}else fail(esc(r.error))};
 window.sample=async()=>{const r=await post("/api/saved-recording");if(r.ok)show(r.learned)};
-function show(l){learned=l;note("");$("teachActions").style.display="flex";
+function show(l,fromVision=false){learned=l;note("");$("teachActions").style.display="flex";
+  renderMode(fromVision && l.watched_by ? "recording" : configuredMode);
   const never=(l.visible_but_never_opened||[]).filter(x=>!/payments? desk|claims payments|payment queue/i.test(x));
   window.jobName=cap(l.job||"");if(window.jobName)$("crumb").textContent=window.jobName;$("learnedBody").innerHTML=`<h2>${esc(cap(l.job||"The job"))}</h2><ol class="steps" id="stepList">${(l.steps||[]).map(s=>`<li contenteditable="true" spellcheck="false">${esc(s)}</li>`).join("")}</ol>`
     +(l.transcribed_by && l.narration ? `<details class="transcript"><summary>Transcript · ${esc(l.transcribed_by)}</summary><p>${esc(l.narration)}</p></details>` : "")

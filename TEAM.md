@@ -12,7 +12,7 @@ Three teammates can use several coding assistants in parallel. Read [AGENTS.md](
 
 The design brief describes 17 agents. The implementation mixes model calls, deterministic code and conditional stages. Use the active event feed to describe a particular run. Only the open-investigation rule is connected to the demo desk's hold gate.
 
-Check the top bar before presenting. Amber **Scripted mode** means the agents use prewritten replies while code checks the records. Blue **Local preview** means the investigation is simulated. If the bar says **Mode unknown**, verify the server before describing the run.
+Check the top bar before presenting. Green **Live AI confirmed** means a vision model read the new recording or Orkestra scored a live model’s proposal for this check. Each check starts fresh. A configured model alone stays grey. Amber **Scripted mode** means the agents use prewritten replies while code checks the records. Blue **Local preview** means the investigation is simulated. If the bar says **Mode unknown**, verify the server before describing the run.
 
 ## Partner checks
 
