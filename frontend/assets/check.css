@@ -74,3 +74,7 @@
 .node.hid .orbit { display:none }
 @keyframes orbit { to { offset-distance:calc(var(--k) * 20% + 100%) } }
 @media (prefers-reduced-motion:reduce) { .node .orbit i { animation:none } }
+
+#approvedPlan { margin:0 0 18px; padding:12px 16px; border:1px solid var(--line); border-radius:12px; background:white; overflow-wrap:anywhere }
+#approvedPlan summary { cursor:pointer; font-weight:500 }
+#approvedPlan ol { margin-top:14px }

@@ -181,13 +181,9 @@ def test_recording_review(browser):
     assert requests == ["/api/recording"]*4 + ["/api/confirm-steps"]
     assert "Your screen recording" in page.inner_text(".stepOrigin")
     assert "Edited by you" in page.inner_text("#editSummary")
-    assert page.is_disabled("#runBtn") and not page.is_checked("#useClaimsDemo")
+    assert not page.locator("#runBtn, #useClaimsDemo").count()
+    assert "Review only" in page.inner_text("#runScope")
     assert not page.is_visible("#rulesUrl")
-    page.evaluate("() => { window.calls=[]; startRun = options=>calls.push(options) }")
-    page.check("#useClaimsDemo")
-    assert page.evaluate("calls") == []
-    page.click("#runBtn")
-    assert page.evaluate("calls") == [{"adapter": "harbourline_claims"}]
     page.click("#teachAnother")
     page.evaluate("window.deny=true")
     page.click("#recBtn")
@@ -255,8 +251,8 @@ def test_recording_review(browser):
     assert page.is_disabled("#okBtn")
     page.keyboard.type("Close the list")
     page.click("#okBtn")
-    page.wait_for_selector("#useClaimsDemo")
-    assert not page.is_checked("#useClaimsDemo") and page.is_disabled("#runBtn")
+    page.wait_for_selector("#teachAnother")
+    assert not page.locator("#runBtn, #useClaimsDemo").count()
     assert "/api/saved-recording" not in requests and "/api/run" not in requests
     assert confirmations[-1] == {"steps": ["Check stock", "Restock shelves", "Close the list"],
                                  "step_indices": [2, 0, None], "learned": {"walkthrough_id": "upload1"}}
@@ -280,3 +276,73 @@ def test_recording_review(browser):
     page.evaluate("window.dispatchEvent(new Event('pagehide'))")
     assert page.evaluate("tracks.every(t=>t.readyState==='ended')")
     assert not errors
+
+
+@pytest.mark.parametrize("origin", ["recording", "upload"])
+def test_approved_harbourline_handoff(browser, origin):
+    page = browser.new_page(service_workers="block", reduced_motion="reduce",
+                            viewport={"width": 390 if origin == "upload" else 1366, "height": 844})
+    page.set_default_timeout(5000)
+    errors, confirms, starts, writes = [], [], [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    html = (ROOT / "index.html").read_text().replace("__PREVIEW__", "0")
+    for feature in ("teach", "check", "work", "workspace"):
+        html = html.replace(f"<!-- {feature} -->", (ROOT / f"{feature}.html").read_text())
+
+    def respond(route):
+        url = urlsplit(route.request.url)
+        if url.hostname != "offline.invalid":
+            return route.abort()
+        if url.path == "/app":
+            return route.fulfill(body=html, content_type="text/html")
+        if url.path.startswith("/assets/"):
+            return route.fulfill(path=ROOT / url.path.lstrip("/"))
+        if route.request.method == "POST":
+            writes.append(url.path)
+        if url.path == "/api/confirm-steps":
+            confirms.append(route.request.post_data_json)
+            valid = len(confirms) > 1
+            return route.fulfill(json={"ok": True, "steps": confirms[-1]["steps"], "walkthrough_id": "desk1",
+                                       "approval_id": "approved1", "execution": {"supported": valid,
+                                       "adapter": "harbourline_claims" if valid else None,
+                                       "reason": "" if valid else "Step 2 needs a decision check."}})
+        if url.path == "/api/run":
+            starts.append(route)
+            return
+        if url.path == "/api/board":
+            return route.fulfill(json={"run": 8, "running": True, "entries": []})
+        if url.path == "/api/activity":
+            return route.fulfill(json={"run": 8, "walkthrough_id": "desk1", "entries": []})
+        return route.fulfill(json={"model": "live"})
+
+    page.route("**/*", respond)
+    page.goto("https://offline.invalid/app")
+    page.evaluate("""origin=>show({origin,walkthrough_id:"desk1",target:"harbourline_claims",
+      job:"Process a claim payment",steps:["Open the queue.","Unrelated action.","Check details."]},origin)""", origin)
+    assert "resets the fictional queue" in page.inner_text("#runScope")
+    assert page.inner_text("#okBtn") == "Approve and run on Harbourline"
+    page.uncheck("#include1")
+    page.click("#okBtn")
+    page.get_by_text("Step 2 needs a decision check.").wait_for()
+    assert not starts and not page.is_checked("#include1")
+    page.fill("#stepText2", "Check the Decision tab.")
+    with page.expect_request("**/api/run"):
+        page.evaluate("() => { const b=document.getElementById('okBtn'); b.click(); b.click() }")
+    page.wait_for_selector("#p-check")
+    assert not page.locator("#runBtn,#useClaimsDemo").count()
+    assert "Connecting" in page.inner_text("#nowLine")
+    steps = ["Open the queue.", "Check the Decision tab."]
+    assert confirms[-1] == {"steps": steps, "step_indices": [0, 2], "learned": {"walkthrough_id": "desk1"}}
+    assert len(starts) == 1
+    assert starts[0].request.post_data_json == {
+        "walkthrough_id": "desk1", "approval_id": "approved1", "approved_steps": steps,
+        "adapter": "harbourline_claims", "rules_url": "", "scripted": False}
+    starts[0].fulfill(json={"ok": True, "run": 8, "model": "live"})
+    page.wait_for_function("run===8")
+    page.click("#approvedPlan summary")
+    assert page.locator("#approvedPlan li").all_inner_texts() == steps
+    page.click(".side [data-page=learned]")
+    page.click("#viewCheck")
+    assert writes == ["/api/confirm-steps", "/api/confirm-steps", "/api/run"]
+    assert not errors
+    page.close()
