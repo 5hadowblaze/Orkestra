@@ -21,6 +21,8 @@
   const logo=k=>`<span class="ws-logo" title="${P[k][0]}"><img src="/assets/logos/${P[k][1]}.svg" alt="" width="22" height="22"><b>${P[k][0]}</b></span>`;
   const on=id=>{const p=$(id);return p&&p.classList.contains("on")&&$("app").classList.contains("on")};
   const money=n=>"$"+Number(n).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+  // Rewrite a block only when its content changed, so the page does not flicker on every refresh.
+  const html=new Map(),put=(id,v)=>{if(html.get(id)!==v){html.set(id,v);$(id).innerHTML=v}};
   const stat=(n,label,cls)=>`<div><strong class="${cls||""}">${n}</strong><span>${label}</span></div>`;
 
   async function agents(){
@@ -33,14 +35,14 @@
     if(worked.length)by.worker={n:worked.length,text:`Handled ${worked.length} claim${worked.length===1?"":"s"} in the claims system.`};
     const last=(feed.entries||[]).at(-1),active=feed.running&&last?String(last.agent).toLowerCase():"";
     let busy=0,done=0,total=0;
-    $("agentRows").innerHTML=AGENTS.map(a=>{const s=by[a.key],state=a.key===active?"working":s?"done":"idle";
+    put("agentRows",AGENTS.map(a=>{const s=by[a.key],state=a.key===active?"working":s?"done":"idle";
       if(state==="working")busy++;if(state==="done")done++;total+=s?s.n:0;
       return `<tr class="${state}"><td><b>${a.name}</b><small>${a.role}</small></td>
         <td><div class="ws-logos">${a.partners.map(logo).join("")}</div><small>${a.uses}</small></td>
         <td><span class="ws-state ${state}"><i></i>${state==="working"?"Working":state==="done"?"Finished":"Waiting"}</span></td>
-        <td class="ws-last">${s&&s.text?esc(s.text):"<span>Nothing yet</span>"}</td><td class="num">${s?s.n:0}</td></tr>`}).join("");
-    $("agentStats").innerHTML=stat(AGENTS.length,"agents in the orchestra")+stat(busy,"working now",busy?"good":"")+stat(done,"finished their part")+stat(total,"messages on the board")
-      +`<div class="ws-host"><span>Hosted on</span>${logo("modal")}</div>`;
+        <td class="ws-last">${s&&s.text?esc(s.text):"<span>Nothing yet</span>"}</td><td class="num">${s?s.n:0}</td></tr>`}).join(""));
+    put("agentStats",stat(AGENTS.length,"agents in the orchestra")+stat(busy,"working now",busy?"good":"")+stat(done,"finished their part")+stat(total,"messages on the board")
+      +`<div class="ws-host"><span>Hosted on</span>${logo("modal")}</div>`);
     const note=$("agentNote");note.hidden=!preview;
     if(preview)note.textContent="Local preview. Agent activity is simulated and no partner service is called. Each logo shows what that agent runs on in the live demo.";
   }
@@ -54,12 +56,12 @@
       note.hidden=true;
       const cls=s=>s==="paid"?"paid":s==="held"?"held":s==="sent back"?"sent":"queue";
       const waiting=queue.filter(c=>c.status==="in queue").length;
-      $("claimStats").innerHTML=stat(queue.length,"claims in today's list")+stat(waiting,"still in the queue")+stat(sum.paid??0,"paid","good")
+      put("claimStats",stat(queue.length,"claims in today's list")+stat(waiting,"still in the queue")+stat(sum.paid??0,"paid","good")
         +stat(sum.sent_back??0,"sent back")+stat(sum.held??0,"held for a person",sum.held?"hold":"")
-        +`<div class="ws-host"><span>Hold rule</span><b class="ws-rule ${sum.gate?"on":""}">${sum.gate?"On":"Off"}</b></div>`;
-      $("claimRows").innerHTML=queue.map(c=>`<tr><td><a href="${deskURL}/claim/${encodeURIComponent(c.claim)}" target="_blank" rel="noopener">${esc(c.claim)}</a></td><td>${esc(c.payee)}</td><td class="num">${money(c.amount)}</td><td><span class="ws-tag ${cls(c.status)}">${esc(cap(c.status))}</span></td></tr>`).join("");
-      $("claimLogRows").innerHTML=log.length?log.slice().reverse().map(e=>`<tr><td>${esc(e.at)}</td><td>${esc(e.claim)}</td><td>${esc(e.payee)}</td><td class="num">${money(e.amount)}</td><td>${esc(e.by)}</td><td><span class="ws-tag ${cls(e.result)}">${esc(cap(e.result))}</span></td><td>${esc(e.reason||"")}</td></tr>`).join("")
-        :'<tr><td colspan="7" class="ws-empty">Nothing recorded yet. Payments, returns and holds appear here as the claims system records them.</td></tr>';
+        +`<div class="ws-host"><span>Hold rule</span><b class="ws-rule ${sum.gate?"on":""}">${sum.gate?"On":"Off"}</b></div>`);
+      put("claimRows",queue.map(c=>`<tr><td><a href="${deskURL}/claim/${encodeURIComponent(c.claim)}" target="_blank" rel="noopener">${esc(c.claim)}</a></td><td>${esc(c.payee)}</td><td class="num">${money(c.amount)}</td><td><span class="ws-tag ${cls(c.status)}">${esc(cap(c.status))}</span></td></tr>`).join(""));
+      put("claimLogRows",log.length?log.slice().reverse().map(e=>`<tr><td>${esc(e.at)}</td><td>${esc(e.claim)}</td><td>${esc(e.payee)}</td><td class="num">${money(e.amount)}</td><td>${esc(e.by)}</td><td><span class="ws-tag ${cls(e.result)}">${esc(cap(e.result))}</span></td><td>${esc(e.reason||"")}</td></tr>`).join("")
+        :'<tr><td colspan="7" class="ws-empty">Nothing recorded yet. Payments, returns and holds appear here as the claims system records them.</td></tr>');
     }catch{note.hidden=false;note.textContent="The claims system did not answer. It runs separately from Orkestra, so check that it is up and try again."}
   }
   document.querySelectorAll(".ws-tabs button").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;
