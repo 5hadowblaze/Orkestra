@@ -1,3 +1,9 @@
+#learnedBody.reviewOnly :is(.rulelink,.regulations) { display:none }
+.stepOrigin { font-size:14px; font-weight:500; color:var(--play); margin:0 0 10px }
+#editSummary:not(:empty) { font-weight:500; color:var(--play); margin-top:16px }
+.claimsChoice { width:100%; border-top:1px solid var(--line); padding-top:18px }
+.claimsChoice p { color:var(--soft); margin:6px 0 14px }
+.claimsChoice label { display:flex; align-items:baseline; gap:8px; margin-bottom:14px }
 html[data-preview="1"] .micOption { display:none }
 .micOption { display:flex; align-items:center; gap:8px; margin-top:16px }
 .micOption input { width:17px; height:17px; margin:0; accent-color:var(--play) }

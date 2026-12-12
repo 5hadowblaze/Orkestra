@@ -14,7 +14,7 @@ function beginClip(){
   $("captureSetup").hidden=true;
   renderMode(configuredMode);
   note("");
-  clip={tracks:[],chunks:[]};
+  clip={tracks:[],chunks:[],cancel:new AbortController()};
   return clip;
 }
 
@@ -29,6 +29,7 @@ function discardClip(){
   const old=clip;
   clip=null;
   if(!old)return;
+  old.cancel.abort();
   stopCapture(old);
   if(old.url){
     const player=$("clipPlayer");
@@ -107,26 +108,26 @@ async function recordScreen(){
   }
 }
 
-function mediaReady(video,event){
+function mediaReady(video,event,signal){
   return new Promise((resolve,reject)=>{
     const timer=setTimeout(fail,15000);
     function done(){
       clearTimeout(timer);
       video.removeEventListener(event,ok);
       video.removeEventListener("error",fail);
-      video.removeEventListener("emptied",fail);
+      signal.removeEventListener("abort",fail);
     }
     function ok(){done();resolve()}
     function fail(){done();reject(Error("Video unavailable"))}
     video.addEventListener(event,ok);
     video.addEventListener("error",fail);
-    video.addEventListener("emptied",fail);
+    signal.addEventListener("abort",fail);
   });
 }
 
-async function seek(video,time){
+async function seek(video,time,signal){
   if(video.currentTime===time&&video.readyState>=2)return;
-  const ready=mediaReady(video,"seeked");
+  const ready=mediaReady(video,"seeked",signal);
   video.currentTime=time;
   await ready;
 }
@@ -139,13 +140,13 @@ async function reviewClip(c,video){
     c.video=video;
     c.url=URL.createObjectURL(video);
     player.src=c.url;
-    await mediaReady(player,"loadeddata");
+    await mediaReady(player,"loadeddata",c.cancel.signal);
     if(clip!==c)return;
     // Browser-recorded WebM can omit the duration. Seek to the end to build a timeline.
     if(!Number.isFinite(player.duration)){
-      await seek(player,1e7);
+      await seek(player,1e7,c.cancel.signal);
       if(clip!==c)return;
-      await seek(player,0);
+      await seek(player,0,c.cancel.signal);
     }
     if(!player.videoWidth||!Number.isFinite(player.duration)||player.duration<=0)throw Error();
     if(clip!==c)return;
@@ -182,7 +183,7 @@ async function readFrames(video,c){
   const duration=Math.min(video.duration,600),count=Math.min(150,Math.ceil(duration*1.5));
   let last="",frames=[];
   for(let i=0;i<count;i++){
-    await seek(video,(i+.5)*duration/count);
+    await seek(video,(i+.5)*duration/count,c.cancel.signal);
     if(clip!==c)throw Error();
     thumb.drawImage(video,0,0,32,18);
     const pixels=thumb.getImageData(0,0,32,18).data;
@@ -234,7 +235,7 @@ $("analyseClip").onclick=async()=>{
   try{
     const frames=await readFrames(player,c);
     if(clip!==c)return;
-    await seek(player,0);
+    await seek(player,0,c.cancel.signal);
     let audio="";
     if(c.mic||!c.recorder)audio=await readAudio(c.video).catch(()=>"");
     if(clip!==c)return;
@@ -261,23 +262,73 @@ async function loadWalkthrough(recording,owner){
   if(!Array.isArray(steps)||!steps.some(step=>typeof step==="string"&&step.trim())){
     return note(recording?"No steps were found. Retry analysis or record again.":"The sample has no steps. Try loading it again.",true);
   }
+  if(recording && (r.learned.origin==="sample" || (r.learned.origin && r.learned.origin!==recording.origin))){
+    return note("The result did not match this clip. Please retry analysis.",true);
+  }
   if(owner)discardClip();
-  show(r.learned,Boolean(recording));
+  show(r.learned,recording ? recording.origin||"recording" : "sample");
 }
 
-function show(l,fromVision=false){learned=l;note("");
-  renderMode(fromVision && l.watched_by ? "recording" : configuredMode);
+function approvedActions(walkthrough,sample){
+  const actions=$("learnedActions");
+  if(sample){
+    actions.innerHTML=`<div class="banner yes" style="width:100%">Steps approved.</div>
+      <button class="primary big" id="runBtn">Run Orkestra</button>
+      <span>Test the built-in claims workflow on the fictional Harbourline desk.</span>`;
+    $("runBtn").onclick=startRun;
+    return;
+  }
+  actions.innerHTML=`<div class="banner yes" style="width:100%">Steps approved. Your workflow is ready for review.</div>
+    <button id="teachAnother">Teach another job</button>
+    <div class="claimsChoice">
+      <strong>Optional claims demo</strong>
+      <p>Orkestra can review steps for any job. Testing and execution here use only Harbourline’s fictional claims records and payment actions. Your own system is not connected.</p>
+      <label><input type="checkbox" id="useClaimsDemo"> Use the fixed Harbourline claims demo for this walkthrough</label>
+      <button id="runBtn" disabled>Test with Harbourline</button>
+    </div>`;
+  $("teachAnother").onclick=()=>go("teach");
+  const choice=$("useClaimsDemo"),runButton=$("runBtn");
+  choice.onchange=()=>{
+    runButton.disabled=!choice.checked;
+    $("learnedBody").classList.toggle("reviewOnly",!choice.checked);
+  };
+  runButton.onclick=async()=>{
+    if(!choice.checked||runButton.disabled||learned!==walkthrough)return;
+    choice.disabled=true;
+    try{await startRun({adapter:"harbourline_claims"})}
+    finally{choice.disabled=false}
+  };
+}
+
+function show(l,origin){
+  learned=l;
+  note("");
+  const sample=origin==="sample";
+  const label=sample?"Built-in Harbourline claims sample":origin==="upload"?"Your uploaded video":"Your screen recording";
+  const originals=[...l.steps];
+  $("learnedBody").classList?.toggle("reviewOnly",!sample);
+  renderMode(!sample && l.watched_by ? "recording" : configuredMode);
   const never=(l.visible_but_never_opened||[]).filter(x=>!/payments? desk|claims payments|payment queue/i.test(x));
-  window.jobName=cap(l.job||"");if(window.jobName)$("crumb").textContent=window.jobName;$("learnedBody").innerHTML=`<h2>${esc(cap(l.job||"The job"))}</h2><ol class="steps" id="stepList">${(l.steps||[]).map(s=>`<li contenteditable="true" spellcheck="false">${esc(s)}</li>`).join("")}</ol>`
+  window.jobName=cap(l.job||"The job");
+  $("crumb").textContent=window.jobName;
+  $("learnedBody").innerHTML=`<p class="stepOrigin">${label} · ${sample?"Prewritten steps and narration":"Steps inferred from this clip"}</p>
+    <h2>${esc(window.jobName)}</h2>
+    <ol class="steps" id="stepList">${originals.map(s=>`<li contenteditable="plaintext-only" spellcheck="false">${esc(s)}</li>`).join("")}</ol>`
     +(l.transcribed_by && l.narration ? `<details class="transcript"><summary>Transcript · ${esc(l.transcribed_by)}</summary><p>${esc(l.narration)}</p></details>` : "")
-    +((l.rules_said||[]).length?`<div class="rule"><b>Rules from what you said</b>${l.rules_said.map(x=>`<p>${esc(x)}</p>`).join("")}</div>`:"")
+    +((l.rules_said||[]).length?`<div class="rule"><b>${sample?"Rules from the sample narration":"Rules from your narration"}</b>${l.rules_said.map(x=>`<p>${esc(x)}</p>`).join("")}</div>`:"")
     +(never.length?`<p class="sublabel">On screen, but you never opened</p><div class="chips">${never.map(x=>`<span>${esc(x)}</span>`).join("")}</div>`:"")
-    +`<p style="color:var(--soft);font-size:13px;margin:16px 0 0">Learned from ${esc(l.source||"a recording")}.</p>
+    +`<p id="editSummary" class="sublabel" role="status"></p>
      <div class="rulelink"><label for="rulesUrl">Written rules for this job, if you have any</label><input id="rulesUrl" type="url" placeholder="Paste a link to the handbook or procedure document (optional)"><small>Orkestra reads it and checks it against what it finds in your history. Leave it empty if nothing is written down.</small></div>
      <div class="actions" id="learnedActions"><button class="primary" id="okBtn">Yes, these steps are right</button><button id="againBtn">${preview?"Back to sample":"Record again"}</button></div><div id="runNote" role="alert"></div>`;
   $("againBtn").onclick=()=>go("teach");
+  const rows=[...document.querySelectorAll("#stepList li")];
+  const edits=()=>{
+    const changes=rows.flatMap((row,i)=>row.textContent.trim()===originals[i]?[]:[i+1]);
+    $("editSummary").textContent=changes.length?"Edited by you · original step numbers "+changes.join(", "):"";
+  };
+  rows.forEach(row=>row.oninput=edits);
   $("okBtn").onclick=async()=>{
-    const rows=[...document.querySelectorAll("#stepList li")];
+    if(learned!==l)return;
     const steps=rows.map(li=>li.textContent.trim()).filter(Boolean);
     const warn=message=>{$("runNote").innerHTML=`<div class="note warn">${esc(message)}</div>`};
     $("runNote").innerHTML="";
@@ -285,15 +336,17 @@ function show(l,fromVision=false){learned=l;note("");
     $("okBtn").disabled=$("againBtn").disabled=true;
     rows.forEach(li=>li.contentEditable="false");
     const r=await post("/api/confirm-steps",{steps,learned}).catch(()=>null);
+    if(learned!==l)return;
     if(!r?.ok||!Array.isArray(r.steps)||!r.steps.length){
       $("okBtn").disabled=$("againBtn").disabled=false;
       rows.forEach(li=>li.contentEditable="true");
       return warn(r?.error||"Could not confirm the steps. Check your connection and try again.");
     }
+    edits();
     learned.steps=r.steps;
     $("stepList").innerHTML=r.steps.map(step=>`<li>${esc(step)}</li>`).join("");
-    $("learnedActions").innerHTML=`<div class="banner yes" style="margin:0;width:100%">Steps approved.</div><button class="primary big" id="runBtn">Run Orkestra</button><span style="color:var(--soft)">Its agents now test this job on the company's past records before doing it.</span>`;
-    $("runBtn").onclick=startRun};
+    approvedActions(l,sample);
+  };
   go("learned")}
 
 

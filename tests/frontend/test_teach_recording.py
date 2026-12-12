@@ -143,7 +143,7 @@ def test_recording_review(browser):
         else:
             assert not body["audio"]
         step = f"Check {colour} inventory"
-        route.fulfill(json={"ok": True, "learned": {"steps": [step], "job": "Review inventory"}})
+        route.fulfill(json={"ok": True, "learned": {"steps": [step], "job": "Review inventory", "origin": "recording"}})
         page.wait_for_selector("#stepList li")
         assert page.inner_text("#stepList li") == step
         assert page.evaluate("revoked.length") == index+1
@@ -154,4 +154,57 @@ def test_recording_review(browser):
     page.wait_for_selector(".banner.yes")
     assert page.inner_text("#stepList li") == "Check stock levels"
     assert requests == ["/api/recording"]*3 + ["/api/confirm-steps"]
+    assert "Your screen recording" in page.inner_text(".stepOrigin")
+    assert "Edited by you" in page.inner_text("#editSummary")
+    assert page.is_disabled("#runBtn") and not page.is_checked("#useClaimsDemo")
+    assert not page.is_visible("#rulesUrl")
+    page.evaluate("() => { window.calls=[]; startRun = options=>calls.push(options) }")
+    page.check("#useClaimsDemo")
+    assert page.evaluate("calls") == []
+    page.click("#runBtn")
+    assert page.evaluate("calls") == [{"adapter": "harbourline_claims"}]
+    page.click("#teachAnother")
+    page.evaluate("window.deny=true")
+    page.click("#recBtn")
+    page.wait_for_selector("#teachNote .warn")
+    assert not page.locator("#stepList li").count()
+    assert not page.locator("#useClaimsDemo").count()
+    page.set_input_files("#upFile", {"name":"empty.mp4","mimeType":"video/mp4","buffer":b""})
+    assert "Nothing" in page.inner_text("#teachNote")
+    page.set_input_files("#upFile", {"name":"bad.mp4","mimeType":"video/mp4","buffer":b"broken"})
+    page.get_by_text("This clip could not be played.", exact=False).wait_for()
+    assert page.evaluate("revoked.length") == 3
+    page.evaluate("window.deny=false;window.denyMic=true")
+    page.check("#recordMic")
+    page.set_viewport_size({"width":390,"height":844})
+    page.click("#recBtn")
+    page.wait_for_selector("#doneBtn")
+    assert "Screen only" in page.inner_text("#recText")
+    page.wait_for_timeout(800)
+    page.click("#doneBtn")
+    page.wait_for_selector("#clipPlayer")
+    assert page.eval_on_selector("#clipReview", "el=>el.scrollWidth<=el.clientWidth")
+    page.evaluate("window.upload = new File([clip.video], 'stock.webm', {type:clip.video.type})")
+    stale = analyse()
+    page.click("#discardClip")
+    stale.fulfill(json={"ok": True, "learned": {"steps": ["Stale step"]}})
+    page.evaluate("""() => {
+        const files = new DataTransfer();
+        files.items.add(window.upload);
+        const input = document.getElementById('upFile');
+        input.files = files.files;
+        input.dispatchEvent(new Event('change'));
+    }""")
+    page.wait_for_selector("#clipPlayer")
+    assert not page.locator("#stepList li").count()
+    uploaded = analyse()
+    assert uploaded.request.post_data_json["origin"] == "upload"
+    uploaded.fulfill(json={"ok": True, "learned": {"steps": ["Restock"], "origin": "upload"}})
+    page.wait_for_selector("#okBtn")
+    assert "Your uploaded video" in page.inner_text(".stepOrigin")
+    page.click("#okBtn")
+    page.wait_for_selector("#useClaimsDemo")
+    assert not page.is_checked("#useClaimsDemo") and page.is_disabled("#runBtn")
+    assert "/api/saved-recording" not in requests and "/api/run" not in requests
+    assert page.evaluate("revoked.length") == 5
     assert not errors
