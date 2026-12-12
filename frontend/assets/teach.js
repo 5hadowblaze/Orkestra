@@ -7,6 +7,7 @@ function note(html,warn){
 function clearWalkthrough(){
   walkthroughRevision++;
   releaseStepFrames();
+  if(typeof clearCheck==="function")clearCheck();
   // Don't let navigation revive the last walkthrough while this one is being reviewed.
   for(const page of ["learned","check","work"]){
     reached.delete(page);
@@ -321,7 +322,7 @@ async function loadWalkthrough(recording,owner){
   if(video)loadStepFrames(video,recording.frame_timestamps_ms,r.learned);
 }
 
-function approvedActions(walkthrough,sample){
+function approvedActions(sample,approval){
   const actions=$("learnedActions");
   if(sample){
     actions.innerHTML=`<div class="banner yes" style="width:100%">Steps approved.</div>
@@ -330,40 +331,34 @@ function approvedActions(walkthrough,sample){
     $("runBtn").onclick=startRun;
     return;
   }
-  actions.innerHTML=`<div class="banner yes" style="width:100%">Steps approved. No actions have been taken.</div>
-    <button id="teachAnother">Teach another job</button>
-    <div class="claimsChoice">
-      <strong>Optional claims demo</strong>
-      <p>This demo tests only fictional claims and resets the Harbourline payment queue. It cannot carry out this job in your own system.</p>
-      <label><input type="checkbox" id="useClaimsDemo"> Use the fixed Harbourline claims demo for this walkthrough</label>
-      <button id="runBtn" disabled>Test with Harbourline</button>
-    </div>`;
-  $("teachAnother").onclick=teachAgain;
-  const choice=$("useClaimsDemo"),runButton=$("runBtn");
-  choice.onchange=()=>{
-    runButton.disabled=!choice.checked;
-    $("learnedBody").classList.toggle("reviewOnly",!choice.checked);
-  };
-  runButton.onclick=async()=>{
-    if(!choice.checked||runButton.disabled||learned!==walkthrough)return;
-    choice.disabled=true;
-    try{await startRun({adapter:"harbourline_claims"})}
-    finally{choice.disabled=false}
-  };
+  actions.innerHTML=approval
+    ? '<button id="viewCheck">View agent check</button>'
+    : '<div class="banner yes">Steps approved for reference. No run started.</div><button id="teachAnother">Teach another job</button>';
+  if(!approval){
+    $("teachAnother").onclick=teachAgain;
+    return;
+  }
+  $("viewCheck").onclick=()=>go("check");
+  return startRun({approval});
 }
 
 function show(l,origin){
   learned=l;
   note("");
   const sample=origin==="sample";
+  const target=!preview&&!sample&&l.target==="harbourline_claims"&&
+    ["recording","upload"].includes(l.origin)&&l.origin===origin&&Boolean(l.walkthrough_id);
   const label=sample?"Built-in Harbourline claims sample":origin==="upload"?"Your uploaded video":"Your screen recording";
-  $("learnedBody").classList?.toggle("reviewOnly",!sample);
+  $("learnedBody").classList?.toggle("reviewOnly",!sample&&!target);
   renderMode(!sample && l.watched_by ? "recording" : configuredMode);
   const never=l.visible_but_never_opened||[];
   window.jobName=cap(l.job||"The job");
   $("crumb").textContent=window.jobName;
   $("learnedBody").innerHTML=`<p class="stepOrigin">${label} · ${sample?"Prewritten steps and narration · No video":"Steps inferred from this clip"}</p>
     <h2>${esc(window.jobName)}</h2>
+    ${sample?"":`<p id="runScope" class="runScope">${target
+      ? "<strong>Harbourline claims desk</strong> Approval resets the fictional queue and starts the agent check. You decide on the hold and start payments separately."
+      : "Review only. Orkestra can run steps from the fictional Harbourline claims desk. This clip could not be matched to that desk."}</p>`}
     <div class="stepTools"><span id="stepCount" role="status"></span><button id="addStep">+ Add step</button></div>
     <ol class="steps" id="stepList"></ol>`
     +(l.transcribed_by && l.narration ? `<details class="transcript"><summary>Transcript · ${esc(l.transcribed_by)}</summary><p>${esc(l.narration)}</p></details>` : "")
@@ -380,10 +375,10 @@ function show(l,origin){
        </div>
        <div id="regulationResults" role="status"></div>
      </details>
-     <div class="actions" id="learnedActions"><button class="primary" id="okBtn">Approve selected steps</button><button id="againBtn">${preview?"Back to sample":"Record again"}</button></div><div id="runNote" role="alert"></div>`;
+     <div class="actions" id="learnedActions"><button class="primary" id="okBtn"${sample?"":' aria-describedby="runScope"'}>${target?"Approve and run on Harbourline":"Approve selected steps"}</button><button id="againBtn">${preview?"Back to sample":"Record again"}</button></div><div id="runNote" role="alert"></div>`;
   setupRegulations(l.walkthrough_id);
   $("againBtn").onclick=teachAgain;
-  reviewSteps(l,sample);
+  reviewSteps(l,sample,target);
   go("learned");
 }
 
@@ -453,7 +448,7 @@ async function loadStepFrames(video,offsets,l){
   }
 }
 
-function reviewSteps(l,sample){
+function reviewSteps(l,sample,target){
   const list=$("stepList"),approve=$("okBtn"),add=$("addStep");
   // Keep each original index attached to its own card, even for identical actions.
   let cards=l.steps.map((text,index)=>({text,index,included:true}));
@@ -518,6 +513,10 @@ function reviewSteps(l,sample){
     render();
     $("stepText"+(cards.length-1)).focus();
   };
+  function warn(message){
+    $("runNote").innerHTML=`<div class="note warn">${esc(message)}</div>`;
+    $("runNote").scrollIntoView?.({block:"center"});
+  }
   approve.onclick=async()=>{
     if(saving||confirmed||learned!==l)return;
     const picked=selected();
@@ -531,8 +530,26 @@ function reviewSteps(l,sample){
     saving=$("againBtn").disabled=add.disabled=list.inert=false;
     if(!r?.ok||!Array.isArray(r.steps)||r.steps.length!==steps.length||steps.some((text,i)=>text!==r.steps[i])){
       update();
-      $("runNote").innerHTML=`<div class="note warn">${esc(r?.error||"Could not confirm the steps. Check your connection and try again.")}</div>`;
-      return;
+      return warn(r?.error||"Could not confirm the steps. Check your connection and try again.");
+    }
+    let approval;
+    if(target){
+      if(r.execution?.supported!==true||r.execution.adapter!=="harbourline_claims"){
+        update();
+        // The planner numbers the selected sequence. The editor also shows unchecked cards.
+        const reason=r.execution?.reason||"The desk could not match these steps.";
+        const message=reason.replace(/\bstep (\d+)\b/gi,(label,n)=>{
+          const card=cards.indexOf(picked[n-1]);
+          return card>=0&&card+1!==Number(n)?label+" (card "+(card+1)+")":label;
+        });
+        return warn(message+" Review the selected steps and try again.");
+      }
+      if(r.walkthrough_id!==l.walkthrough_id||typeof r.approval_id!=="string"||!r.approval_id.trim()){
+        update();
+        return warn("Could not verify this approval. No run started. Reload the walkthrough and try again.");
+      }
+      approval={walkthrough_id:l.walkthrough_id,approval_id:r.approval_id,
+        adapter:r.execution.adapter,approved_steps:steps.slice()};
     }
     confirmed=true;
     add.remove();
@@ -545,7 +562,7 @@ function reviewSteps(l,sample){
       const ms=stepFrames?.times.get(index);
       return ms===undefined?{text}:{text,timestamp_ms:ms};
     });
-    approvedActions(l,sample);
+    return approvedActions(sample,approval);
   };
   render();
 }

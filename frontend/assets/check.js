@@ -48,38 +48,94 @@ function pip(group,i,cls){const p=$("pips-"+group);if(p&&p.children[i])p.childre
 function resetRun(){S={flagged:0,total:0,round:0,best:null,guesses:{},rows:[],roundCases:0,roundWon:0,n:0,rule:"",bt:null,question:null};answerState=null;seen=0;
   build();$("story").innerHTML="";$("storyAsk").innerHTML="";$("guessRows").innerHTML="";$("logRows").innerHTML="";$("workBody").innerHTML=""}
 
-let starting=false;
-function demoDeselected(adapter){
-  return adapter==="harbourline_claims" && $("useClaimsDemo")?.checked===false;
+let starting=null;
+function clearCheck(){
+  starting=null;
+  watching=live=false;
+  Q=[];
+  run=null;
+  S=null;
+  $("workBody").replaceChildren();
+  answerState=null;
+  globalThis.OrkestraClarification?.close();
+  status(false,"No agents running");
 }
+
+function showApprovedPlan(approval){
+  const plan=$("approvedPlan");
+  plan.hidden=!approval;
+  plan.open=false;
+  if(!approval){plan.innerHTML="";return}
+  const steps=approval.approved_steps;
+  plan.innerHTML=`<summary>${steps.length} approved ${steps.length===1?"step":"steps"} · ${walkthroughSource().label}</summary>
+    <ol class="steps">${steps.map(text=>`<li>${esc(text)}</li>`).join("")}</ol>
+    <p class="sublabel">The agents check the hold rule first. You start work on the fictional desk separately.</p>`;
+}
+
 async function startRun(options={}){
-  // The sample button passes its click event directly. Only run options can opt in.
-  const {scripted=false,adapter}=options.type ? {} : options;
+  // A native click can start the saved sample only. Recorded runs must carry
+  // the server's approval for exactly the steps shown on the agent page.
+  const {scripted=false,approval}=options.type ? {} : options;
   const walkthrough=learned;
   const button=$("runBtn");
-  if(starting||!button)return;
-  if(demoDeselected(adapter))return go("learned");
-  starting=true;
-  button.disabled=true;
+  if(starting)return;
+  if(approval){
+    if(preview||!["recording","upload"].includes(walkthrough?.origin)||
+       walkthrough.target!=="harbourline_claims"||approval.adapter!==walkthrough.target||
+       !approval.approval_id||approval.walkthrough_id!==walkthrough.walkthrough_id||
+       !approval.approved_steps?.length||approval.approved_steps.length!==walkthrough.steps.length||
+       approval.approved_steps.some((step,i)=>step!==walkthrough.steps[i]))return;
+  }else if(!button||walkthrough&&walkthrough.origin!=="sample")return;
+  const attempt={};
+  starting=attempt;
+  if(button)button.disabled=true;
   $("runNote").innerHTML="";
-  let r;
-  try {
-    r=await post("/api/run",{rules_url:($("rulesUrl")||{}).value||"",scripted,
-      walkthrough_id:walkthrough?.walkthrough_id,adapter});
-  } catch {
-    r={ok:false,error:"Could not confirm the check started. Check your connection and retry."};
+  showApprovedPlan(approval);
+  if(approval){
+    watching=live=false;
+    Q=[];
+    resetRun();
+    go("check");
+    status(true,"Starting Harbourline check");
+    lit("conductor","Connecting to Harbourline…");
+    renderMode("waiting");
   }
-  starting=false;
+  const r=await post("/api/run",{rules_url:($("rulesUrl")||{}).value||"",scripted,
+    walkthrough_id:walkthrough?.walkthrough_id,...approval}).catch(()=>null);
+  if(starting!==attempt)return;
+  starting=null;
   if(walkthrough!==learned)return;
-  if(!r.ok){
-    button.disabled=demoDeselected(adapter);
-    $("runNote").innerHTML=`<div class="note warn">${esc(r.error)}</div>`;
-    if($("retryCheck"))go("learned");
+  if(approval&&r?.pending===true){
+    status(false,"Waiting for Harbourline");
+    lit("conductor","Waiting for the queue reset");
+    $("storyAsk").innerHTML=`<div role="status" class="note">Harbourline is still resetting the fictional queue. Check this same approval again in a moment.</div>
+      <div class="actions"><button id="retryCheck">Refresh status</button></div>`;
+    $("retryCheck").onclick=()=>{if(walkthrough===learned)return startRun({approval})};
     return;
   }
-  run=r.run;showAgentMode(r.model);resetRun();watching=true;live=true;Q=[];
+  if(r?.ok!==true||!Number.isInteger(r.run)){
+    const message=esc(r?.error||"Could not confirm the check started. Check your connection and retry.");
+    if(approval){
+      status(false,"Check unconfirmed");
+      renderMode("stopped");
+      lit("conductor","Start unconfirmed");
+      $("storyAsk").innerHTML=`<div role="alert" class="note warn">${message}</div>
+        <div class="actions"><button id="retryCheck">Retry connection</button><button id="teachAnother">Teach another job</button></div>`;
+      $("retryCheck").onclick=()=>{if(walkthrough===learned)return startRun({approval})};
+      $("teachAnother").onclick=teachAgain;
+    }else{
+      button.disabled=false;
+      $("runNote").innerHTML=`<div class="note warn">${message}</div>`;
+      if($("retryCheck"))go("learned");
+    }
+    return;
+  }
+  run=r.run;
+  showAgentMode(r.model);
+  if(!approval)resetRun();
+  watching=true;live=true;Q=[];
   S.walkthrough=walkthrough;
-  S.adapter=adapter;
+  S.approval=approval;
   checkModel=r.model;
   go("check");status(true,"Agents working");
   appear("conductor");lit("conductor","Starting");
@@ -225,17 +281,24 @@ function guesses(){
     return `<tr><td>${label}</td><td>${esc(cap(g.why))}</td><td class="num">${g.stopped===null?"":g.stopped+" of "+S.flagged}</td><td class="num">${g.stopped===null?"":g.wrong.toLocaleString()}</td><td style="font-weight:500" class="${v==="Chosen"?"good":""}">${v}</td></tr>`}).join("")}
 let Q=[],live=false,checkModel=null;
 function offerRetry(){
-  const {walkthrough,adapter}=S;
+  const {walkthrough,approval}=S;
   const canUseScript=checkModel==="live"&&!preview;
   watching=false;
   status(false,"Check stopped");
-  if(walkthrough!==learned||!$("runBtn"))return;
-  $("runBtn").disabled=demoDeselected(adapter);
+  if(walkthrough!==learned)return;
+  if(approval){
+    $("storyAsk").innerHTML=`<div role="alert" class="note warn">${esc(S.stopReason||"The check ended without a decision. No queue work started.")}</div>
+      <div class="actions"><button id="teachAnother">Teach another job</button></div>`;
+    $("teachAnother").onclick=teachAgain;
+    return;
+  }
+  if(!$("runBtn"))return;
+  $("runBtn").disabled=false;
   $("storyAsk").innerHTML=`<div role="status" class="note warn">${esc(S.stopReason||"The check ended without a rule to review.")}</div>
     <div class="actions"><button class="primary" id="retryCheck">Retry check</button>
     ${canUseScript?'<button id="scriptedCheck">Retry with scripted replies</button>':""}</div>`;
   globalThis.deskMotion?.enter($("storyAsk"));
-  const retry=scripted=>walkthrough===learned ? startRun({scripted,adapter}) : go(learned?"learned":"teach");
+  const retry=scripted=>walkthrough===learned ? startRun({scripted}) : go(learned?"learned":"teach");
   $("retryCheck").onclick=()=>retry(checkModel==="scripted");
   if(canUseScript)$("scriptedCheck").onclick=()=>retry(true);
 }

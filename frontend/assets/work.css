@@ -10,3 +10,13 @@ html[data-preview="1"] :is(#screenBtn, #voiceBtn) { display:none }
     animation:arrive 200ms var(--glide);
   }
 }
+
+#workPlan, #scLog { overflow-wrap:anywhere }
+#scLog.approvedLog li { grid-template-columns:minmax(0,1fr) }
+#scLog.approvedLog li.new { font-weight:550 }
+@media(max-width:540px){
+  #screenBox .bbar { flex-wrap:wrap; padding:10px }
+  #screenBox .bbar i { display:none }
+  #screenBox .bbar span { margin-left:0 }
+  #screenBox .bshot img { min-height:0 }
+}
