@@ -61,6 +61,18 @@ def verify_claim(view, claim, actions):
     return paying
 
 
+def verify_receipt(entry, view, actions, paying):
+    if paying:
+        reference = view["claim"] if any(row["action"] == "reference" for row in actions) else ""
+        matches = (entry["result"] in ("paid", "held") and entry["reference"] == reference
+                   and entry["amount"] == view["decision"]["amount_approved"])
+    else:
+        reason = "Claim was denied" if view["decision"]["decision"] == "denied" else "No decision yet"
+        matches = entry["result"] == "sent back" and entry["reason"] == reason
+    if not matches:
+        raise Stopped("Unexpected desk receipt. Review the payment log.")
+
+
 def execute(page, base, claim, steps, actions, on_frame, submit, active):
     """Use only fixed desk controls. Never interpret an approved string as code or a URL."""
     start = time.monotonic()

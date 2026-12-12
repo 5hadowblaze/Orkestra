@@ -44,8 +44,9 @@ def worker(monkeypatch):
     monkeypatch.setattr(work, "threading", Mock(Thread=Inline))
     monkeypatch.setattr(payments, "state", {"gate": True, "log": []})
     monkeypatch.setattr(work, "flow", dict(question={}, confirmed=True, answer={"decision": "yes"},
-                                         approval_id="a", learned={"steps": PAY, "origin": "upload"}))
-    monkeypatch.setattr(work, "board", dict(run=5, running=False, approval_id="a", batches=[deepcopy(ACTIONS)], next_batch=0))
+                                         approval_id="a", execution_approval_id="a", learned={"steps": PAY, "origin": "upload"}))
+    monkeypatch.setattr(work, "board", dict(run=5, running=False, approval_id="a", approved_steps=tuple(PAY),
+                                          recorded_holds=[], batches=[deepcopy(ACTIONS)], next_batch=0))
     monkeypatch.setattr(work, "_key", lambda: "fixture")
     monkeypatch.setattr(work, "screens", {})
     monkeypatch.setattr(watcher, "look", lambda *_: {"outcome": "held"})
@@ -72,6 +73,8 @@ def test_recorded_browser_cannot_substitute_claim_or_repeat_payment(worker, monk
     if mode == "lost":
         work.board["batches"][0][1]["expected"] = {}
         work.flow["learned"]["steps"] = [s.replace("claim CM008679", "a claim") for s in PAY]
+
+    work.board["approved_steps"] = tuple(work.flow["learned"]["steps"])
 
     def browser(base, claim, learned, model, frame, *, approved_actions, submit, operator, **kwargs):
         assert approved_actions == work.board["batches"][0] and model is None
@@ -100,6 +103,21 @@ def test_recorded_browser_cannot_substitute_claim_or_repeat_payment(worker, monk
         assert status["result"]["status"] == mode
     assert not work.api_work_screen({"run": 5})["ok"]
     assert len(payments.api_log()) == 1
+    assert not work.api_work_held({"run": 5, "claim": "CM005538", "decision": "release"})["ok"]
+    assert work.board["recorded_holds"] == (["CM008679"] if mode == "held" else [])
+
+
+def test_changed_selection_or_missing_approval_cannot_reach_any_worker(worker):
+    work, payments = worker
+    body = {"run": 5, "claim": "CM008679", "decision": "release"}
+    for missing in ("steps", "execution_approval_id", "approval_id"):
+        work.flow["learned"]["steps"] = PAY[::-1] if missing == "steps" else PAY
+        work.flow["execution_approval_id"] = None if missing == "execution_approval_id" else "a"
+        if missing == "approval_id":
+            work.board["approval_id"] = None
+        for operation in (work.api_work_screen, work.api_work_pay, work.api_work_held):
+            assert not operation(body)["ok"]
+    assert not payments.api_log()
 
 
 @pytest.fixture
@@ -219,7 +237,7 @@ def approved_desk(worker, desk_origin, monkeypatch, playwright_api):
 
     def start(steps):
         learned["steps"] = steps
-        work.flow.update(learned=learned, approval_id="approved", question=None, answer=None)
+        work.flow.update(learned=learned, approval_id="approved", execution_approval_id="approved", question=None, answer=None)
         work.board.update(run=4, approval_id=None)
         request = dict(walkthrough_id="fixture", approval_id="approved", adapter="harbourline_claims", approved_steps=steps)
         result = check.api_run(request)

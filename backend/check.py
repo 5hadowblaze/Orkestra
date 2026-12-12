@@ -145,6 +145,7 @@ def api_run(body: dict | None = None):
                     or flow.get("pending_walkthrough")
                     or not learned.get("walkthrough_id") or body.get("walkthrough_id") != learned["walkthrough_id"]
                     or not approval or body.get("approval_id") != approval
+                    or flow.get("execution_approval_id") != approval
                     or body.get("approved_steps") != learned.get("steps")):
                 return {"ok": False, "error": "Review and approve the current Harbourline steps before running."}
             if board.get("approval_id") == approval:
@@ -174,7 +175,8 @@ def api_run(body: dict | None = None):
                      "job": job[0].upper() + job[1:], "company": "insurance_claims", "record": "ClaimPayment",
                      "date": "issued_date", "steps": list(learned["steps"])}
         board.update(run=board["run"] + 1, entries=[], running=True,
-                     approval_id=approval, batches=batches, next_batch=0, assigned_claim=None,
+                     approval_id=approval, batches=batches, next_batch=0, assigned_claim=None, recorded_holds=[],
+                     approved_steps=tuple(learned["steps"]) if approval else None,
                      reset_pending=True, reset_error=None)
         scope = activity.begin_run(learned.get("walkthrough_id"), board["run"])
         flow.update(question=None, answer=None, pending_walkthrough=None)

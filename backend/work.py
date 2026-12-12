@@ -13,13 +13,19 @@ from .runtime import PREVIEW, DESK_URL, board, flow, _key
 router = APIRouter(tags=["work"])
 
 def current_run(body: dict) -> bool:
+    learned = flow.get("learned") or {}
+    approval = board.get("approval_id")
+    if approval or learned.get("origin") in ("recording", "upload"):
+        if (not approval or approval != flow.get("approval_id") or approval != flow.get("execution_approval_id")
+                or board.get("approved_steps") != tuple(learned.get("steps", ()))
+                or learned.get("origin") not in ("recording", "upload")):
+            return False
     return (flow["confirmed"] and flow["question"] is not None and not board["running"]
             and type(body.get("run")) is int and body["run"] == board["run"])
 
 
 def can_work(body: dict) -> bool:
-    return (current_run(body) and flow["answer"] is not None
-            and (not board.get("approval_id") or board["approval_id"] == flow.get("approval_id")))
+    return current_run(body) and flow["answer"] is not None
 
 
 @router.get("/api/question")
@@ -239,14 +245,7 @@ def api_work_screen(body: dict):
                         entry = next(e for e in runtime.desk("/api/log")
                                      if e["claim"] == claim and e["by"] == operator)
                         if actions:
-                            outcomes = ("paid", "held") if paying else ("sent back",)
-                            reference = claim if any(row["action"] == "reference" for row in actions) else ""
-                            if (entry["result"] not in outcomes
-                                    or paying and (entry["reference"] != reference
-                                                   or entry["amount"] != view["decision"]["amount_approved"])
-                                    or not paying and entry["reason"] != (
-                                        "Claim was denied" if view["decision"]["decision"] == "denied" else "No decision yet")):
-                                raise screen.Stopped("Unexpected desk receipt. Review the payment log.")
+                            replay.verify_receipt(entry, view, actions, paying)
                     except screen.Stopped:
                         raise
                     except Exception:
@@ -270,6 +269,8 @@ def api_work_screen(body: dict):
                 with run_lock:
                     if not can_work(body):
                         raise screen.Stopped("The run changed. Check the current queue.")
+                    if entry["result"] == "held":
+                        board["recorded_holds"].append(claim)
                     board["next_batch"] += 1
                     board["assigned_claim"] = None
             status = entry["result"]
@@ -311,7 +312,13 @@ def api_work_held(body: dict):
     with run_lock:
         if not can_work(body):
             return {"ok": False, "error": "Answer the current run’s question before starting work."}
-        return runtime.desk("/api/held-decision", {"claim": body["claim"], "decision": body.get("decision"), "by": "You, in Orkestra"})
+        claim = body["claim"]
+        if board.get("approval_id") and claim not in board["recorded_holds"]:
+            return {"ok": False, "error": "This claim was not held by this recording."}
+        result = runtime.desk("/api/held-decision", {"claim": claim, "decision": body.get("decision"), "by": "You, in Orkestra"})
+        if board.get("approval_id") and result.get("ok"):
+            board["recorded_holds"].remove(claim)
+        return result
 
 
 @router.get("/api/work/summary")

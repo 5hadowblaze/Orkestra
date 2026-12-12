@@ -50,7 +50,7 @@ def test_confirmation_alone_never_starts_claims_work(review, origin):
 def approval(review, monkeypatch):
     check, _, _ = review
     steps = ["Open the next claim.", "Check Decision.", "Send back to claims team."]
-    check.flow.update(confirmed=True, approval_id="current")
+    check.flow.update(confirmed=True, approval_id="current", execution_approval_id="current")
     check.flow["learned"].update(origin="recording", job="Check a claim",
                                  system="Harbourline Mutual", target="harbourline_claims", steps=steps)
     actions = [{"index": i, "action": a} for i, a in enumerate(("open_claim", "decision", "send_back"))]
@@ -109,6 +109,18 @@ def test_only_matching_live_approval_can_reset(review, approval, monkeypatch):
     assert check.api_run(request) == {"ok": False, "error": "Unsupported step"}
     assert (check.board, check.flow) == before
     check.runtime.desk.assert_not_called()
+
+
+@pytest.mark.parametrize("token", [None, "previous"])
+def test_edited_plan_cannot_override_rejected_source_boundaries(review, approval, token):
+    check, _, _ = review
+    request, planner = approval
+    check.flow["execution_approval_id"] = token
+    before = deepcopy((check.board, check.flow))
+    assert not check.api_run(dict(request, execution_approval_id="current"))["ok"]
+    assert (check.board, check.flow) == before
+    check.runtime.desk.assert_not_called()
+    planner.assert_not_called()
 
 
 def test_uncertain_reset_does_not_repeat_or_start_agents(review, approval):
