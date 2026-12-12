@@ -8,9 +8,11 @@ import urllib.request
 from pathlib import Path
 
 from fastapi import APIRouter
+from orkestra import activity
 
 from .check import lock as run_lock
 from .runtime import ROOT, board, flow, _key
+from orkestra.watcher import usable_steps as _steps
 
 router = APIRouter(tags=["teach"])
 
@@ -22,14 +24,18 @@ def _fal(wav_b64: str) -> str | None:
     from orkestra.reader import secret
     key = secret("FAL_KEY")
     if not key:
+        activity.start("transcriber", "transcribe", "fal").finish("skipped")
         return None
+    op = activity.start("transcriber", "transcribe", "fal")
     try:
         req = urllib.request.Request("https://fal.run/fal-ai/wizper", data=json.dumps({"audio_url": "data:audio/wav;base64," + wav_b64}).encode(),
                                      headers={"Authorization": "Key " + key, "Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=90) as resp:
-            return (json.load(resp).get("text") or "").strip() or None
+            text = (json.load(resp).get("text") or "").strip() or None
     except Exception:  # noqa: BLE001
-        return None
+        text = None
+    op.finish("succeeded" if text else "failed")
+    return text
 
 
 def transcribe(wav_b64: str) -> tuple[str, str | None]:
@@ -38,6 +44,7 @@ def transcribe(wav_b64: str) -> tuple[str, str | None]:
     heard = _fal(wav_b64)
     if heard:
         return heard, "fal"
+    op = activity.start("transcriber", "transcribe", "Whisper", fallback=True)
     try:
         from faster_whisper import WhisperModel
         if _ear is None:
@@ -47,19 +54,16 @@ def transcribe(wav_b64: str) -> tuple[str, str | None]:
         with wave.open(io.BytesIO(base64.b64decode(wav_b64))) as w:   # the browser sends 16 kHz mono 16-bit
             sound = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
         parts, _ = _ear.transcribe(sound, vad_filter=True, beam_size=1)
-        return " ".join(p.text.strip() for p in parts).strip(), "local Whisper"
+        text = " ".join(p.text.strip() for p in parts).strip()
     except Exception:  # noqa: BLE001  no voice is better than no recording
+        op.finish("failed")
         return "", None
+    op.finish("fallback" if text else "failed")
+    return text, "local Whisper"
 
 
 _BUSY = "A check is running. Wait for it to finish before changing the walkthrough."
 _STALE = "The walkthrough changed. Load the current walkthrough and try again."
-
-
-def _steps(values) -> list[str]:
-    if not isinstance(values, list) or not all(isinstance(s, str) for s in values):
-        return []
-    return [s.strip() for s in values if any(char.isalnum() for char in s)]
 
 
 def _begin_walkthrough():
@@ -125,6 +129,7 @@ def api_recording(body: dict):
             if not narration and isinstance(heard, str) and heard.strip():
                 # Older live clients include a browser transcript as an audio fallback.
                 narration, provider = heard.strip(), "the browser"
+                activity.start("transcriber", "transcribe", "Browser", fallback=True).finish("fallback")
             learned = watch(folder, narration=narration)
             learned["narration"] = narration[:TRANSCRIPT_LIMIT]
     except Exception:  # noqa: BLE001

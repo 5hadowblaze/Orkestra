@@ -13,7 +13,8 @@ import re
 import sys
 from pathlib import Path
 
-from .model import LiveModel, parse_json
+from orkestra import activity
+from .model import LiveModel, parse_json, provider
 
 TRANSCRIPT_LIMIT = 3000
 
@@ -45,6 +46,13 @@ def _spoken_rules(candidates, transcript: str) -> list[str]:
     return [s.strip() for s in sentences if s.strip() and key(s) in selected]
 
 
+def usable_steps(values) -> list[str]:
+    """The same minimum for a useful vision result and for publishing it."""
+    if not isinstance(values, list) or not all(isinstance(s, str) for s in values):
+        return []
+    return [s.strip() for s in values if any(char.isalnum() for char in s)]
+
+
 def watch(frames_dir: str, model: str | None = None, narration: str | None = None) -> dict:
     frames = sorted(Path(frames_dir).glob("*.jp*g")) + sorted(Path(frames_dir).glob("*.png"))
     if not frames:
@@ -57,8 +65,11 @@ def watch(frames_dir: str, model: str | None = None, narration: str | None = Non
         kind = "png" if f.suffix == ".png" else "jpeg"
         content.append({"type": "image_url", "image_url": {
             "url": f"data:image/{kind};base64," + base64.b64encode(f.read_bytes()).decode()}})
-    out = client.complete([{"role": "user", "content": content}], temperature=0.2, max_tokens=4000, timeout=120)
-    reply = parse_json(out["choices"][0]["message"].get("content") or "")
+    with activity.start("watcher", "vision", provider(client)) as op:
+        out = client.complete([{"role": "user", "content": content}], temperature=0.2, max_tokens=4000, timeout=120)
+        reply = parse_json(out["choices"][0]["message"].get("content") or "")
+        if not usable_steps(reply.get("steps")):
+            op.finish("failed")
     learned = {field: reply[field] for field in ("job", "system", "steps", "visible_but_never_opened", "decision_inputs")
                if field in reply}
     learned["rules_said"] = _spoken_rules(reply.get("rules_said"), transcript)
@@ -73,9 +84,14 @@ def look(picture: str, claim: str, model: str | None = None) -> dict:
            "screen. Reply as JSON only: {\"outcome\": \"paid\" or \"held\" or \"sent back\" or \"not finished\", "
            "\"read\": the exact message on the screen that tells you, at most 20 words}.")
     content = [{"type": "text", "text": ask}, {"type": "image_url", "image_url": {"url": picture}}]
-    result = client.complete([{"role": "user", "content": content}], temperature=0, max_tokens=600, timeout=60)
-    out = parse_json(result["choices"][0]["message"].get("content") or "")
-    return {"outcome": str(out.get("outcome", "")).lower().replace("_", " "), "read": str(out.get("read", ""))[:160], "by": client.name.split("/")[-1]}
+    # A readable screen is separate from agreement with the desk receipt.
+    with activity.start("reviewer", "vision", provider(client)) as op:
+        result = client.complete([{"role": "user", "content": content}], temperature=0, max_tokens=600, timeout=60)
+        out = parse_json(result["choices"][0]["message"].get("content") or "")
+        outcome = str(out.get("outcome", "")).lower().replace("_", " ")
+        if outcome not in {"paid", "held", "sent back", "not finished"}:
+            op.finish("failed")
+    return {"outcome": outcome, "read": str(out.get("read", ""))[:160], "by": client.name.split("/")[-1]}
 
 
 def main(argv: list[str] | None = None) -> int:
