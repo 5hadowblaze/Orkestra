@@ -9,8 +9,9 @@ html[data-preview="1"] .micOption { display:none }
 .micOption input { width:17px; height:17px; margin:0; accent-color:var(--play) }
 #recbar { margin:0; flex-wrap:wrap }
 #doneBtn { margin-left:auto }
+#clipReview { scroll-margin-top:112px }
 #clipReview h2 { margin:0 0 14px }
-#clipPlayer { display:block; width:100%; max-height:52vh; border-radius:10px; background:#111 }
+#clipPlayer { display:block; width:100%; max-height:clamp(160px, 100vh - 350px, 52vh); border-radius:10px; background:#111 }
 #clipInfo { line-height:1.5; margin:14px 0 0 }
 #clipReview .actions { margin-top:18px; gap:12px }
 @media (max-width:540px) {

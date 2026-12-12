@@ -112,6 +112,8 @@ def test_recording_review(browser):
             page.click("#doneBtn")
         page.wait_for_selector("#clipPlayer")
         assert not pending
+        assert page.eval_on_selector("#analyseClip", "el=>el.getBoundingClientRect().bottom<=innerHeight")
+        assert not page.locator(".nav.reached[data-page=learned]").count()
         assert page.evaluate("tracks.every(t=>t.readyState==='ended')")
         assert page.eval_on_selector("#clipPlayer", "v=>v.controls && v.duration>0 && isFinite(v.duration)")
         page.eval_on_selector("#clipPlayer", "v=>v.play()")
@@ -140,6 +142,10 @@ def test_recording_review(browser):
             page.get_by_role("button", name="Retry analysis").wait_for()
             assert page.locator("#clipPlayer").is_visible()
             route = analyse()
+            route.fulfill(json={"ok": True, "learned": {"steps": ["Unrelated sample"], "origin": "sample"}})
+            page.get_by_text("The result did not match", exact=False).wait_for()
+            assert not page.locator("#stepList li").count()
+            route = analyse()
         else:
             assert not body["audio"]
         step = f"Check {colour} inventory"
@@ -153,7 +159,7 @@ def test_recording_review(browser):
     page.click("#okBtn")
     page.wait_for_selector(".banner.yes")
     assert page.inner_text("#stepList li") == "Check stock levels"
-    assert requests == ["/api/recording"]*3 + ["/api/confirm-steps"]
+    assert requests == ["/api/recording"]*4 + ["/api/confirm-steps"]
     assert "Your screen recording" in page.inner_text(".stepOrigin")
     assert "Edited by you" in page.inner_text("#editSummary")
     assert page.is_disabled("#runBtn") and not page.is_checked("#useClaimsDemo")
@@ -207,4 +213,17 @@ def test_recording_review(browser):
     assert not page.is_checked("#useClaimsDemo") and page.is_disabled("#runBtn")
     assert "/api/saved-recording" not in requests and "/api/run" not in requests
     assert page.evaluate("revoked.length") == 5
+    page.click("#teachAnother")
+    page.evaluate("""() => {
+        const input=document.getElementById('upFile'), files=new DataTransfer();
+        files.items.add(window.upload);
+        input.files=files.files;
+        input.dispatchEvent(new Event('change'));
+    }""")
+    page.wait_for_selector("#clipPlayer")
+    page.click("#retakeClip")
+    page.wait_for_selector("#doneBtn")
+    assert page.evaluate("revoked.length") == 6
+    page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+    assert page.evaluate("tracks.every(t=>t.readyState==='ended')")
     assert not errors

@@ -6,7 +6,10 @@ function note(html,warn){
 
 function beginClip(){
   // Don't let navigation revive the last walkthrough while this one is being reviewed.
-  reached.delete("learned");
+  for(const page of ["learned","check","work"]){
+    reached.delete(page);
+    document.querySelector(`.side a[data-page="${page}"]`)?.classList.remove("reached");
+  }
   learned=null;
   window.jobName="";
   $("crumb").textContent="Show the job";
@@ -150,13 +153,15 @@ async function reviewClip(c,video){
     }
     if(!player.videoWidth||!Number.isFinite(player.duration)||player.duration<=0)throw Error();
     if(clip!==c)return;
-    const sound=c.recorder?(c.mic?"Microphone included.":"Screen only."):"";
+    c.duration=player.duration;
+    const sound=c.recorder?(c.mic?"Microphone included.":"Screen only."):"Uploaded video.";
     const limit=player.duration>600?" Only the first 10 minutes will be analysed.":"";
     $("clipInfo").textContent=`${sound} Review locally before sending selected frames and any audio for analysis.${limit}`.trim();
     $("clipReview").hidden=false;
     $("analyseClip").disabled=false;
     $("analyseClip").textContent="Analyse recording";
     note("");
+    $("clipReview").scrollIntoView({block:"center"});
   }catch{
     captureFailed(c,"This clip could not be played. Record again or upload a playable MP4 or WebM video.");
   }
@@ -174,13 +179,28 @@ $("upFile").onchange=e=>{
 };
 window.addEventListener?.("pagehide",discardClip);
 
-async function readFrames(video,c){
+// Sample a separate decoder so a seek in the player cannot change the evidence.
+async function readFrames(c){
+  const video=document.createElement("video");
+  video.muted=true;
+  video.preload="auto";
+  video.src=c.url;
+  try{
+    await mediaReady(video,"loadeddata",c.cancel.signal);
+    return await sampleFrames(video,c);
+  }finally{
+    video.removeAttribute("src");
+    video.load();
+  }
+}
+
+async function sampleFrames(video,c){
   const canvas=document.createElement("canvas"),small=document.createElement("canvas");
   canvas.width=Math.min(1100,video.videoWidth);
   canvas.height=Math.max(1,Math.round(video.videoHeight*canvas.width/video.videoWidth));
   small.width=32;small.height=18;
   const ctx=canvas.getContext("2d"),thumb=small.getContext("2d",{willReadFrequently:true});
-  const duration=Math.min(video.duration,600),count=Math.min(150,Math.ceil(duration*1.5));
+  const duration=Math.min(c.duration,600),count=Math.min(150,Math.ceil(duration*1.5));
   let last="",frames=[];
   for(let i=0;i<count;i++){
     await seek(video,(i+.5)*duration/count,c.cancel.signal);
@@ -234,9 +254,8 @@ $("analyseClip").onclick=async()=>{
   player.pause();
   note("Reading your clip…");
   try{
-    const frames=await readFrames(player,c);
+    const frames=await readFrames(c);
     if(clip!==c)return;
-    await seek(player,0,c.cancel.signal);
     let audio="";
     if(c.mic||!c.recorder)audio=await c.video.arrayBuffer().then(wavFrom).catch(()=>"");
     if(clip!==c)return;
@@ -260,7 +279,7 @@ async function loadWalkthrough(recording,owner){
   $("teachActions").style.display="flex";
   if(!r?.ok)return note(esc(r?.error||retry+" Check the connection and try again."),true);
   const steps=r.learned?.steps;
-  if(!Array.isArray(steps)||!steps.some(step=>typeof step==="string"&&step.trim())){
+  if(!Array.isArray(steps)||!steps.length||!steps.every(step=>typeof step==="string"&&step.trim())){
     return note(recording?"No steps were found. Retry analysis or record again.":"The sample has no steps. Try loading it again.",true);
   }
   if(recording && (r.learned.origin==="sample" || (r.learned.origin && r.learned.origin!==recording.origin))){
@@ -279,11 +298,11 @@ function approvedActions(walkthrough,sample){
     $("runBtn").onclick=startRun;
     return;
   }
-  actions.innerHTML=`<div class="banner yes" style="width:100%">Steps approved. Your workflow is ready for review.</div>
+  actions.innerHTML=`<div class="banner yes" style="width:100%">Steps approved. No actions have been taken.</div>
     <button id="teachAnother">Teach another job</button>
     <div class="claimsChoice">
       <strong>Optional claims demo</strong>
-      <p>Orkestra can review steps for any job. Testing and execution here use only Harbourline’s fictional claims records and payment actions. Your own system is not connected.</p>
+      <p>This demo tests only fictional claims and resets the Harbourline payment queue. It cannot carry out this job in your own system.</p>
       <label><input type="checkbox" id="useClaimsDemo"> Use the fixed Harbourline claims demo for this walkthrough</label>
       <button id="runBtn" disabled>Test with Harbourline</button>
     </div>`;
@@ -309,7 +328,7 @@ function show(l,origin){
   const originals=[...l.steps];
   $("learnedBody").classList?.toggle("reviewOnly",!sample);
   renderMode(!sample && l.watched_by ? "recording" : configuredMode);
-  const never=(l.visible_but_never_opened||[]).filter(x=>!/payments? desk|claims payments|payment queue/i.test(x));
+  const never=l.visible_but_never_opened||[];
   window.jobName=cap(l.job||"The job");
   $("crumb").textContent=window.jobName;
   $("learnedBody").innerHTML=`<p class="stepOrigin">${label} · ${sample?"Prewritten steps and narration":"Steps inferred from this clip"}</p>
@@ -326,7 +345,8 @@ function show(l,origin){
   const rows=[...document.querySelectorAll("#stepList li")];
   const edits=()=>{
     const changes=rows.flatMap((row,i)=>row.textContent.trim()===originals[i]?[]:[i+1]);
-    $("editSummary").textContent=changes.length?"Edited by you · original step numbers "+changes.join(", "):"";
+    const label=changes.length===1?"step":"steps";
+    $("editSummary").textContent=changes.length?"Edited by you · "+label+" "+changes.join(", "):"";
   };
   rows.forEach(row=>row.oninput=edits);
   $("okBtn").onclick=async()=>{
