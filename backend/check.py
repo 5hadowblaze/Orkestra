@@ -15,7 +15,9 @@ from .runtime import PREVIEW, board, flow, _key
 
 router = APIRouter(tags=["check"])
 
-FINDING_FOR_JOB = "f_hold"      # which flagged records this job is tested against. One job, one set, for now.
+# The only investigation and worker supported by the fictional payment desk.
+CLAIMS_ADAPTER = "harbourline_claims"
+FINDING_FOR_JOB = "f_hold"
 lock, db_lock = threading.Lock(), threading.Lock()
 
 
@@ -117,11 +119,20 @@ def api_run(body: dict | None = None):
         if not flow["confirmed"] or not flow["learned"]:
             return {"ok": False, "error": "Confirm the steps before starting a run."}
         learned = flow["learned"]
+        body = body or {}
+        if "walkthrough_id" in body and body["walkthrough_id"] != learned.get("walkthrough_id"):
+            return {"ok": False, "error": "The walkthrough changed. Review the current steps before starting."}
+        # Only the server-loaded sample already represents a choice of demo.
+        # Check this before changing the board, clearing a decision or resetting the desk.
+        saved_demo = learned.get("origin") == "sample" and "adapter" not in body
+        if not saved_demo and body.get("adapter") != CLAIMS_ADAPTER:
+            return {"ok": False, "error": "Your steps are confirmed. Only the Harbourline claims demo can run. "
+                                          "Select it to test against fictional claims and reset its payment queue."}
         job = str(learned.get("job") or "").strip().rstrip(".").strip() or "the job"
-        procedure = {"rules_url": _rules_url((body or {}).get("rules_url")),
+        procedure = {"rules_url": _rules_url(body.get("rules_url")),
                      "job": job[0].upper() + job[1:], "company": "insurance_claims", "record": "ClaimPayment",
                      "date": "issued_date", "steps": learned.get("steps", [])}
-        live = bool(_key()) and not (body or {}).get("scripted")
+        live = bool(_key()) and not body.get("scripted")
         board.update(run=board["run"] + 1, entries=[], running=True)
         flow.update(question=None, answer=None, pending_walkthrough=None)
     try:
