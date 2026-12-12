@@ -384,3 +384,14 @@ body { height:auto; min-height:100% }
   .mini.tl .tlrow b{grid-column:2}
   .mscr .mtabs span{padding-inline:5px}
 }
+
+/* Warm landing: cream paper, sand cards, peach sky. Scoped to the landing page only. */
+#welcome{--paper:#FBF6EE;--line:#EDE3D4;--soft:#76695B;background:var(--paper)}
+#welcome .how{background:linear-gradient(#FBF6EE,#F8F0E4)}
+#welcome .hc{border-color:var(--line);border-radius:20px;box-shadow:0 1px 0 rgba(120,80,30,.04),0 12px 32px -18px rgba(120,80,30,.18)}
+#welcome .hc .art{background-color:#F6EEE2;background-image:radial-gradient(#E6D7C2 1px,transparent 1px);border-bottom-color:var(--line)}
+#welcome .hc.wide .art{border-right-color:var(--line)}
+#welcome .hc .txt i{color:#C2652A;font-style:normal;font-weight:600}
+#welcome .hc .txt p{font-size:17px;line-height:1.45;max-width:36ch}
+#welcome .win{box-shadow:0 30px 80px rgba(120,70,20,.12);border-color:var(--line)}
+#welcome .mini,#welcome .mscr{border-color:var(--line)}
