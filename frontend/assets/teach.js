@@ -1,4 +1,4 @@
-/* A capture or upload stays local until Analyse. Only the sample button loads saved steps. */
+/* A capture or upload stays local until Analyse. Saved steps load only on a sample request. */
 let clip=null,walkthroughRevision=0;
 function note(html,warn){
   $("teachNote").innerHTML=html?`<div class="note${warn?" warn":""}">${html}</div>`:"";
