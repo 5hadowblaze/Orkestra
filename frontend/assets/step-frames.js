@@ -6,8 +6,11 @@ window.OrkestraStepFrames = (() => {
   // arrive after cancellation, so it must use the same completion guard.
   function wait(video, signal, event, start) {
     return new Promise((resolve, reject) => {
+      let settled = false;
       const timer = setTimeout(fail, 10000);
       function finish(value) {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
         if (event) video.removeEventListener(event, finish);
         video.removeEventListener("error", fail);

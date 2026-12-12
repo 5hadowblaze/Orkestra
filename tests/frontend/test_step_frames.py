@@ -46,6 +46,29 @@ def page(browser):
         if (name === "video") decoders.push(node);
         return node;
       };
+      window.recordClip = async chunked => {
+        const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
+        canvas.width=800; canvas.height=450;
+        const stream=canvas.captureStream(20);
+        const recorder=new MediaRecorder(stream, {mimeType:"video/webm;codecs=vp8"});
+        const chunks=[];
+        recorder.ondataavailable=e=>chunks.push(e.data);
+        const stopped=new Promise(resolve=>recorder.onstop=resolve);
+        if (chunked) recorder.start(100); else recorder.start();
+        async function colour(value) {
+          ctx.fillStyle=value;
+          for (let i=0;i<12;i++){
+            ctx.fillRect(0,0,800,450);
+            await new Promise(resolve=>setTimeout(resolve,50));
+          }
+        }
+        await colour("red");
+        await colour("blue");
+        recorder.stop();
+        await stopped;
+        stream.getTracks().forEach(t=>t.stop());
+        return new Blob(chunks,{type:recorder.mimeType});
+      };
       window.inspect = async image => {
         if (!image) return null;
         const bitmap = await createImageBitmap(image);
@@ -66,29 +89,12 @@ def page(browser):
 
 def test_recorded_webm_uses_one_decoder_for_multiple_exact_offsets(page):
     results = page.evaluate("""async () => {
-      const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
-      canvas.width=800; canvas.height=450;
-      const stream=canvas.captureStream(20);
-      const recorder=new MediaRecorder(stream, {mimeType:"video/webm;codecs=vp8"});
-      const chunks=[];
-      recorder.ondataavailable=e=>chunks.push(e.data);
-      const stopped=new Promise(resolve=>recorder.onstop=resolve);
-      recorder.start(100);
-      async function colour(value) {
-        ctx.fillStyle=value;
-        for (let i=0;i<12;i++){
-          ctx.fillRect(0,0,800,450);
-          await new Promise(resolve=>setTimeout(resolve,50));
-        }
-      }
-      await colour("red");
-      await colour("blue");
-      recorder.stop();
-      await stopped;
-      stream.getTracks().forEach(t=>t.stop());
-      const blob=new Blob(chunks,{type:recorder.mimeType});
+      const blob=await recordClip(true);
       const probe=new Audio();
-      const loaded=new Promise(resolve=>probe.onloadedmetadata=resolve);
+      const loaded=new Promise((resolve,reject)=>{
+        probe.onloadedmetadata=resolve;
+        probe.onerror=()=>reject(Error("Cannot probe test clip"));
+      });
       probe.src=URL.createObjectURL(blob);
       await loaded;
       const missing=!Number.isFinite(probe.duration);
@@ -125,3 +131,28 @@ def test_invalid_or_cancelled_inputs_and_decode_error(page):
       queued.abort(); active.abort();
       return [before, invalid.every(x=>x===null), await a, await b, await capture(video,0)];
     }""") == [0, True, None, None, None]
+
+def test_aborting_during_encoding_drops_stale_callback_and_keeps_next_file_frame(page):
+    result = page.evaluate("""async () => {
+      const blob=await recordClip(false);
+      const file=new File([blob],"fixture.webm",{type:blob.type});
+      const controller=new AbortController();
+      const encoder=HTMLCanvasElement.prototype.toBlob;
+      let encoded;
+      const blocked=new Promise(resolve=>{ encoded=resolve; });
+      HTMLCanvasElement.prototype.toBlob=function(callback,...args){
+        HTMLCanvasElement.prototype.toBlob=encoder;
+        encoder.call(this, image=>encoded(()=>callback(image)), ...args);
+      };
+      const first=capture(file,100,{signal:controller.signal});
+      const next=capture(file,850);
+      // Fail promptly if the first capture ends before the encoder is reached.
+      const deliver=await Promise.race([blocked,first]);
+      if(typeof deliver!=="function")return false;
+      controller.abort();
+      const stale=await first;
+      const current=await next;
+      deliver();
+      return [stale===null, await inspect(current), created];
+    }""")
+    assert result == [True, ["image/jpeg", 480, 270, "blue"], 2]
