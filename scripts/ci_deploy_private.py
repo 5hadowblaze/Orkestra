@@ -3,6 +3,7 @@ from importlib import import_module
 import os
 from pathlib import Path
 import re
+import time
 from urllib.parse import urlsplit
 
 import httpx
@@ -18,6 +19,9 @@ SERVICES = (
     ("deploy.modal_app", "orkestra_app", "orkestra"),
 )
 SECRET = "orkestra-keys"
+# Allow the graph's 60s startup and 600s import limits plus a small margin.
+GRAPH_TIMEOUT = 720
+GRAPH_POLL_INTERVAL = 5
 MODEL_SETTINGS = ("GEMINI_API_KEY", "ORKESTRA_MODEL_KEY", "ORKESTRA_MODEL_URL")
 OPTIONAL_KEYS = (*MODEL_SETTINGS, "FIRECRAWL_API_KEY", "FAL_KEY", *polyai_config.SETTINGS)
 RUNTIME_KEYS = ("DEMO_PASSWORD", *OPTIONAL_KEYS)
@@ -64,7 +68,7 @@ def modal_origin(url, label, workspace):
     return url.rstrip("/"), match[1]
 
 
-def check_access(client, label, password, *, expected_model="scripted"):
+def check_access(client, label, password, *, expected_model="scripted", wait_for_graph=False):
     path = "/api/status" if label == "orkestra" else "/"
     if client.get(path).status_code != 401:
         raise SystemExit(f"{label} did not reject anonymous access")
@@ -73,14 +77,35 @@ def check_access(client, label, password, *, expected_model="scripted"):
         path = "/d/claims-and-payments-handbook"
         if client.get(path).status_code != 401:
             raise SystemExit("Handbook did not reject anonymous access")
-    response = client.get(path, headers={"Authorization": f"Bearer {password}"})
-    if response.status_code != 200:
-        raise SystemExit(f"{label} failed its authenticated read")
-    if label == "orkestra":
+    headers = {"Authorization": f"Bearer {password}"}
+    deadline = time.monotonic() + GRAPH_TIMEOUT if wait_for_graph else None
+
+    def remaining():
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            raise SystemExit("Timed out waiting for the insurance graph to become ready")
+        return seconds
+
+    while True:
+        options = {"timeout": min(120, remaining())} if wait_for_graph else {}
+        response = client.get(path, headers=headers, **options)
+        if response.status_code != 200:
+            raise SystemExit(f"{label} failed its authenticated read")
+        if label != "orkestra":
+            return
+        # Model mode reports configuration only. No provider request is made here.
         status = response.json()
-        if (status.get("desk") != os.environ["DESK_URL"] or status.get("model") != expected_model
-                or status.get("db") not in {"starting", "ready"}):
-            raise SystemExit("Unexpected app configuration or database state")
+        if status.get("desk") != os.environ["DESK_URL"] or status.get("model") != expected_model:
+            raise SystemExit("Unexpected app configuration")
+        if status.get("db") not in {"starting", "ready"}:
+            raise SystemExit("Insurance graph failed to start or returned an unexpected state")
+        if not wait_for_graph:  # Offline preflight suppresses graph startup.
+            return
+        budget = remaining()
+        if status["db"] == "ready":
+            print("Verified insurance graph readiness", flush=True)
+            return
+        time.sleep(min(GRAPH_POLL_INTERVAL, budget))
 
 
 def store_secret(modal, name, keys):
@@ -103,7 +128,8 @@ def publish(modal, keys):
         origin, workspace = modal_origin(url, label, workspace)
         with httpx.Client(base_url=origin, timeout=120, trust_env=False, follow_redirects=False) as client:
             mode = "live" if keys["GEMINI_API_KEY"] or keys["ORKESTRA_MODEL_KEY"] else "scripted"
-            check_access(client, label, keys["DEMO_PASSWORD"], expected_model=mode)
+            check_access(client, label, keys["DEMO_PASSWORD"], expected_model=mode,
+                         wait_for_graph=label == "orkestra")
         if label == DESK:
             os.environ["DESK_URL"] = origin
         print(f"Verified private access for {label}", flush=True)

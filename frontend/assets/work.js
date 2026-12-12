@@ -116,39 +116,67 @@ async function audit(){
   }
 }
 async function watchScreen(){
-  const b=$("screenBtn"), queue=$("workBtn");
+  const b=$("screenBtn"), queue=$("workBtn"), current=run;
   if(b.disabled || queue.disabled) return;
+  const active=()=>run===current && b.isConnected;
   b.disabled=queue.disabled=true;
+  $("workNote").textContent="";
   try {
-    await playScreen(b);
+    await playScreen(b, active);
   } catch {
-    if(b.isConnected) {
+    if(active()) {
+      lit("worker","Check the payment log");
       status(false,"Browser status unknown");
-      $("screenBox").textContent="Could not confirm the browser result. Check the payment log before retrying.";
+      b.textContent=b.pendingScreen ? "Reconnect to browser" : "Watch the next claim";
+      $("screenBox").textContent=b.pendingScreen
+        ? "Connection lost. Reconnect to check this claim without starting another one."
+        : "Could not confirm the browser result. Check the payment log before retrying.";
     }
   } finally {
     b.disabled=queue.disabled=false;
   }
 }
-async function playScreen(b){
-  const r=await post("/api/work/screen",{run,learned});if(!r.ok){$("screenBox").innerHTML=`<div class="note warn">${esc(r.error)}</div>`;b.disabled=false;return}
+async function playScreen(b, active){
+  // A lost poll does not stop the server thread. Resume its frames on retry.
+  const r=b.pendingScreen ?? await post("/api/work/screen",{run});
+  if(!active()) return;
+  if(!r.ok){
+    $("screenBox").innerHTML=`<div class="note warn">${esc(r.error)}</div>`;
+    status(false,"Browser did not start");
+    return;
+  }
+  b.pendingScreen=r;
   appear("worker");lit("worker","Working in the browser");status(true,"Browser agent working");
   $("screenBox").innerHTML=`<div class="bwin"><div class="bbar"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i><span>Harbourline payment system, operated by Orkestra</span><span class="chip" id="scChip">Working on ${r.claim}</span></div>
     <div class="bbody"><div class="bshot"><img id="scImg" alt="The payment system as the agent sees it"></div><div class="bside"><div class="sidelabel" style="padding:0 0 8px">What the agent is doing</div><ol class="story" id="scLog" style="max-height:340px"></ol></div></div></div><div id="scResult"></div>`;
   let n=0,i=0;
-  while(true){const f=await getJSON(`/api/work/screen/${r.run}?since=${n}`);if(!f.ok)throw new Error("Browser status unknown");
+  while(active()){
+    const f=await getJSON(`/api/work/screen/${r.run}?since=${n}`);
+    if(!active()) return;
+    if(!f.ok || f.claim!==r.claim){
+      delete b.pendingScreen;
+      throw new Error("Browser status unknown");
+    }
     for(const x of f.frames){n++;if(x.img)$("scImg").src=x.img;
       if(x.kind==="act"||x.kind==="look"){const li=document.createElement("li");li.className="new";$("scLog").querySelectorAll("li.new").forEach(l=>l.classList.remove("new"));li.innerHTML=`<span class="n">${++i}</span><div><p>${esc(x.caption)}</p><div class="sub"></div></div>`;$("scLog").appendChild(li);$("scLog").scrollTop=1e6}
       if(x.kind==="why"){const l=$("scLog").lastElementChild;if(l)l.querySelector(".sub").textContent=x.caption}
-      await new Promise(z=>setTimeout(z,x.img?650:150))}
+      await new Promise(z=>setTimeout(z,x.img?650:150));
+      if(!active()) return;
+    }
     if(f.done&&!f.frames.length){const res=f.result,st=res&&res.status;
+      delete b.pendingScreen;
       $("scChip").textContent=f.error?"Stopped":st==="paid"?"Paid":st==="held"?"Held for you":st==="sent back"?"Sent back":"Left in the queue";$("scChip").className="chip"+(st==="held"?" hold":"");
       $("scResult").innerHTML=f.error?`<div class="note warn">The browser agent stopped: ${esc(f.error)}</div>`:
         `<div class="banner ${st==="paid"?"yes":"no"}">${r.claim}: ${st==="paid"?"paid by the agent, clicking through the same screens you used.":st==="held"?"the agent pressed Issue payment, and the rule you approved held it. "+esc(res.reason)+".":st==="sent back"?"sent back to the claims team. "+esc(res.reason)+".":"the agent stopped without finishing, so the claim is still in the queue."} ${res?res.actions.length+" actions in "+res.seconds+" seconds.":""}</div>`;
       if(f.sight&&!f.sight.error)$("scResult").insertAdjacentHTML("beforeend",`<p style="color:var(--soft);font-size:14.5px;margin:6px 2px 0">A second agent looked at the final screen and read: “${esc(f.sight.read)}”. ${f.sight.agrees?"That matches what the payment system recorded.":"That does not match the payment system's record ("+esc(st||"in queue")+"), so a person should check this claim."}</p>`);
       const handled = !f.error && ["paid","held","sent back"].includes(st);
       lit("worker",handled ? `Handled ${r.claim} on screen` : "Check the payment log",handled);
-      status(false,handled ? "Browser agent finished" : "Browser agent stopped");b.textContent="Watch it do the next claim";await refreshWork();break}
+      status(false,handled ? "Browser agent finished" : "Browser agent stopped");
+      b.textContent=handled ? "Watch it do the next claim" : "Retry from the queue";
+      await refreshWork().catch(()=>{
+        if(active()) $("workNote").textContent="Totals unavailable. Check the payment log.";
+      });
+      break}
     await new Promise(z=>setTimeout(z,400))}}
 // Stop taking new claims on the first error, but let every submitted request settle before retry.
 async function processClaims(todo, current, progress) {
