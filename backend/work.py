@@ -240,10 +240,13 @@ def api_work_screen(body: dict):
                                      if e["claim"] == claim and e["by"] == operator)
                         if actions:
                             outcomes = ("paid", "held") if paying else ("sent back",)
-                            if entry["result"] not in outcomes:
+                            reference = claim if any(row["action"] == "reference" for row in actions) else ""
+                            if (entry["result"] not in outcomes
+                                    or paying and (entry["reference"] != reference
+                                                   or entry["amount"] != view["decision"]["amount_approved"])
+                                    or not paying and entry["reason"] != (
+                                        "Claim was denied" if view["decision"]["decision"] == "denied" else "No decision yet")):
                                 raise screen.Stopped("Unexpected desk receipt. Review the payment log.")
-                            board["next_batch"] += 1
-                            board["assigned_claim"] = None
                     except screen.Stopped:
                         raise
                     except Exception:
@@ -262,11 +265,23 @@ def api_work_screen(body: dict):
                     raise screen.Stopped("Another worker handled this claim. Check the payment log.")
                 run["result"] = {**out, "status": "in queue", "reason": ""}
                 return
+            if actions:
+                # A receipt alone cannot advance past a failed post-submit check.
+                with run_lock:
+                    if not can_work(body):
+                        raise screen.Stopped("The run changed. Check the current queue.")
+                    board["next_batch"] += 1
+                    board["assigned_claim"] = None
             status = entry["result"]
             run["result"] = {**out, "status": status, "reason": entry.get("reason", "")}
             try:        # a second agent looks at the final picture, and code compares what it read with the payment system
                 from orkestra.watcher import look
-                last = next(f["img"] for f in reversed(run["frames"]) if f["img"])
+                if actions:
+                    # A final return to the queue can hide the receipt.
+                    receipt = next(i for i, row in enumerate(actions) if row["action"] in ("pay", "send_back"))
+                    last = [f["img"] for f in run["frames"] if f["kind"] == "act"][receipt]
+                else:
+                    last = next(f["img"] for f in reversed(run["frames"]) if f["img"])
                 seen = look(last, claim)
                 run["sight"] = {**seen, "agrees": seen["outcome"] == status}
             except Exception:

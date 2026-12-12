@@ -68,6 +68,7 @@ def execute(page, base, claim, steps, actions, on_frame, submit, active):
     base = base.rstrip("/")
     path = f"/claim/{claim}"
     done = []
+    submitted = False
     decision, bank, reference, confirmed = None, False, "", False
 
     def require(condition, message):
@@ -83,6 +84,8 @@ def execute(page, base, claim, steps, actions, on_frame, submit, active):
                 page.locator("#nav-queue").click()
             require(page.url == base + "/" and page.locator("h1").inner_text() == "Payment queue",
                     "Could not verify the payment queue.")
+            if submitted:
+                require(not page.locator("#open-" + claim).count(), "The submitted claim is still in the queue.")
         elif action == "open_claim":
             link = page.locator("#open-" + claim)
             require(link.get_attribute("href") == path, "The assigned claim is unavailable.")
@@ -136,6 +139,7 @@ def execute(page, base, claim, steps, actions, on_frame, submit, active):
                         and form.locator("[name=claim]").input_value() == claim and button.is_enabled(),
                         "The form does not match the approved action.")
                 submit(button.click)
+                submitted = True
                 require(page.url == base + "/result/" + claim and page.locator("#result").is_visible(),
                         "Check the payment log. The browser receipt was unavailable.")
             else:
