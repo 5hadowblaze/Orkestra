@@ -133,3 +133,13 @@ def test_ambiguous_or_failed_response_never_retries(demo, monkeypatch, status, r
     assert app.post(PATH, json=BODY).json() == {"ok": False, "message": work.polyai.FALLBACK}
     assert not app.post(PATH, json=BODY).json()["ok"]
     assert len(requests) == 1 and work.flow["answer"] is None
+
+
+def test_only_waiting_question_exposes_server_voice_context(demo):
+    app, _, requests, work = demo
+    context = "I checked the demo. An investigation could be open. Hold those payments?"
+    work.flow["question"]["voice_context"] = context
+    assert app.get("/api/question").json()["voice_context"] == context
+    work.flow["answer"] = {"decision": "no"}
+    assert app.get("/api/question").json()["voice_context"] is None
+    assert not requests

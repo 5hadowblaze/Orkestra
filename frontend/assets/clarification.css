@@ -121,9 +121,11 @@
 @keyframes call-in {from {opacity:0;translate:0 14px;scale:.94}}
 @keyframes voice-bar {to {transform:scaleY(.42)}}
 @keyframes phone-ring {4%,12%,20% {rotate:13deg} 8%,16% {rotate:-13deg} 24% {rotate:0deg}}
-#clarification .call-choices .proposed {color:#1c1942;background:#d8ceff;border-color:white}
 #clarification .call-opt-in, #clarification .call-transcript:not(:empty) {margin-top:12px;color:#ddd8ef;font-size:13px}
-#clarification .call-opt-in button {width:100%;margin-bottom:6px}
+#clarification .call-opt-in button {width:100%;margin-top:10px}
+#clarification .call-opt-in b {display:block;color:white;margin-bottom:4px}
+#clarification:has(.call-opt-in:not([hidden])) {width:min(416px,calc(100% - 24px))}
+#clarification .call-live p {font-size:16px;line-height:1.4}
 #clarification .call-transcript {max-height:7em;overflow:auto;overflow-wrap:anywhere}
 @media (max-width:360px) {
   #clarificationToast {gap:8px;padding:10px}

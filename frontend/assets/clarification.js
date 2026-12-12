@@ -35,7 +35,7 @@ window.OrkestraClarification = (() => {
       speechSynthesis.cancel();
     }
   }
-  function ring() {
+  function cue(notes) {
     if (muted || audio?.state !== "running") return;
     const start = audio.currentTime;
     output = audio.createGain();
@@ -53,29 +53,78 @@ window.OrkestraClarification = (() => {
       tone.start(t);
       tone.stop(t + duration);
     }
-    // A high double tap, then three soft, separated arpeggios.
-    note(0, 1175, .22, .046);
-    note(.105, 1568, .36, .038);
-    for (const beat of [.72, 3.32, 5.92]) {
-      [523, 659, 784, 659].forEach((hz, i) => note(beat + i * .155, hz, .62, .07));
-    }
+    notes(note);
   }
-  function speak(question) {
-    if (muted || !window.speechSynthesis) return;
+  function ring() {
+    cue(note => {
+      // A high double tap, then three soft, separated arpeggios.
+      note(0, 1175, .22, .046);
+      note(.105, 1568, .36, .038);
+      for (const beat of [.72, 3.32, 5.92]) {
+        [523, 659, 784, 659].forEach((hz, i) => note(beat + i * .155, hz, .62, .07));
+      }
+    });
+  }
+  function speak(question, unavailable = () => {}) {
+    if (muted) return;
+    if (!window.speechSynthesis) return unavailable();
     const voices = speechSynthesis.getVoices().filter(v => v.localService && /^en[-_]/i.test(v.lang));
     const voice = voices.find(v => v.lang === "en-GB") || voices[0];
-    if (!voice) return;
+    if (!voice) return unavailable();
     const line = new SpeechSynthesisUtterance(question);
     line.voice = voice;
     line.lang = voice.lang;
-    line.onend = line.onerror = () => { if (speech === line) speech = null; };
+    line.onend = () => { if (speech === line) speech = null; };
+    line.onerror = () => {
+      if (speech !== line) return;
+      speech = null;
+      unavailable();
+    };
     speech = line;
-    speechSynthesis.speak(line);
+    try { speechSynthesis.speak(line); } catch { line.onerror(); }
   }
 
-  async function offerVoice({run, question, isCurrent}, card, signal) {
+  // Only a confirmed voice answer gets an affirmative acknowledgement.
+  let dismissReceipt;
+  function receipt(choice) {
+    const page = document.querySelector("#p-check.on");
+    if (!page || document.hidden || active) return;
+    dismissReceipt?.();
+    const text = choice === "yes"
+      ? "The investigation hold is on. The queue is still paused."
+      : choice === "no" ? "The investigation hold is off. The queue is still paused."
+      : "I couldn't confirm your decision. Please check the screen.";
+    const notice = document.createElement("aside");
+    notice.id = "clarificationToast";
+    notice.innerHTML = '<div role="status"></div><button aria-label="Dismiss voice update">×</button>';
+    document.body.append(notice);
+    notice.firstChild.textContent = text;
+    const observer = new MutationObserver(() => {
+      if (!page.classList.contains("on") || !document.querySelector("#storyAsk h2")) dismiss();
+    });
+    function dismiss() {
+      clearTimeout(timer);
+      observer.disconnect();
+      notice.remove();
+      quiet();
+      dismissReceipt = null;
+    }
+    const timer = setTimeout(dismiss, 7500);
+    observer.observe(page, {attributes:true, attributeFilter:["class"]});
+    observer.observe(document.getElementById("storyAsk"), {childList:true});
+    dismissReceipt = notice.lastChild.onclick = dismiss;
+    speak(text, () => cue(note => {
+      const pitches = choice === "yes" ? [523,784] : choice === "no" ? [784,523] : [392,392];
+      pitches.forEach((hz,i) => note(i * .2, hz, .4, .06));
+    }));
+  }
+
+  const usedReplies = new Set();
+  const words = text => text.toLowerCase().replace(/[.,?!]/g, "").replace(/\s+/g, " ").trim();
+
+  async function offerVoice({run, question, isCurrent, verifyWaiting, answer}, card, signal) {
     const voice = window.OrkestraVoice;
-    if (!voice || preview) return;
+    if (!voice || preview || !verifyWaiting) return;
     try {
       if (!await voice.available() || signal.aborted || !isCurrent()) return;
     } catch { return; }
@@ -86,50 +135,75 @@ window.OrkestraClarification = (() => {
     const log = find(".call-transcript");
     optIn.hidden = false;
     start.disabled = muted;
-    start.onclick = async () => {
-      if (muted || signal.aborted || !isCurrent() || start.disabled) return;
+    start.onclick = async event => {
+      if (!event.isTrusted || muted || signal.aborted || !isCurrent() || start.disabled) return;
       start.disabled = true;
       optIn.hidden = true;
       quiet();
       const connection = new AbortController();
-      const current = () => !connection.signal.aborted && !signal.aborted && isCurrent();
-      let session;
+      const current = () => !connection.signal.aborted && !signal.aborted && !document.hidden &&
+        !muted && card.isConnected && isCurrent();
+      let session, heard, prompted = false, checking = false;
       function stop() {
         if (connection.signal.aborted) return;
         connection.abort();
         session?.stop();
       }
       function fallback() {
-        if (!current()) return;
+        if (connection.signal.aborted || signal.aborted) return;
         stop();
         label.textContent = "In-app call · Simulated";
+        card.setAttribute("aria-label", "Questioner · Simulated call");
         status.textContent = "Voice off · Choose on screen";
+        if (!muted && isCurrent() && !document.hidden) speak("Please choose on screen. I haven't applied a voice decision.");
       }
       signal.addEventListener("abort", stop, {once:true});
       find(".call-mute").addEventListener("click", fallback, {once:true});
       const visibility = new IntersectionObserver(([entry]) => { if (!entry.isIntersecting) fallback(); });
       visibility.observe(card);
       connection.signal.addEventListener("abort", () => visibility.disconnect(), {once:true});
-      label.textContent = "OpenAI voice";
+      label.textContent = "OpenAI voice · Spoken decision";
+      card.setAttribute("aria-label", "Questioner · Spoken decision");
+      status.tabIndex = -1;
+      status.focus({preventScroll:true});
       status.textContent = "Connecting…";
       try {
         session = await voice.start({
-          run, question, signal:connection.signal,
+          run, question, applySpokenDecision:true, signal:connection.signal,
           onStatus(text) { if (current()) status.textContent = text; },
           onError: fallback,
           onTranscript(text, role) {
-            if (!current() || !text) return;
-            const line = document.createElement("div");
-            line.textContent = (role === "user" ? "You · " : "Questioner · ") + text;
-            log.append(line);
-            log.scrollTop = log.scrollHeight;
-          },
-          onChoice(choice) {
-            if (!current() || !["yes", "no"].includes(choice)) return;
-            for (const value of ["yes", "no"]) {
-              find(`[data-choice="${value}"]`).classList.toggle("proposed", value === choice);
+            if (!current()) return;
+            if (typeof text !== "string" || !text.trim() || checking) return fallback();
+            if (role === "assistant") {
+              if (prompted || words(text) !== words(question)) return fallback();
+              prompted = true;
+              find("p").textContent = text;
+              return;
             }
-            status.textContent = "Heard “" + choice + "” · Confirm below";
+            if (role !== "user" || !prompted || heard) return fallback();
+            heard = text.trim();
+            log.textContent = "You · " + heard;
+          },
+          async onChoice(choice, proof) {
+            if (!current()) return;
+            // The transport verifies prompt playback, the committed audio turn and
+            // confidence. Independently bind its proof to this card and transcript.
+            if (checking || !prompted || !heard || !/^(yes|no)[.!]?$/i.test(heard) ||
+                heard.toLowerCase().replace(/[.!]$/, "") !== choice ||
+                proof?.verified !== true || proof.run !== run || proof.transcript !== heard ||
+                ![proof.itemId, proof.responseId].every(id =>
+                  typeof id === "string" && id.trim() && !usedReplies.has(id))) return fallback();
+            checking = true;
+            usedReplies.add(proof.itemId);
+            usedReplies.add(proof.responseId);
+            status.textContent = "Checking the current decision…";
+            try {
+              const signal = AbortSignal.any([connection.signal, AbortSignal.timeout(4000)]);
+              if (!await verifyWaiting(signal) || !current()) return fallback();
+            } catch { return fallback(); }
+            stop();
+            await answer(choice, true);
           }
         });
         if (!current()) session?.stop();
@@ -142,6 +216,7 @@ window.OrkestraClarification = (() => {
     `<g fill="${color}" transform="rotate(${i*90} 20 20)"><rect x="1" y="11" width="18" height="8" rx="4"/><path d="M19 9h-4a4 4 0 1 1 4-4z"/></g>`).join("")}</svg>`;
 
   function close() {
+    dismissReceipt?.();
     if (!active) return;
     const {card, toast, space, events, resize, observer, timer} = active;
     active = null;
@@ -187,15 +262,15 @@ window.OrkestraClarification = (() => {
         <p tabindex="-1"></p>
         <div class="call-transcript" role="log" aria-label="Voice transcript"></div>
         <div class="call-opt-in" hidden>
+          <div id="voiceConsent"><b>Your spoken answer applies immediately.</b> Yes enables the hold. No leaves it off. Work stays paused. Your microphone sends audio to OpenAI and may use credits.</div>
           <button aria-describedby="voiceConsent">Use microphone with OpenAI</button>
-          <div id="voiceConsent">Sends audio to OpenAI and may use credits.</div>
         </div>
         <div class="call-choices"><button data-choice="yes">Yes, approve</button><button data-choice="no">No, leave off</button></div>
         <button class="cancel">Cancel</button>
       </div>`;
     toast.id = "clarificationToast";
     toast.innerHTML = `<div class="slack-mark">${slack}</div><div role="status"><strong>Questioner</strong> <small>Slack preview · now</small><div></div></div><button aria-label="Dismiss notification">×</button>`;
-    toast.querySelector('[role="status"] div').textContent = question;
+    toast.querySelector('[role="status"] div').textContent = "Should I hold payments for review while an investigation is open?";
     const find = selector => card.querySelector(selector);
     const transcript = find("p");
     transcript.textContent = question;
@@ -275,7 +350,7 @@ window.OrkestraClarification = (() => {
 
   addEventListener("pagehide", close);
   document.addEventListener("visibilitychange", () => { if (document.hidden) close(); });
-  return {close, show(options) {
+  return {close, receipt, show(options) {
     // Serialise simultaneous tabs where available. Storage contains no transcript.
     const show = () => present(options);
     if (navigator.locks) navigator.locks.request("orkestra.clarification", show).catch(() => {});

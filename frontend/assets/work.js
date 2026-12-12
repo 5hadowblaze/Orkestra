@@ -48,10 +48,27 @@ async function offerCall(currentRun, readAloud = false) {
     const waiting = q.run === currentRun && q.waiting === true;
     if (waiting && q.question && globalThis.OrkestraClarification && q.question === S.question) {
       status(false, "Waiting for your answer");
-      const question = $("storyAsk").querySelector("h2").textContent;
-      const isCurrent = () => run === currentRun && !answerState && !S.answering && S.question === q.question &&
-        $("p-check").classList.contains("on") && $("storyAsk").querySelector("h2")?.textContent === question;
-      globalThis.OrkestraClarification.show({run: currentRun, question, isCurrent, answer, readAloud});
+      const heading = $("storyAsk").querySelector("h2").textContent;
+      const context = q.voice_context, state = S;
+      // Only the server's bounded script can be spoken or offered to Realtime.
+      // Neither the walkthrough nor the generated board wording is a voice prompt.
+      const matched = typeof context === "string" && context.trim() && context === S.voiceContext;
+      const fallbackIntro = local ? "In this simulation, I checked how claims are paid." :
+        "I checked how the demo handles claim payments.";
+      const question = matched ? context : fallbackIntro +
+        " The process could pay a claim while an investigation is still open. Should I hold those payments for human review?";
+      const isCurrent = () => run === currentRun && state === S && !answerState && !S.answering &&
+        S.question === q.question && (!matched || S.voiceContext === context) &&
+        $("p-check").classList.contains("on") && $("storyAsk").querySelector("h2")?.textContent === heading;
+      const verifyWaiting = async signal => {
+        const response = await fetch("/api/question", {cache:"no-store", signal, redirect:"error"});
+        if (!response.ok) return false;
+        const latest = await response.json();
+        return latest.run === currentRun && latest.waiting === true &&
+          latest.question === q.question && latest.voice_context === context;
+      };
+      globalThis.OrkestraClarification.show({run:currentRun, question, isCurrent, answer, readAloud,
+        verifyWaiting:matched && !local ? verifyWaiting : null});
     } else if (readAloud) {
       $("voiceBtn").textContent = "Question unavailable. Choose on screen.";
     }
@@ -84,36 +101,41 @@ async function offerCall(currentRun, readAloud = false) {
     box.textContent = fallback;
   }
 }
-// Replay the current question locally. Speech alone never submits an answer.
+// A replay alone never authorises microphone access.
 function askAloud(){
   if (!answerState && !S.answering) offerCall(run, true);
 }
 
-async function answer(d){
-  if(answerState || S.answering) return;
-  const current = run;
+async function answer(d, spoken = false){
+  if(answerState || S.answering || !["yes", "no"].includes(d)) return;
+  const current = run, state = S;
+  const by = spoken ? "expert, by voice in the app" : "expert, in the app";
   S.answering = true;
   globalThis.OrkestraClarification?.close();
   const buttons = $("storyAsk").querySelectorAll("button");
   buttons.forEach(button => button.disabled = true);
   try {
-    const r = await post("/api/answer", {run:current, decision:d, by:"expert, in the app"});
-    if(current !== run) return;
-    if(!r.ok || r.rule_on !== (d === "yes")) throw new Error(r.error || "Check the rule at the payment desk.");
+    const r = await post("/api/answer", {run:current, decision:d, by});
+    if(current !== run || state !== S) return;
+    if(r.ok !== true || r.rule_on !== (d === "yes") || (spoken && r.decision !== d)) {
+      throw new Error(r.error || "Check the rule at the payment desk.");
+    }
   } catch(err) {
-    if(current !== run) return;
+    if(current !== run || state !== S) return;
     // A lost reply may follow a successful write. Only resume the recorded decision.
     const board = await getJSON("/api/board").catch(() => null);
-    if(current !== run) return;
-    if(board?.run !== current || board.answer?.decision !== d) {
+    if(current !== run || state !== S) return;
+    if(board?.run !== current || board.answer?.decision !== d || (spoken && board.answer.by !== by)) {
       S.answering = false;
       buttons.forEach(button => button.disabled = false);
       tell("<strong>Could not confirm your decision.</strong>",esc(err.message));
+      if (spoken) globalThis.OrkestraClarification?.receipt(null);
       return;
     }
   }
   S.answered=true;watching=false;status(false,"Agents finished");answerState=d;
   tell(`<strong>You</strong> ${d==="yes"?"enabled the demo investigation hold.":"left the demo investigation hold off."}`);decision();
+  if (spoken) globalThis.OrkestraClarification?.receipt(d);
   if(d==="yes"){lit("questioner","You said yes",true);wire("questioner","worker");$("st-worker").textContent="Ready, with the rule"}else{lit("questioner","You said no");appear("worker");$("st-worker").textContent="Ready, hold off"}}
 function toWork(){if($("workBtn"))return go("work");$("workBody").innerHTML=`<div class="banner ${answerState==="yes"?"yes":"no"}" style="margin-top:0">${answerState==="yes"?"Open investigations pause demo payments for review.":"The investigation hold is off. Approved claims may be paid during an investigation."}</div>
   <p class="sublabel">${preview?"Preview uses a fixed approval check. It attempts payment for approved claims and returns the rest.":"The demo worker uses the confirmed steps as context to pay or return claims. It cannot run other workflows."}</p>

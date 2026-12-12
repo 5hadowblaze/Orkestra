@@ -155,3 +155,32 @@ test("a repeated log keeps review controls and animates only newly handled claim
   assert.equal(rows[1],first);
   assert.deepEqual(entered,[rows[0]]);
 });
+
+test("spoken decisions acknowledge only a matching desk response or recorded voice decision", async () => {
+  for (const result of ["yes", "no", "lost", "rejected", "opposite", "other", "stale"]) {
+    const {ctx, nodes} = desk();
+    const receipts = [], posted = [];
+    nodes.storyAsk = {querySelectorAll:()=>[]};
+    nodes["st-worker"] = {};
+    ctx.tell = ctx.decision = ctx.wire = () => {};
+    ctx.OrkestraClarification = {close(){}, receipt:d=>receipts.push(d)};
+    const choice = result === "no" ? "no" : "yes";
+    ctx.post = async (path, body) => {
+      assert.equal(path, "/api/answer");
+      posted.push(body);
+      if (result === "stale") ctx.run++;
+      if (["lost", "other"].includes(result)) throw new Error("lost");
+      return {ok:result !== "rejected", rule_on: choice === "yes", decision:result === "opposite" ? "no" : choice};
+    };
+    ctx.getJSON = async () => ({run:1,answer:["lost", "other"].includes(result)
+      ? {decision:choice, by:result === "lost" ? posted[0].by : "another tab"} : null});
+    const pending = ctx.answer(choice, true);
+    assert.deepEqual(receipts, []);
+    await pending;
+    assert.equal(posted.length, 1);
+    assert.match(posted[0].by, /voice/);
+    const accepted = ["yes", "no", "lost"].includes(result);
+    assert.deepEqual(receipts, result === "stale" ? [] : [accepted ? choice : null]);
+    assert.equal(ctx.answerState, accepted ? choice : null);
+  }
+});
