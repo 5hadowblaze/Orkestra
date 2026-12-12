@@ -82,3 +82,55 @@ test("double clicks cannot submit competing decisions, and a dropped reply is ch
   assert.deepEqual(attempts,["yes"]);
   assert.equal(ctx.answerState,"yes");
 });
+
+function browserDesk(){
+  const {ctx,nodes}=desk();
+  Object.assign(nodes, {screenBtn:{isConnected:true},screenBox:{},scResult:{},scChip:{}});
+  const starts=[], labels=[];
+  ctx.post=async path=>{
+    starts.push(path);
+    return {ok:true,run:"job",claim:"A"};
+  };
+  ctx.lit=(_,label)=>labels.push(label);
+  ctx.refreshWork=async()=>{};
+  return {ctx,nodes,starts,labels};
+}
+
+test("reconnect resumes the same browser job and leaves a queued claim retryable",async()=>{
+  const {ctx,nodes,starts,labels}=browserDesk();
+  ctx.getJSON=async()=>{throw new Error("connection lost")};
+  await ctx.watchScreen();
+  assert.match(nodes.screenBtn.textContent,/Reconnect/);
+  assert.equal(nodes.screenBtn.disabled,false);
+  ctx.getJSON=async path=>{
+    assert.equal(path,"/api/work/screen/job?since=0");
+    return {ok:true,claim:"A",frames:[],done:true,result:{status:"in queue",actions:[],seconds:1}};
+  };
+  await ctx.watchScreen();
+  assert.deepEqual(starts,["/api/work/screen"]);
+  assert.equal(nodes.workBtn.disabled,false);
+  assert.match(nodes.screenBtn.textContent,/Retry/);
+  assert.equal(nodes.scChip.textContent,"Left in the queue");
+  assert.ok(!labels.some(label=>label.startsWith("Handled")));
+});
+
+test("stale browser frames cannot paint a new run",async()=>{
+  const {ctx,nodes}=browserDesk();
+  ctx.getJSON=async()=>{
+    ctx.run=2;
+    nodes.screenBox.textContent="New run";
+    return {ok:false};
+  };
+  await ctx.watchScreen();
+  assert.equal(nodes.screenBox.textContent,"New run");
+});
+
+test("an unavailable totals refresh preserves a confirmed browser receipt",async()=>{
+  const {ctx,nodes}=browserDesk();
+  ctx.getJSON=async()=>({ok:true,claim:"A",frames:[],done:true,result:{status:"paid",actions:[{}],seconds:1}});
+  ctx.refreshWork=async()=>{throw new Error("offline")};
+  await ctx.watchScreen();
+  assert.equal(nodes.scChip.textContent,"Paid");
+  assert.match(nodes.workNote.textContent,/Totals unavailable/);
+  assert.equal(nodes.screenBtn.disabled,false);
+});
