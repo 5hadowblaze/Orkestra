@@ -185,7 +185,7 @@ async function playScreen(b, active){
   b.pendingScreen=r;
   appear("worker");lit("worker","Working in the browser");status(true,"Browser agent working");
   $("screenBox").innerHTML=`<div class="bwin"><div class="bbar"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i><span>Harbourline payment system, operated by Orkestra</span><span class="chip" id="scChip">Working on ${r.claim}</span></div>
-    <div class="bbody"><div class="bshot"><img id="scImg" alt="The payment system as the agent sees it"></div><div class="bside"><div class="sidelabel" style="padding:0 0 8px">What the agent is doing</div><ol class="story" id="scLog" style="max-height:340px"></ol></div></div></div><div id="scResult"></div>`;
+    <div class="bbody"><div class="bshot"><img id="scImg" alt="The payment system as the agent sees it"></div><div class="bside"><div class="sidelabel" style="padding:0 0 8px">What the agent is doing</div><ol class="story${S.approval?" approvedLog":""}" id="scLog" style="max-height:340px"></ol></div></div></div><div id="scResult"></div>`;
   let n=0,i=0;
   while(active()){
     const f=await getJSON(`/api/work/screen/${r.run}?since=${n}`);
@@ -195,7 +195,17 @@ async function playScreen(b, active){
       throw new Error("Browser status unknown");
     }
     for(const x of f.frames){n++;if(x.img)$("scImg").src=x.img;
-      if(x.kind==="act"||x.kind==="look"){const li=document.createElement("li");li.className="new";$("scLog").querySelectorAll("li.new").forEach(l=>l.classList.remove("new"));li.innerHTML=`<span class="n">${++i}</span><div><p>${esc(x.caption)}</p><div class="sub"></div></div>`;$("scLog").appendChild(li);$("scLog").scrollTop=1e6;globalThis.deskMotion?.enter(li,0,-5,200)}
+      if(x.kind==="act"||x.kind==="look"){
+        const li=document.createElement("li");
+        li.className="new";
+        $("scLog").querySelectorAll("li.new").forEach(l=>l.classList.remove("new"));
+        // Recorded captions already contain the approved step number. Setup is unnumbered.
+        const number=S.approval?"":`<span class="n">${++i}</span>`;
+        li.innerHTML=`${number}<div><p>${esc(x.caption)}</p><div class="sub"></div></div>`;
+        $("scLog").appendChild(li);
+        $("scLog").scrollTop=1e6;
+        globalThis.deskMotion?.enter(li,0,-5,200);
+      }
       if(x.kind==="why"){const l=$("scLog").lastElementChild;if(l)l.querySelector(".sub").textContent=x.caption}
       await new Promise(z=>setTimeout(z,x.img?650:150));
       if(!active()) return;
