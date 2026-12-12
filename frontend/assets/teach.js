@@ -481,6 +481,7 @@ function setupRegulations(walkthroughId){
     }catch{
       if(current())results.textContent=messages.unavailable;
     }finally{
+      if(current())globalThis.activityView?.read();
       region.disabled=false;
       button.disabled=region.value!=="GB";
     }

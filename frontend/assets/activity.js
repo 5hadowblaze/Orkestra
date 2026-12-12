@@ -3,7 +3,7 @@
 globalThis.activityView = (() => {
   const states = {running:"Running",succeeded:"Succeeded",failed:"Failed",skipped:"Skipped",fallback:"Fallback"};
   const agents = {
-    watcher:"Watcher", transcriber:"Transcription", reader:"Reader", regulations:"Regulations",
+    watcher:"Watcher", transcriber:"Transcriber", reader:"Reader", regulations:"Regulations",
     explorer:"Explorer", conductor:"Conductor", detective:"Detective", attacker:"Attacker",
     fixer:"Fixer", worker:"Worker", questioner:"Questioner", code:"Scoring", reviewer:"Reviewer", browser:"Browser"
   };
@@ -41,7 +41,8 @@ globalThis.activityView = (() => {
       const provider=label(providers,item.provider);
       const source=label(sources,item.source);
       const operation=source && item.action==="scrape" ? source : action || actor || "Background step";
-      const context=[action && actor,provider].filter(Boolean).join(" · ");
+      const lookup=item.agent==="reader" && ["search","scrape"].includes(item.action);
+      const context=[lookup ? "Regulations" : action && actor,provider].filter(Boolean).join(" · ");
       const details=[];
       if(Number.isSafeInteger(item.attempt) && item.attempt>0)details.push("Attempt "+item.attempt);
       if(item.fallback===true && state!=="fallback")details.push("Fallback");
@@ -127,8 +128,9 @@ globalThis.activityView = (() => {
     if(!snapshot?.walkthrough_id || !Array.isArray(snapshot.entries))return false;
     if(scope.pending){
       // The server only publishes the new ID after analysis. While pending,
-      // accept only an active Watcher on a pre-check feed, never an old run.
-      return snapshot.run===0 && snapshot.entries.some(e=>e?.agent==="watcher" && e.status==="running");
+      // accept only active recording stages on a pre-check feed, never a prior run.
+      return snapshot.run===0 && snapshot.entries.some(e=>
+        ["watcher","transcriber","reviewer"].includes(e?.agent) && e.status==="running");
     }
     return snapshot.walkthrough_id===scope.id && snapshot.run===scope.run;
   }

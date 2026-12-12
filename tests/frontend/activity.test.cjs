@@ -56,3 +56,16 @@ test("a source must be identified explicitly and never inferred from order",()=>
   assert.equal(rows[1].operation,rows[0].operation);
   assert.match(rows[2].operation,/FCA Handbook/);
 });
+
+test("recording analysis includes the separate transcriber, vision and review operations",()=>{
+  const {matches,project}=model();
+  for(const agent of ["transcriber","watcher","reviewer"]){
+    const entry={id:1,agent,action:agent==="transcriber"?"transcribe":"vision",status:"running"};
+    const snapshot={run:0,walkthrough_id:"pending",entries:[entry]};
+    assert.equal(matches(snapshot,{pending:true}),true);
+    if(agent==="transcriber"){
+      assert.equal(project(snapshot)[0].operation,"Transcribe audio");
+      assert.equal(project(snapshot)[0].context,"Transcriber");
+    }
+  }
+});
