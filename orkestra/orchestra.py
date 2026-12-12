@@ -307,8 +307,9 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
                 wins += bool(won)
                 show = won[0] if won else mine[0]
                 verdict = ("the rule let it through" if show["should_hold"] else "the rule held a good record") if won else "the rule got every case right"
+                expected = {"should_hold": show["should_hold"]} if isinstance(show.get("should_hold"), bool) else {}
                 say(f"attacker {i + 1}", "attack", f"{show['story'] or 'case'}: {verdict} ({len(mine)} case(s) planted on a safe copy)",
-                    won=bool(won), cases=len(mine), story=show["story"])
+                    won=bool(won), cases=len(mine), story=show["story"], **expected)
             duel["attacks"] += len(judged)
             # A repair only answers a counterexample once the same inputs pass on a draft.
             passed = [c["linked"] for c in judged if not c["won"]]
@@ -414,7 +415,8 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
                        "if_no": str(got.get("if_no", "")).strip()[:200]}
     except Exception:  # noqa: BLE001  no plain wording: the page shows the rule's own words
         plain_q = {}
-    say("questioner", "question", question, **plain_q)
+    # Zero unresolved seats can also mean no cases were tested.
+    say("questioner", "question", question, duel_verified=duel_verified, attacker_wins=duel["attacker_wins"], **plain_q)
     say("conductor", "decision", "Waiting for the expert's answer." if clean else
         "No clean answer. Waiting for the expert, with the trade-off shown.")
     return {"status": "ready to ask" if clean else "ask, with the trade-off", "model": model.name,
