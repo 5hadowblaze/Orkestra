@@ -2,14 +2,14 @@
 window.OrkestraClarification = (() => {
   const muteKey = "orkestra.muted";
   const seenKey = "orkestra.lastClarification";
-  let audio, output, active, seen, muted = false;
+  let audio, output, active, seen, alertsMuted = false;
   const tones = new Set();
-  try { muted = localStorage.getItem(muteKey) === "true"; } catch {}
+  try { alertsMuted = localStorage.getItem(muteKey) === "true"; } catch {}
 
   let reloading = performance.getEntriesByType("navigation")[0]?.type === "reload";
   function unlock(event) {
     if (event.isTrusted) reloading = false;
-    if (muted || audio?.state === "running") return;
+    if (alertsMuted || audio?.state === "running") return;
     try {
       audio ??= new (window.AudioContext || window.webkitAudioContext)();
       audio.resume().catch(() => {});
@@ -31,7 +31,7 @@ window.OrkestraClarification = (() => {
     }
   }
   function cue(notes) {
-    if (muted || audio?.state !== "running") return;
+    if (alertsMuted || audio?.state !== "running") return;
     const start = audio.currentTime;
     output = audio.createGain();
     output.connect(audio.destination);
@@ -98,10 +98,10 @@ window.OrkestraClarification = (() => {
   const usedReplies = new Set();
   const words = text => text.toLowerCase().replace(/[.,?!]/g, "").replace(/\s+/g, " ").trim();
 
-  async function availability() {
+  async function availability(run) {
     const voice = window.OrkestraVoice;
     try {
-      if (voice?.availability) return await voice.availability();
+      if (voice?.availability) return await voice.availability({run});
       if (voice?.available) return {available:await voice.available()};
     } catch {}
     return {available:false};
@@ -129,27 +129,31 @@ window.OrkestraClarification = (() => {
     delete card.dataset.connected;
     log.textContent = "";
     const connection = new AbortController();
-    const current = () => !connection.signal.aborted && !muted && currentCard();
+    const current = () => !connection.signal.aborted && currentCard();
     let session, heard, prompted = false, checking = false;
     function stop() {
       if (connection.signal.aborted) return;
       connection.abort();
       session?.stop();
     }
-    function fallback() {
+    function fallback(stoppedByUser = false) {
       if (connection.signal.aborted || signal.aborted) return;
       stop();
       const connected = card.dataset.connected === "true";
       delete card.dataset.connected;
-      label.textContent = muted ? "Muted · Mic off" : connected ? "OpenAI call ended · Mic off" : "OpenAI unavailable · Mic off";
+      stopVoice.hidden = true;
+      label.textContent = stoppedByUser || connected ? "OpenAI call ended · Mic off" : "OpenAI unavailable · Mic off";
       card.setAttribute("aria-label", "Questioner · Mic off");
       status.textContent = "Choose on screen";
       // Permission denial can be retried. A consumed session cannot.
-      if (!muted && currentCard()) {
-        availability().then(result => {
-          if (result?.available !== true || !currentCard() || muted) return;
+      if (!stoppedByUser && currentCard()) {
+        availability(run).then(result => {
+          if (result?.available !== true || !currentCard()) return;
           status.textContent = "Choose on screen or check mic access";
+          // A second tap on pickup must not hit the newly exposed retry.
+          retry.disabled = true;
           retry.hidden = false;
+          setTimeout(() => { if (currentCard()) retry.disabled = false; }, 450);
         }).catch(() => {});
       }
     }
@@ -157,7 +161,11 @@ window.OrkestraClarification = (() => {
       return !signal.aborted && card.isConnected && !document.hidden && isCurrent();
     }
     signal.addEventListener("abort", stop, {once:true, signal:connection.signal});
-    find(".call-mute").addEventListener("click", fallback, {signal:connection.signal});
+    const stopVoice = find(".call-mute");
+    stopVoice.hidden = false;
+    stopVoice.setAttribute("aria-label", "Stop voice");
+    stopVoice.removeAttribute("aria-pressed");
+    stopVoice.addEventListener("click", () => fallback(true), {signal:connection.signal});
     const visibility = new IntersectionObserver(([entry]) => { if (!entry.isIntersecting) fallback(); });
     visibility.observe(card);
     connection.signal.addEventListener("abort", () => visibility.disconnect(), {once:true});
@@ -178,7 +186,7 @@ window.OrkestraClarification = (() => {
           }
           status.textContent = text;
         },
-        onError: fallback,
+        onError: () => fallback(),
         onTranscript(text, role) {
           if (!current()) return;
           if (typeof text !== "string" || !text.trim() || checking) return fallback();
@@ -252,7 +260,7 @@ window.OrkestraClarification = (() => {
   }
 
   function present(options, eligibility) {
-    const available = eligibility?.available === true;
+    let available = eligibility?.available === true;
     const {run, question, isCurrent, answer, reopen} = options;
     if (document.hidden || !isCurrent() || (!reopen && claimed(run))) return;
     close();
@@ -265,7 +273,7 @@ window.OrkestraClarification = (() => {
         <button class="call-mute" aria-label="Mute sound"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="sound" d="M16 8q3 4 0 8m3-11q5 7 0 14"/><path class="silent" d="m16 10 5 5m0-5-5 5"/></svg></button>
       </div>
       <div id="micNotice" hidden>OpenAI uses your mic. Say yes to enable the hold or no to leave it off.</div>
-      <div class="call-in"><button class="decline">${phone}Decline</button><button class="pickup"></button></div>
+      <div class="call-in" hidden><button class="decline">${phone}Decline</button><button class="pickup" aria-describedby="micNotice">${mic}Pick up · Mic</button></div>
       <div class="call-live" hidden>
         <p tabindex="-1"></p>
         <div class="call-transcript" role="log" aria-label="Voice transcript"></div>
@@ -320,69 +328,101 @@ window.OrkestraClarification = (() => {
       if (card.getBoundingClientRect().top < 0) space.scrollIntoView({block:"center", behavior:"instant"});
     });
     addEventListener("keydown", e => { if (e.key === "Escape") close(); }, {signal});
-    toast.querySelector("button").onclick = () => { toast.remove(); find(".pickup").focus(); };
+    const incoming = find(".call-in"), panel = find(".call-live");
     const mute = find(".call-mute");
     const pickup = find(".pickup"), retry = find(".call-retry");
     const label = find("small"), status = find(".call-head span");
-    function updateSound() {
-      mute.setAttribute("aria-pressed", muted);
-      retry.hidden = true;
-      if (find(".call-in").hidden) return;
-      const live = available && !muted;
-      card.setAttribute("aria-label", live ? "Questioner · OpenAI Realtime" : "Questioner · Text only");
-      label.textContent = live ? "OpenAI Realtime · Incoming" :
-        available ? "Muted · Text only" : preview ? "Preview · Text only" : "OpenAI unavailable · Text only";
-      status.textContent = live ? "Needs clarification" :
-        available ? "Unmute for voice" : textOnlyReason(eligibility?.reason);
-      find("#micNotice").hidden = !live;
-      if (live) pickup.setAttribute("aria-describedby", "micNotice");
-      else pickup.removeAttribute("aria-describedby");
-      pickup.innerHTML = live ? mic + "Pick up · Mic" : "Read question";
-      find(".decline").innerHTML = live ? phone + "Decline" : "Dismiss";
-      mute.hidden = !available;
+    const focusTarget = () => incoming.hidden ? transcript : pickup;
+    toast.querySelector("button").onclick = () => { toast.remove(); focusTarget().focus(); };
+    function offerPickup() {
+      card.setAttribute("aria-label", "Questioner · OpenAI Realtime");
+      label.textContent = "OpenAI Realtime · Incoming";
+      status.textContent = "Needs clarification";
+      incoming.hidden = mute.hidden = find("#micNotice").hidden = false;
+      if (!reopen && card.getBoundingClientRect().bottom > 0) ring();
     }
-    updateSound();
+    if (available) offerPickup();
+    else {
+      card.setAttribute("aria-label", "Questioner · Text only");
+      label.textContent = preview ? "Preview · Text only" : "OpenAI unavailable · Text only";
+      status.textContent = textOnlyReason(eligibility?.reason);
+      mute.hidden = true;
+      panel.hidden = false;
+      const delay = eligibility?.retry_after_ms;
+      if (eligibility?.reason === "cooldown" && Number.isInteger(delay) && delay > 0 && delay <= 60000) {
+        status.textContent = "Voice paused · Choose on screen";
+        const current = () => !signal.aborted && !document.hidden && isCurrent() && card.isConnected;
+        const timer = setTimeout(async () => {
+          if (!current()) return;
+          try {
+            if (!await options.verifyWaiting(AbortSignal.any([signal, AbortSignal.timeout(4000)])) || !current()) return;
+            const fresh = await availability(run);
+            if (!current()) return;
+            if (fresh?.available !== true) {
+              status.textContent = textOnlyReason(fresh?.reason);
+              return;
+            }
+            // Leave both manual options in place. No media until trusted pickup.
+            available = true;
+            offerPickup();
+          } catch { if (current()) status.textContent = "Choose on screen"; }
+        }, delay);
+        signal.addEventListener("abort", () => clearTimeout(timer), {once:true});
+      }
+    }
+
+    // Muting cues persists across runs. Only a trusted pickup authorises voice.
+    mute.setAttribute("aria-pressed", alertsMuted);
     mute.onclick = () => {
-      muted = !muted;
+      alertsMuted = !alertsMuted;
       quiet();
-      updateSound();
-      try { localStorage.setItem(muteKey, muted); } catch {}
+      mute.setAttribute("aria-pressed", alertsMuted);
+      try { localStorage.setItem(muteKey, alertsMuted); } catch {}
     };
     find(".decline").onclick = find(".cancel").onclick = close;
     pickup.onclick = event => {
-      if (!event.isTrusted || pickup.parentElement.hidden || signal.aborted || document.hidden || !isCurrent()) return;
+      if (!event.isTrusted || !available || incoming.hidden ||
+          signal.aborted || document.hidden || !isCurrent()) return;
+      mute.onclick = null;
       quiet();
       toast.remove();
-      find(".call-in").hidden = find("#micNotice").hidden = true;
-      find(".call-live").hidden = false;
+      incoming.hidden = find("#micNotice").hidden = true;
+      panel.hidden = false;
       position();
-      if (available && !muted) return startVoice(options, card, signal);
-      status.textContent = "Choose on screen";
-      transcript.focus({preventScroll:true});
+      return startVoice(options, card, signal);
     };
     retry.onclick = event => {
-      if (event.isTrusted && !retry.hidden && !muted && !signal.aborted && !document.hidden && isCurrent()) {
+      if (event.isTrusted && !retry.hidden && !retry.disabled && !signal.aborted && !document.hidden && isCurrent()) {
         startVoice(options, card, signal);
       }
     };
     for (const button of card.querySelectorAll("[data-choice]")) {
-      button.onclick = () => {
-        if (!signal.aborted && isCurrent() && !find(".call-live").hidden) answer(button.dataset.choice);
+      button.onclick = event => {
+        if (event.detail <= 1 && !signal.aborted && isCurrent() && !panel.hidden) answer(button.dataset.choice);
       };
     }
     if (reopen) {
       space.scrollIntoView({block:"center", behavior:"instant"});
-      pickup.focus({preventScroll:true});
+      focusTarget().focus({preventScroll:true});
     }
-    else if (available && card.getBoundingClientRect().bottom > 0) ring();
   }
 
   addEventListener("pagehide", close);
   document.addEventListener("visibilitychange", () => { if (document.hidden) close(); });
   return {close, receipt, async show(options) {
     // Check eligibility without media access. Start synchronously from the labelled click.
-    const eligibility = preview ? {reason:"preview"} :
-      !options.verifyWaiting ? {reason:"script"} : await availability();
+    let eligibility = preview ? {reason:"preview"} :
+      !options.verifyWaiting ? {reason:"script"} : await availability(options.run);
+    // Only retry the initial readiness race. Never start or retry a session here.
+    if (!options.reopen && eligibility?.reason === "not_waiting") {
+      await new Promise(resolve => setTimeout(resolve, 300));
+      if (document.hidden || !options.isCurrent()) return;
+      try {
+        if (!await options.verifyWaiting(AbortSignal.timeout(4000))) return;
+      } catch { return; }
+      if (document.hidden || !options.isCurrent()) return;
+      eligibility = await availability(options.run);
+    }
     // Serialise simultaneous tabs where available. Storage contains no transcript.
     const show = () => present(options, eligibility);
     if (navigator.locks) navigator.locks.request("orkestra.clarification", show).catch(() => {});

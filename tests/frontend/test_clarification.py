@@ -245,7 +245,9 @@ def test_mismatched_context_uses_safe_manual_prompt(desk):
     page.evaluate("window.OrkestraVoice = {available:async()=>true}")
     page.evaluate("ask()")
     pw.expect(page.locator(".call-head")).to_contain_text("Voice script unavailable")
-    page.get_by_role("button", name="Read question").click()
+    pw.expect(page.get_by_role("button", name="Read question")).to_have_count(0)
+    pw.expect(page.locator(".call-live p")).to_be_visible()
+    pw.expect(page.locator(".call-choices")).to_be_visible()
     assert not page.evaluate("notes.length")
     assert not page.evaluate("spoken")
     line = page.locator(".call-live p").inner_text()
@@ -299,10 +301,13 @@ def test_mute_before_pickup_keeps_mic_off(desk):
     }""")
     incoming(page)
     page.locator(".call-mute").click()
-    pw.expect(page.locator(".call-head")).to_contain_text("Muted")
-    page.locator(".pickup").click()
-    pw.expect(page.locator(".call-choices")).to_be_visible()
+    pw.expect(page.locator(".pickup")).to_be_visible()
     assert page.evaluate("!window.started && !spoken.length") and not posts
+    page.locator(".pickup").click()
+    assert page.evaluate("window.started")
+    page.get_by_role("button", name="Stop voice").click()
+    pw.expect(page.locator(".call-choices")).to_be_visible()
+    assert not posts
 
 
 def test_reload_does_not_ring_and_a_fresh_muted_run_stays_silent(desk):
@@ -319,12 +324,23 @@ def test_reload_does_not_ring_and_a_fresh_muted_run_stays_silent(desk):
     pw.expect(page.locator("#clarification")).to_have_count(0)
     state["run"] = 9
     page.evaluate("""context => {
-      window.OrkestraVoice = {available:async()=>true};
+      window.starts = 0;
+      window.OrkestraVoice = {available:async()=>true, start:async opts=>{
+        starts++;
+        window.voice=opts;
+        opts.onStatus("Asking the question…","connected");
+        return {stop(){}};
+      }};
       S.voiceContext = context; run=9; decision();
     }""", CONTEXT)
     pw.expect(page.locator(".call-mute")).to_have_attribute("aria-pressed", "true")
-    page.locator(".pickup").click()
-    assert page.evaluate("!spoken.length && !notes.length") and not posts
+    pw.expect(page.locator(".pickup")).to_be_visible()
+    assert page.evaluate("!starts && !spoken.length && !notes.length") and not posts
+    page.locator(".pickup").dblclick()
+    pw.expect(page.locator(".call-head")).to_contain_text("Connected")
+    assert page.evaluate("starts === 1 && voice.run === 9 && !notes.length")
+    assert page.evaluate("voice.question") == CONTEXT
+    assert not posts
 
 
 @pytest.mark.parametrize("desk", ["private", "preview", "staging"], indirect=True)
@@ -346,7 +362,9 @@ def test_text_only_has_no_ringing_speech_or_mic(desk):
         pw.expect(page.locator(".call-head")).to_contain_text("OpenAI unavailable")
         assert page.evaluate("checked") == 1
     pw.expect(page.get_by_role("button", name="Pick up")).to_have_count(0)
-    page.get_by_role("button", name="Read question").click()
+    pw.expect(page.get_by_role("button", name="Read question")).to_have_count(0)
+    pw.expect(page.locator(".call-live p")).to_be_visible()
+    pw.expect(page.locator(".call-choices")).to_be_visible()
     pw.expect(page.locator(".call-live p")).to_have_text(CONTEXT)
     assert page.evaluate("!window.started && !spoken.length && !notes.length") and not posts
 
@@ -354,7 +372,6 @@ def test_text_only_has_no_ringing_speech_or_mic(desk):
 @pytest.mark.parametrize("reason, message", [
     ("unconfigured", "Voice is off for this app"),
     ("session_used", "Voice session already used"),
-    ("not_waiting", "Check the current question"),
     ("unavailable", "Use a browser with mic access"),
 ])
 def test_reasoned_availability_checks_once_and_never_starts_media(desk, reason, message):
@@ -395,4 +412,74 @@ def test_scripted_investigation_can_connect_only_after_pickup(desk):
     pw.expect(page.locator(".call-head")).to_contain_text("OpenAI Realtime · Connected")
     page.evaluate("voice.onError('offline')")
     pw.expect(page.locator(".call-head")).to_contain_text("OpenAI call ended · Mic off")
+    assert not posts
+
+
+@pytest.mark.parametrize("ready", [True, False])
+def test_initial_not_waiting_gets_one_bounded_recheck(desk, ready):
+    page, _, posts = desk
+    page.evaluate("""ready => {
+      window.checked = 0;
+      window.OrkestraVoice = {
+        availability:async()=>++checked === 2 && ready ? {available:true} : {available:false, reason:"not_waiting"},
+        start:async()=>{window.started=true}
+      };
+      ask();
+    }""", ready)
+    pw.expect(page.locator(".pickup" if ready else ".call-choices")).to_be_visible()
+    assert page.evaluate("checked === 2 && !window.started && !spoken.length")
+    assert page.evaluate("notes.length") == (14 if ready else 0)
+    assert not posts
+
+
+def test_board_event_can_precede_question_publication(desk):
+    page, _, posts = desk
+    page.evaluate("""() => {
+      const original = getJSON;
+      window.queries = 0;
+      getJSON = path => path === "/api/question" && ++queries === 1 ?
+        Promise.resolve({run:8, waiting:false, question:null}) : original(path);
+      ask();
+    }""")
+    pw.expect(page.locator(".pickup")).to_be_visible()
+    assert page.evaluate("queries === 2 && !spoken.length")
+    assert not posts
+
+
+@pytest.mark.parametrize("action", ["ready", "cancel", "answered", "stale", "used", "invalid"])
+def test_cooldown_only_reoffers_voice_for_the_same_waiting_run(desk, action):
+    page, state, posts = desk
+    page.evaluate("""action => {
+      window.checked = [];
+      window.OrkestraVoice = {
+        availability:async({run})=>{
+          checked.push(run);
+          if (checked.length === 1) return {available:false, reason:"cooldown",
+              retry_after_ms:action === "invalid" ? 60001 : 350};
+          return action === "used" ? {available:false, reason:"session_used"} : {available:true};
+        },
+        start:async opts=>{window.voice=opts;return {stop(){}}}
+      };
+      ask();
+    }""", action)
+    pw.expect(page.locator(".call-choices")).to_be_visible()
+    assert page.evaluate("!window.voice && !notes.length")
+    if action == "cancel":
+        page.keyboard.press("Escape")
+    elif action == "answered":
+        state["waiting"] = False
+    elif action == "stale":
+        state["run"] += 1
+    if action == "ready":
+        pw.expect(page.locator(".pickup")).to_be_visible()
+        pw.expect(page.locator(".call-choices")).to_be_visible()
+        assert page.evaluate("checked") == [8, 8]
+        assert page.evaluate("!window.voice && notes.length === 14")
+        page.locator(".pickup").click()
+        assert page.evaluate("voice.question") == CONTEXT
+    else:
+        page.wait_for_timeout(520)
+        assert page.evaluate("checked") == ([8, 8] if action == "used" else [8])
+        pw.expect(page.locator(".pickup")).to_be_hidden()
+        assert page.evaluate("!window.voice && !notes.length")
     assert not posts
