@@ -100,7 +100,7 @@ class Stopped(Exception):
 
 
 def run(base: str, claim: str, learned: dict, model, on_frame, max_actions: int = 18, operator: str = "Orkestra browser agent",
-        *, submit, active, http_credentials=None) -> dict:
+        *, submit, active, http_credentials=None, approved_actions=None) -> dict:
     """Handle one claim in the browser. `on_frame(picture, caption, kind)` is called after every look and action."""
     from playwright.sync_api import sync_playwright
     done, t0, why_stopped = [], time.time(), ""
@@ -114,6 +114,12 @@ def run(base: str, claim: str, learned: dict, model, on_frame, max_actions: int 
         page = ctx.new_page()
         page.goto(base.rstrip("/") + "/", wait_until="domcontentloaded", timeout=30000)
         on_frame(_shot(page), "Opened the payment system", "look")
+        if approved_actions is not None:
+            from .replay import execute
+            try:
+                return execute(page, base, claim, learned["steps"], approved_actions, on_frame, submit, active)
+            finally:
+                browser.close()
         bad, opened = 0, set()
         steps = [str(x) for x in learned.get("steps", [])]
         for _ in range(max_actions):
