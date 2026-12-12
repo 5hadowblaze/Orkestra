@@ -7,16 +7,16 @@
   const seat=(key,name,role,partners,uses)=>({key,name,role,partners,uses});
   const five=(word,role,partners,uses)=>[1,2,3,4,5].map(i=>seat(`${word} ${i}`,`${cap(word)} ${i}`,role,partners,uses));
   const AGENTS=[
-    seat("watcher","Watcher","Learns the job from your recording",["gemini"],"Reads the recording"),
+    seat("watcher","Watcher","Uses the confirmed walkthrough",["gemini"],"Can analyse a video"),
     seat("conductor","Conductor","Decides who works next",["gemini"],"Plans each round"),
-    seat("explorer","Explorer","Finds past records",["turingdb"],"Queries the claims graph"),
+    seat("explorer","Explorer","Checks Harbourline payments",["turingdb"],"Queries the claims graph"),
     seat("reader","Reader","Reads the written rules",["firecrawl"],"Fetches the handbook"),
     ...five("detective","Guesses what went wrong before",["gemini"],"Proposes a rule"),
-    seat("code","Scoring code","Checks every guess on real records",["turingdb"],"Runs the rule on history"),
+    seat("code","Scoring code","Scores proposals on fictional claims",["turingdb"],"Runs the rule on history"),
     seat("fixer","Fixer","Turns the best guess into a rule",["gemini"],"Repairs the rule"),
     ...five("attacker","Tries to beat the rule",["gemini","turingdb"],"Plants cases on a draft copy"),
     seat("questioner","Questioner","Asks you to decide",["polyai"],"Can ask by phone"),
-    seat("worker","Worker","Does the job once approved",["gemini"],"Works the claims screens"),
+    seat("worker","Worker","Works the demo claims queue",["gemini"],"Works the claims screens"),
   ];
   const logo=k=>`<span class="ws-logo" title="${P[k][0]}"><img src="/assets/logos/${P[k][1]}.svg" alt="" width="22" height="22"><b>${P[k][0]}</b></span>`;
   const on=id=>{const p=$(id);return p&&p.classList.contains("on")&&$("app").classList.contains("on")};
@@ -30,21 +30,21 @@
     try{feed=await getJSON("/api/board?since=0")}catch{}
     try{const l=await getJSON("/api/work/log");if(Array.isArray(l))log=l}catch{}
     const by={};
-    for(const e of feed.entries||[]){const k=String(e.agent||"").toLowerCase();(by[k]=by[k]||{n:0}).n++;by[k].text=e.text;by[k].t=e.t}
+    for(const e of feed.entries||[]){const k=String(e.agent||"").toLowerCase();(by[k]=by[k]||{n:0}).n++;by[k].text=eventSummary(e,feed.run===run?undefined:"Confirmed walkthrough");by[k].t=e.t}
     const worked=log.filter(e=>/orkestra/i.test(e.by||""));
-    if(worked.length)by.worker={n:worked.length,text:`Handled ${worked.length} claim${worked.length===1?"":"s"} in the claims system.`};
+    if(worked.length)by.worker={n:worked.length,text:`Recorded ${worked.length} action${worked.length===1?"":"s"} on the demo desk.`};
     const last=(feed.entries||[]).at(-1),active=feed.running&&last?String(last.agent).toLowerCase():"";
     let busy=0,done=0,total=0;
     put("agentRows",AGENTS.map(a=>{const s=by[a.key],state=a.key===active?"working":s?"done":"idle";
       if(state==="working")busy++;if(state==="done")done++;total+=s?s.n:0;
       return `<tr class="${state}"><td><b>${a.name}</b><small>${a.role}</small></td>
         <td><div class="ws-logos">${a.partners.map(logo).join("")}</div><small>${a.uses}</small></td>
-        <td><span class="ws-state ${state}"><i></i>${state==="working"?"Working":state==="done"?"Finished":"Waiting"}</span></td>
+        <td><span class="ws-state ${state}"><i></i>${state==="working"?"Latest event":state==="done"?"Reported":"No events"}</span></td>
         <td class="ws-last">${s&&s.text?esc(s.text):"<span>Nothing yet</span>"}</td><td class="num">${s?s.n:0}</td></tr>`}).join(""));
-    put("agentStats",stat(AGENTS.length,"agents in the orchestra")+stat(busy,"working now",busy?"good":"")+stat(done,"finished their part")+stat(total,"messages on the board")
-      +`<div class="ws-host"><span>Hosted on</span>${logo("modal")}</div>`);
+    put("agentStats",stat(AGENTS.length,"demo roles")+stat(Number(!!feed.running),"active checks",feed.running?"good":"")+stat(busy+done,"roles with activity")+stat(total,"recorded events")
+      +`<div class="ws-host"><span>Hosting option</span>${logo("modal")}</div>`);
     const note=$("agentNote");note.hidden=!preview;
-    if(preview)note.textContent="Preview. Agent activity is simulated and no partner service is called. Each logo shows what that agent runs on in the live demo.";
+    if(preview)note.textContent="Preview. Events are simulated. No live agent services are called.";
   }
 
   let tab="queue";
@@ -56,7 +56,7 @@
       note.hidden=true;
       const cls=s=>s==="paid"?"paid":s==="held"?"held":s==="sent back"?"sent":"queue";
       const waiting=queue.filter(c=>c.status==="in queue").length;
-      put("claimStats",stat(queue.length,"claims in today's list")+stat(waiting,"still in the queue")+stat(sum.paid??0,"paid","good")
+      put("claimStats",stat(queue.length,"fictional claims")+stat(waiting,"still in the queue")+stat(sum.paid??0,"paid","good")
         +stat(sum.sent_back??0,"sent back")+stat(sum.held??0,"held for a person",sum.held?"hold":"")
         +`<div class="ws-host"><span>Hold rule</span><b class="ws-rule ${sum.gate?"on":""}">${sum.gate?"On":"Off"}</b></div>`);
       put("claimRows",queue.map(c=>`<tr><td><a href="${deskURL}/claim/${encodeURIComponent(c.claim)}" target="_blank" rel="noopener">${esc(c.claim)}</a></td><td>${esc(c.payee)}</td><td class="num">${money(c.amount)}</td><td><span class="ws-tag ${cls(c.status)}">${esc(cap(c.status))}</span></td></tr>`).join(""));
