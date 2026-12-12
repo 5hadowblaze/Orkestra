@@ -21,6 +21,10 @@ def test_staging_dispatch_is_manual_main_only():
     assert workflow.count("git/ref/heads/main") == workflow.count("git/ref/heads/staging") == 2
     assert "environment: private-demo" in workflow
     assert "needs: checks" in workflow and "staging_sha: ${{ inputs.staging_sha }}" in workflow
+    assert 'test -z "$UNPROTECTED_SHA"' in workflow.split("  checks:")[0]
+    assert workflow.count("APPROVED_SHA: ${{ vars.ORKESTRA_APPROVED_STAGING_SHA }}") == 2
+    approval = workflow.index('test "$APPROVED_SHA" = "$STAGING_SHA"')
+    assert workflow.index("environment: private-demo") < approval < workflow.index("secrets.")
     assert "working-directory: candidate" not in workflow
     assert workflow.count("persist-credentials: false") == 2
     assert set(re.findall(r"secrets\.(\w+)", workflow)) == {
@@ -31,17 +35,21 @@ def test_staging_dispatch_is_manual_main_only():
 @pytest.mark.parametrize("name,invalid", [
     ("GITHUB_EVENT_NAME", "push"), ("GITHUB_REPOSITORY", "other/Orkestra"),
     ("GITHUB_REF", "refs/heads/staging"), ("STAGING_SHA", "staging"),
+    ("APPROVED_SHA", ""), ("APPROVED_SHA", "a" * 40), ("APPROVED_SHA", SHA[:7]),
     ("STAGING_DEMO_PASSWORD", ""), ("MODAL_TOKEN_ID", ""), ("MODAL_TOKEN_SECRET", ""),
 ])
 def test_staging_requires_dispatch_and_own_password(monkeypatch, name, invalid):
     for key, value in dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REPOSITORY="5hadowblaze/Orkestra",
-                           GITHUB_REF="refs/heads/main", STAGING_SHA=SHA, DEMO_PASSWORD=secrets.token_urlsafe(),
+                           GITHUB_REF="refs/heads/main", STAGING_SHA=SHA, APPROVED_SHA=SHA, DEMO_PASSWORD=secrets.token_urlsafe(),
                            MODAL_TOKEN_ID="test", MODAL_TOKEN_SECRET="test",
                            STAGING_DEMO_PASSWORD=secrets.token_urlsafe()).items():
         monkeypatch.setenv(key, value)
-    monkeypatch.setenv(name, invalid)
+    if name == "APPROVED_SHA" and not invalid:
+        monkeypatch.delenv(name)
+    else:
+        monkeypatch.setenv(name, invalid)
     monkeypatch.setattr(staging, "validate_source", lambda *_: pytest.fail("invalid dispatch"))
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match="approval" if name == "APPROVED_SHA" else None):
         staging.main()
 
 

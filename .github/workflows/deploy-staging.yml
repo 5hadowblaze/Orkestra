@@ -22,9 +22,12 @@ jobs:
     steps:
       - name: Require current main and reviewed staging heads
         env:
+          # Reject a repository or organization variable shadowing the protected approval.
+          UNPROTECTED_SHA: ${{ vars.ORKESTRA_APPROVED_STAGING_SHA }}
           GH_TOKEN: ${{ github.token }}
           STAGING_SHA: ${{ inputs.staging_sha }}
         run: |
+          test -z "$UNPROTECTED_SHA"
           [[ "$STAGING_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/staging" --jq .object.sha)" = "$STAGING_SHA"
@@ -65,11 +68,14 @@ jobs:
             frontend
             orkestra
             procedures
-      - name: Reject stale refs after checks and any approval wait
+      - name: Require release-owner approval and fresh refs after checks
         env:
           GH_TOKEN: ${{ github.token }}
           STAGING_SHA: ${{ inputs.staging_sha }}
+          APPROVED_SHA: ${{ vars.ORKESTRA_APPROVED_STAGING_SHA }}
         run: |
+          [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$APPROVED_SHA" = "$STAGING_SHA"
           test "$(git -C trusted rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C candidate rev-parse HEAD)" = "$STAGING_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
@@ -78,6 +84,7 @@ jobs:
         working-directory: trusted
         env:
           STAGING_SHA: ${{ inputs.staging_sha }}
+          APPROVED_SHA: ${{ vars.ORKESTRA_APPROVED_STAGING_SHA }}
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
           STAGING_DEMO_PASSWORD: ${{ secrets.STAGING_DEMO_PASSWORD }}

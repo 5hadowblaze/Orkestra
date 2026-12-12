@@ -68,6 +68,7 @@ def main():
         stack.enter_context(patch("urllib.request.OpenerDirector.open", route))
         client = open_service(STAGING_APP)
         client.auth = ("demo", key)
+        assert not client.post("/api/recording", json={"frames": ["fictional"]}).json()["ok"]
         rehearse(client, "yes", {"paid": 17, "sent back": 5, "held": 2})
         rehearse(client, "no", {"paid": 19, "sent back": 5})
 

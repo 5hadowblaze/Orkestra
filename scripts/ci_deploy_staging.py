@@ -67,6 +67,8 @@ def main():
             or os.getenv("GITHUB_REF") != "refs/heads/main"
             or not re.fullmatch("[0-9a-f]{40}", sha)):
         raise SystemExit("Requires the private main workflow and reviewed staging SHA")
+    if os.getenv("APPROVED_SHA") != sha:
+        raise SystemExit("Missing or stale release-owner approval for staging")
     password = os.environ.pop("STAGING_DEMO_PASSWORD", "")
     if not re.fullmatch(r"[!-~]{20,128}", password):
         raise SystemExit("Invalid STAGING_DEMO_PASSWORD")
