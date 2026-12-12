@@ -46,7 +46,8 @@ jobs:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
           DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
-          # Leave both unset for the scripted workflow.
+          # Use Gemini alone or the custom endpoint pair. Leave all three unset for scripted mode.
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ORKESTRA_MODEL_KEY: ${{ secrets.ORKESTRA_MODEL_KEY }}
           ORKESTRA_MODEL_URL: ${{ secrets.ORKESTRA_MODEL_URL }}
           FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}

@@ -21,7 +21,7 @@ async function startRun(){$("runBtn").disabled=true;$("runNote").innerHTML="";
   run=r.run;resetRun();watching=true;go("check");status(true,"Agents working");
   appear("conductor");lit("conductor","Starting");
   if(preview)tell("<strong>Local preview</strong> · Simulated events for UI testing.");
-  else if(r.model!=="live")tell("<strong>Note:</strong> the detectives are using scripted replies. Live work requires a configured model URL and key.")}
+  else if(r.model!=="live")tell("<strong>Note:</strong> the detectives are using scripted replies. Live work requires Gemini or a custom model.")}
 
 function apply(e){
   const tr=document.createElement("tr");tr.innerHTML=`<td>${e.t.toFixed(1)}s</td><td>${esc(cap(e.agent))}</td><td>${esc(e.text)}</td>`;$("logRows").appendChild(tr);

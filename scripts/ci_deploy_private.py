@@ -18,7 +18,7 @@ SERVICES = (
     ("deploy.modal_app", "orkestra_app", "orkestra"),
 )
 SECRET = "orkestra-keys"
-MODEL_SETTINGS = ("ORKESTRA_MODEL_KEY", "ORKESTRA_MODEL_URL")
+MODEL_SETTINGS = ("GEMINI_API_KEY", "ORKESTRA_MODEL_KEY", "ORKESTRA_MODEL_URL")
 OPTIONAL_KEYS = (*MODEL_SETTINGS, "FIRECRAWL_API_KEY", "FAL_KEY", *polyai_config.SETTINGS)
 RUNTIME_KEYS = ("DEMO_PASSWORD", *OPTIONAL_KEYS)
 
@@ -37,6 +37,8 @@ def runtime_keys():
         if invalid:
             raise SystemExit(f"Missing or invalid private-demo secret {invalid}")
     url = os.getenv("ORKESTRA_MODEL_URL", "")
+    if os.getenv("GEMINI_API_KEY") and (url or os.getenv("ORKESTRA_MODEL_KEY")):
+        raise SystemExit("Use GEMINI_API_KEY alone or the custom model settings, never both")
     if bool(os.getenv("ORKESTRA_MODEL_KEY")) != bool(url):
         raise SystemExit("Configure ORKESTRA_MODEL_KEY and ORKESTRA_MODEL_URL together or leave both unset")
     if url:
@@ -100,7 +102,7 @@ def publish(modal, keys):
         url = getattr(service, function).get_web_url()
         origin, workspace = modal_origin(url, label, workspace)
         with httpx.Client(base_url=origin, timeout=120, trust_env=False, follow_redirects=False) as client:
-            mode = "live" if keys["ORKESTRA_MODEL_KEY"] else "scripted"
+            mode = "live" if keys["GEMINI_API_KEY"] or keys["ORKESTRA_MODEL_KEY"] else "scripted"
             check_access(client, label, keys["DEMO_PASSWORD"], expected_model=mode)
         if label == DESK:
             os.environ["DESK_URL"] = origin

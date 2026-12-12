@@ -93,7 +93,7 @@ def test_reject_public_or_redirected_services(anonymous):
 
 @pytest.mark.parametrize("existing", [False, True])
 @pytest.mark.parametrize("with_poly", ["absent", "key_only", "complete"])
-@pytest.mark.parametrize("with_model", [False, True])
+@pytest.mark.parametrize("with_model", [None, "custom", "gemini"])
 def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly, with_model):
     os.environ["GITHUB_SHA"] = "a" * 40
     os.environ["DESK_URL"] = "https://legacy.invalid"
@@ -103,15 +103,16 @@ def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly,
         modal.Secret.objects.create.side_effect = FileExistsError
     supplied = {"absent": {}, "key_only": {"POLY_API_KEY": POLY["POLY_API_KEY"]}, "complete": POLY}[with_poly]
     os.environ.update(supplied)
-    model_key = secrets.token_urlsafe(24) if with_model else ""
-    model_url = "https://model.invalid/v1" if with_model else ""
-    if with_model:
-        os.environ.update(ORKESTRA_MODEL_KEY=model_key, ORKESTRA_MODEL_URL=model_url)
+    model_key = secrets.token_urlsafe(24) if with_model == "custom" else ""
+    model_url = "https://model.invalid/v1" if with_model == "custom" else ""
+    gemini_key = secrets.token_urlsafe(24) if with_model == "gemini" else ""
+    os.environ.update(ORKESTRA_MODEL_KEY=model_key, ORKESTRA_MODEL_URL=model_url, GEMINI_API_KEY=gemini_key)
     keys = deploy.runtime_keys()
     assert all(keys[name] == supplied.get(name, "") for name in POLY)
-    assert set(keys) == {"DEMO_PASSWORD", "ORKESTRA_MODEL_KEY", "ORKESTRA_MODEL_URL",
+    assert set(keys) == {"DEMO_PASSWORD", "GEMINI_API_KEY", "ORKESTRA_MODEL_KEY", "ORKESTRA_MODEL_URL",
                          "FIRECRAWL_API_KEY", "FAL_KEY", *POLY}
     assert (keys["ORKESTRA_MODEL_KEY"], keys["ORKESTRA_MODEL_URL"]) == (model_key, model_url)
+    assert keys["GEMINI_API_KEY"] == gemini_key
     assert not set(keys).intersection(os.environ)
     assert not keys["FIRECRAWL_API_KEY"] and not keys["FAL_KEY"]
     desk = "https://team--harbourline-payments.modal.run"
@@ -153,6 +154,15 @@ def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly,
 
 POLY = {"POLY_REGION": "studio", "POLY_AGENT_ID": "AGENT-demo", "POLY_ENVIRONMENT": "sandbox",
         "POLY_API_KEY": secrets.token_urlsafe(), "POLY_DEMO_NUMBER": "+" + "1" * 11, "POLY_CALLS_ENABLED": "1"}
+
+
+def test_gemini_forwarding_and_conflicting_settings(environment):
+    workflow = Path(".github/workflows/deploy.yml").read_text()
+    assert workflow.count("GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}") == 1
+    os.environ.update(GEMINI_API_KEY=secrets.token_urlsafe(), ORKESTRA_MODEL_URL="https://other.invalid/v1",
+                      ORKESTRA_MODEL_KEY=secrets.token_urlsafe())
+    with pytest.raises(SystemExit, match="GEMINI_API_KEY alone"):
+        deploy.runtime_keys()
 
 
 def test_polyai_forwarding(environment):

@@ -10,6 +10,13 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+GEMINI_MODEL = "gemini-3.1-flash-lite"
+
+
+def _model_setting(name: str) -> bool:
+    return name == "GEMINI_API_KEY" or name.startswith("ORKESTRA_")
+
 
 def settings() -> dict[str, str]:
     """Read the first configured file, then apply environment overrides."""
@@ -20,17 +27,22 @@ def settings() -> dict[str, str]:
         if path.is_file():
             for line in path.read_text(encoding="utf-8").splitlines():
                 name, sep, value = line.partition("=")
-                if sep and name.strip().startswith("ORKESTRA_"):
+                if sep and _model_setting(name.strip()):
                     values[name.strip()] = value.strip().strip('"').strip("'")
             break
-    values.update({k: v.strip() for k, v in os.environ.items() if k.startswith("ORKESTRA_")})
+    values.update({k: v.strip() for k, v in os.environ.items() if _model_setting(k)})
     return values
 
 
 def connection(config, base_url=None, key=None):
-    """No automatic provider selection. Allow HTTP only for local development."""
+    """Keep Gemini credentials bound to Google. Allow HTTP only for local development."""
     base = (base_url or config.get("ORKESTRA_MODEL_URL", "")).rstrip("/")
     key = key or config.get("ORKESTRA_MODEL_KEY", "")
+    gemini = config.get("GEMINI_API_KEY")
+    if gemini:
+        if base or config.get("ORKESTRA_MODEL_KEY") or (key and key != gemini):
+            return None
+        base, key = GEMINI_URL, gemini
     try:
         url = urlsplit(base)
         local = url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}
@@ -48,10 +60,12 @@ class LiveModel:
         config = settings()
         pair = connection(config, base_url, key)
         if not pair:
-            raise RuntimeError("Configure ORKESTRA_MODEL_URL and ORKESTRA_MODEL_KEY for live agents.")
+            raise RuntimeError("Set GEMINI_API_KEY alone or configure ORKESTRA_MODEL_URL and ORKESTRA_MODEL_KEY together.")
         self.base_url, self.key = pair
         override = config.get(f"ORKESTRA_{role}_MODEL") if role else None
         self.model = model or override or config.get("ORKESTRA_MODEL_NAME")
+        if self.base_url == GEMINI_URL and not self.model:
+            self.model = GEMINI_MODEL
         self.name = self.model or "endpoint default"
         self.requests = self.tokens_in = self.tokens_out = 0
         self.timeout = int(os.getenv("ORKESTRA_MODEL_TIMEOUT", "45"))
@@ -61,6 +75,8 @@ class LiveModel:
         payload = {"temperature": temperature, "max_tokens": max_tokens, "messages": messages}
         if self.model:
             payload["model"] = self.model
+        if self.base_url == GEMINI_URL and self.model == GEMINI_MODEL:
+            payload["reasoning_effort"] = "minimal"  # Short parallel investigation rounds.
         req = urllib.request.Request(self.base_url + "/chat/completions", data=json.dumps(payload).encode(),
                                      headers={"Content-Type": "application/json"})
         req.add_unredirected_header("Authorization", f"Bearer {self.key}")

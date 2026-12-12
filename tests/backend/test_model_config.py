@@ -13,7 +13,7 @@ from orkestra import claim_worker, model, watcher
 @pytest.fixture
 def isolated(monkeypatch, tmp_path):
     for name in list(os.environ):
-        if name.startswith("ORKESTRA_"):
+        if name.startswith("ORKESTRA_") or name == "GEMINI_API_KEY":
             monkeypatch.delenv(name)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("ORKESTRA_PREVIEW", "1")
@@ -89,4 +89,54 @@ def test_preview_ignores_provider_settings(isolated, monkeypatch):
     monkeypatch.setenv("ORKESTRA_MODEL_URL", "https://models.invalid/v1")
     monkeypatch.setenv("ORKESTRA_MODEL_KEY", secrets.token_urlsafe())
     monkeypatch.setattr(isolated, "PREVIEW", True)
+    assert isolated._key() is None
+
+
+def test_gemini_one_secret_for_text_and_vision(isolated, tmp_path, monkeypatch):
+    key = secrets.token_urlsafe()
+    (tmp_path / "keys.env").write_text('GEMINI_API_KEY="' + key + '"\nORKESTRA_MODEL_NAME=\n')
+    assert isolated._key() == key
+    key = secrets.token_urlsafe()
+    monkeypatch.setenv("GEMINI_API_KEY", key)
+    assert isolated._key() == key
+    requests = []
+
+    def reply(req, timeout):
+        assert req.full_url == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        assert req.get_header("Authorization") == "Bearer " + key
+        assert "Authorization" not in req.headers and key.encode() not in req.data
+        body = json.loads(req.data)
+        assert body["model"] == "gemini-3.1-flash-lite"
+        assert body["reasoning_effort"] == "minimal"
+        requests.append(body["messages"][-1]["content"])
+        content = json.dumps({"steps": ["Review"], "action": "pay", "outcome": "held"})
+        return BytesIO(json.dumps({"choices": [{"message": {"content": content}}]}).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", reply)
+    for i in range(14):
+        (tmp_path / f"{i:02}.jpg").write_bytes(b"sample")
+    assert watcher.watch(str(tmp_path), narration="Check approval")["steps"] == ["Review"]
+    assert "Check approval" in requests[0][0]["text"]
+    assert len(requests[0]) == 15
+    assert all(image["image_url"]["url"].startswith("data:image/jpeg;base64,") for image in requests[0][1:])
+    assert watcher.look("data:image/jpeg;base64,AAAA", "sample")["outcome"] == "held"
+    agents = model.Ensemble()
+    for seat in range(5):
+        agents.ask("detective", "Check history", {"seat": seat})
+    assert claim_worker.decide({}, {}, isolated._key())["action"] == "pay"
+    assert len(requests) == 8
+    monkeypatch.setattr(isolated, "PREVIEW", True)
+    assert isolated._key() is None
+
+
+def test_gemini_never_inherits_a_custom_endpoint(isolated, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", secrets.token_urlsafe())
+    with pytest.raises(RuntimeError):
+        model.LiveModel(base_url="https://other.invalid")
+    monkeypatch.setenv("ORKESTRA_MODEL_URL", "https://other.invalid")
+    assert isolated._key() is None
+    monkeypatch.setenv("ORKESTRA_MODEL_KEY", secrets.token_urlsafe())
+    with pytest.raises(RuntimeError):
+        model.LiveModel()
+    monkeypatch.delenv("ORKESTRA_MODEL_URL")
     assert isolated._key() is None

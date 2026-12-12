@@ -79,7 +79,7 @@ def api_work_pay(body: dict):
         return {"ok": False, "error": "Answer the current run’s question before starting work."}
     key = None if PREVIEW else _key()
     if not PREVIEW and not key:
-        return {"ok": False, "error": "Live worker unavailable. Configure a model URL and key. The queue is unchanged."}
+        return {"ok": False, "error": "Live worker unavailable. Configure Gemini or a custom model. The queue is unchanged."}
     claim = body["claim"]
     view = runtime.desk(f"/api/claim/{claim}")
     if PREVIEW:
@@ -142,7 +142,7 @@ def api_work_screen(body: dict):
     if not can_work(body):
         return {"ok": False, "error": "Answer the current run’s question before starting work."}
     if not _key():
-        return {"ok": False, "error": "Configure a live model URL and key before running the browser agent."}
+        return {"ok": False, "error": "Configure Gemini or a custom model before running the browser agent."}
     claim = body.get("claim") or next((c["claim"] for c in runtime.desk("/api/queue") if c["status"] == "in queue"), None)
     if not claim:
         return {"ok": False, "error": "Nothing is left in the queue."}

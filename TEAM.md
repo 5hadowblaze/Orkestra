@@ -23,7 +23,7 @@ The design brief describes 17 agents. The implementation mixes model calls, dete
 | PolyAI | Optional call to explain the current question | [Configure a consenting team phone](README.md#optional-polyai-question-call) and verify the agent and credits first. The presenter confirms one request. A queued call is unverified until answered. Use the on-screen buttons to decide. Browser speech is separate. |
 | Brox and VASA PANO | Optional product feedback and design references | Use during development if helpful. Keep both out of the critical demo path. |
 
-No model provider has been selected. Live agents require both `ORKESTRA_MODEL_URL` and `ORKESTRA_MODEL_KEY`. Check image support and model IDs before rehearsal. Without a provider, use the local preview for the full queue demonstration. Do not rely on an event credit or a configured key as evidence of a successful call.
+The live demo uses Gemini 3.1 Flash-Lite directly with `GEMINI_API_KEY`. Five detective seats share one model. In a live rehearsal, verify that the Watcher reads the fictional frames, detective replies arrive within the 12-second round and the worker explains its decision. A configured key alone proves none of these. If quota or access blocks a run, use the offline preview and identify it as simulated.
 
 ## Four hours from the actual team kickoff
 

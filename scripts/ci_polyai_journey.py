@@ -103,7 +103,7 @@ def rehearse(browser, client, runtime, case, approve):
 def main():
     os.environ.update(ORKESTRA_PRIVATE="1", ORKESTRA_PREVIEW="0", DEMO_PASSWORD=secrets.token_urlsafe(),
                       ORKESTRA_MODEL_KEY=secrets.token_urlsafe(), ORKESTRA_MODEL_URL=ORIGIN,
-                      ORKESTRA_KEYS_FILE=os.devnull,
+                      ORKESTRA_KEYS_FILE=os.devnull, GEMINI_API_KEY="",
                       POLY_API_KEY=secrets.token_urlsafe(),
                       POLY_REGION="studio", POLY_AGENT_ID="AGENT-demo", POLY_ENVIRONMENT="sandbox",
                       POLY_DEMO_NUMBER="+" + "1" * 11, POLY_CALLS_ENABLED="1", DESK_URL=ORIGIN)

@@ -31,11 +31,13 @@ python -m playwright install chromium
 cp -n keys.env.example keys.env
 ```
 
-No model provider is selected. To enable live agents, set both `ORKESTRA_MODEL_URL` and `ORKESTRA_MODEL_KEY` in the ignored `keys.env` file or the server environment. Environment values override the file. Use the trusted HTTPS base URL of a compatible chat completions API, including any version prefix. Orkestra appends `/chat/completions` and authenticates with a bearer token. Local development also accepts HTTP on loopback.
+Set only `GEMINI_API_KEY` in the ignored `keys.env` file or server environment to use [Gemini 3.1 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite) directly. The Watcher sends sampled screenshots and narration, the investigators send fictional case data and the worker sends claim details. Use only fictional examples. The app uses [Google's Chat Completions endpoint](https://ai.google.dev/gemini-api/docs/openai) and the same model for all roles by default.
 
-Set `ORKESTRA_MODEL_NAME` if the service requires a model ID. Otherwise requests omit that field and rely on the endpoint's default. Set `ORKESTRA_WATCHER_MODEL` for image inputs, `ORKESTRA_WORKER_MODEL` for claims, and optionally `ORKESTRA_MODELS` for a comma-separated rotation across the five detective seats. Without overrides, all roles share the same model setting.
+For a different compatible service, leave `GEMINI_API_KEY` blank and set both `ORKESTRA_MODEL_URL` and `ORKESTRA_MODEL_KEY`. Use a trusted HTTPS base URL including any version prefix. Orkestra appends `/chat/completions`. HTTP is supported on loopback only. Mixing provider credentials disables live requests and blocks private deployment.
 
-Without a valid URL and key pair, the saved walkthrough and scripted investigation remain available. New recordings and live queue work are disabled. For a simulated end-to-end run without a graph, use the local preview.
+Environment values override the file. Locally, `ORKESTRA_MODEL_NAME` overrides the shared model ID. A custom service without a model ID uses its own default. Set `ORKESTRA_WATCHER_MODEL` for image inputs, `ORKESTRA_WORKER_MODEL` for claims or `ORKESTRA_MODELS` for a comma-separated rotation across detective seats.
+
+Without a configured model, the saved walkthrough and scripted investigation remain available. New recordings and live queue work are disabled. For a simulated end-to-end run without a graph, use the local preview.
 
 Optional `FAL_KEY` enables transcription of uploaded audio. Optional `FIRECRAWL_API_KEY` enables retrieval of an HTTPS handbook. Use only sample material suitable for those providers.
 
@@ -53,7 +55,7 @@ Check [status](http://127.0.0.1:8765/api/status) and [the mock desk](http://127.
 
 The Modal entry points wrap Orkestra, Harbourline Payments and the handbook in [team authentication](backend/demo_auth.py). Use HTTPS and sign in as `demo` with the team's shared `DEMO_PASSWORD`. Each site may ask separately. Use a fresh browser profile for the presentation and close it afterwards. Anyone with the password can access the same queue and start runs that consume provider credits.
 
-Use a password manager to generate a unique 32-character password. The server accepts 20–128 printable ASCII characters without spaces and refuses to start without a valid password. Store it in the GitHub `private-demo` environment alongside `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`. Configure `ORKESTRA_MODEL_KEY` and `ORKESTRA_MODEL_URL` together for live runs. Leaving both unset selects scripted mode and disables phone requests. Add `FAL_KEY` and `FIRECRAWL_API_KEY` only for the optional integrations. Keep repository-level `DESK_URL` unset. The manual main workflow supplies `orkestra-keys` to the app. The desk and handbook use a separate `orkestra-demo-auth` secret containing only `DEMO_PASSWORD`.
+Use a password manager to generate a unique 32-character password. The server accepts 20–128 printable ASCII characters without spaces and refuses to start without a valid password. Store it in the GitHub `private-demo` environment alongside `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`. Add `GEMINI_API_KEY` as an environment secret for Gemini and leave the custom model pair unset. Leaving all three model settings blank selects scripted mode and disables phone requests. Add `FAL_KEY` and `FIRECRAWL_API_KEY` only for the optional integrations. Keep repository-level `DESK_URL` unset. The manual main workflow supplies `orkestra-keys` to the app. The desk and handbook use a separate `orkestra-demo-auth` secret containing only `DEMO_PASSWORD`.
 
 The app needs the team's exact HTTPS desk origin ending in `--harbourline-payments.modal.run`. For the matching private handbook URL, the Reader uses the bundled copy. Only supply external links that can be shared with Firecrawl. The team password stays out of the model inputs and the handbook request. The local preview and local Uvicorn commands above are for loopback use only.
 
