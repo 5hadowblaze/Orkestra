@@ -9,10 +9,17 @@ def test_ui_assets(monkeypatch):
         html = app.get("/app").text
         assert html == app.get("/").text == app.get("/dashboard").text
         assert '__DESK_URL__' not in html and 'data-preview="1"' in html
-        files = re.findall(r'(?:href|src)="(/assets/[^"]+)"', html)
+        urls = re.findall(r'(?:href|src)="(/assets/[^"]+)"', html)
+        files = [url.partition("?")[0] for url in urls]
         assert '/assets/styles.css' in files and any(f.endswith('.js') for f in files)
-        for path in files:
-            response = app.get(path)
+        for path, url in zip(files, urls):
+            response = app.get(url)
+            if path in ("/assets/realtime.js", "/assets/clarification.js", "/assets/work.js"):
+                assert url.startswith(path + "?v="), "Bypass previously cached two-step voice scripts"
+            if path.endswith(".js"):
+                for legacy in ("speechSynthesis", "SpeechSynthesisUtterance", "SpeechRecognition",
+                               "Ask me out loud", "Use microphone with OpenAI", "/api/question/call"):
+                    assert legacy not in response.text, (path, legacy)
             assert response.is_success and response.content
             assert "__DESK_URL__" not in response.text
         assert app.get("/assets/inter.woff2").content.startswith(b"wOF2")
