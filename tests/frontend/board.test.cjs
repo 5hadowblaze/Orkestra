@@ -5,14 +5,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-function page(preview = false) {
-  const nodes = {};
+function page(preview = false, learned = null) {
+  const log=[];
+  const nodes = {logRows:{appendChild(row){log.push(row.innerHTML)}}};
   const story = [];
   const context = vm.createContext({
     $: id => nodes[id] ??= {appendChild() {}, children: [], querySelector: () => ({})},
     document: {createElement: () => ({})},
     setInterval() {}, addEventListener() {}, cap: String, esc: s => String(s).replaceAll("<","&lt;"),
-    preview, run: 1, learned: null, answerState: null
+    preview, run: 1, learned, answerState: null, deskURL:"https://desk.invalid", go() {}
   });
   const source = ["check", "work"].map(name =>
     fs.readFileSync(path.join(__dirname, "../../frontend/assets/" + name + ".js"), "utf8")
@@ -29,7 +30,13 @@ function page(preview = false) {
     emit("questioner","question","Approve?",{plain:"Approve?",...evidence});
     return nodes.storyAsk.innerHTML;
   }
-  return {emit, ask, story, nodes};
+  function desk(choice){
+    context.answerState=choice;
+    context.$=id=>id==="workBtn"?null:nodes[id];
+    context.toWork();
+    return nodes.workBody.innerHTML;
+  }
+  return {emit, ask, story, nodes, desk, log, summary:context.eventSummary};
 }
 
 function board() {
@@ -185,7 +192,7 @@ test("an unavailable handbook is distinct from a check without a handbook", () =
 });
 
 test("preview identifies the sample, one simulated proposal and simulated payments", () => {
-  const {emit, story, ask, nodes} = page(true);
+  const {emit, story, ask, nodes} = page(true,{origin:"sample"});
   emit("watcher","steps","Loaded the sample job.",{steps:["Check", "Pay"]});
   emit("conductor","decision","Before doing the job, check historical cases.");
   emit("explorer","history","Simulated history of 100 payments.",{total:100,flagged:4,amount:1200});
@@ -199,4 +206,82 @@ test("preview identifies the sample, one simulated proposal and simulated paymen
   assert.match(html,/Simulated payment history/);
   assert.match(nodes.guessRows.innerHTML,/Detective 1.*Chosen/);
   assert.doesNotMatch(story.join(" ") + html,/your recording|five detectives|company's systems|real records|you never opened/i);
+});
+
+test("an inventory recording cannot make the demo look like an inventory worker", () => {
+  for(const [origin,label] of [["recording","Your recording"],["upload","Your uploaded video"],["unknown","Confirmed walkthrough"]]){
+    const {emit,story,ask,desk}=page(false,{origin,job:"Restock inventory",rules_said:["Order more stock."]});
+    emit("watcher","steps","Loaded",{steps:["Count stock"]});
+    emit("code","selftest","The job as taught would repeat all 4 flagged records.");
+    const html=ask({plain:"Should I order stock?",if_yes:"Order stock now."});
+    assert.ok(story.join(" ").includes(label));
+    assert.match(story.join(" "),/Demo baseline.*assumes/);
+    assert.ok(html.includes(label));
+    assert.match(html,/fictional Harbourline payments/);
+    assert.match(html,/fixed investigation hold/);
+    assert.match(html,/Leave the hold off/);
+    const work=desk("no");
+    assert.match(work,/investigation hold is off/);
+    assert.match(work,/confirmed steps as context/);
+    assert.doesNotMatch(html+work+story.join(" "),/stock|as taught|sample walkthrough|would repeat all/i);
+  }
+});
+
+test("saved walkthroughs stay distinct from recording and from preview execution",()=>{
+  for(const preview of [false,true]){
+    const {ask,desk}=page(preview,{origin:"sample",rules_said:["Pay approved claims."]});
+    const html=ask();
+    assert.match(html,/Saved sample walkthrough.*Pay approved claims/);
+    assert.match(html,/Keep the job as taught/);
+    assert.match(html,preview?/Simulated payment history/:/Harbourline claims dataset/);
+    const work=desk("yes");
+    assert.match(work,/Open investigations pause demo payments/);
+    assert.match(work,preview?/fixed approval check/:/confirmed steps as context/);
+  }
+  const legacy={source:"a recording saved earlier"};
+  assert.match(page(true,legacy).ask(),/Confirmed walkthrough/);
+  assert.doesNotMatch(page(true,{...legacy,origin:"upload"}).ask(),/Saved sample/);
+});
+
+test("the static landing artwork labels illustrative results even without motion",()=>{
+  const shell=fs.readFileSync(path.join(__dirname,"../../frontend/index.html"),"utf8");
+  assert.match(shell,/id="heroTitle">Sample workflow/);
+  assert.match(shell,/Illustrative scores[\s\S]*1,284/);
+  assert.match(shell,/Example backtest[\s\S]*312,650/);
+  assert.match(shell,/Example stress test[\s\S]*Closed the day before<\/span><b[^>]*>Allowed/);
+  assert.doesNotMatch(shell,/your own history|your company's own history|your real system|done right forever/i);
+});
+
+test("the technical log explains the fixed comparison before showing agent messages",()=>{
+  const view=fs.readFileSync(path.join(__dirname,"../../frontend/check.html"),"utf8");
+  assert.match(view,/fictional Harbourline.*assumes every flagged payment.*never replays your steps[\s\S]*id="logRows"/);
+});
+
+test("technical summaries keep a recording separate from the fixed baseline",()=>{
+  const {emit,log}=page(false,{origin:"recording"});
+  emit("watcher","steps","Learned inventory.",{steps:["Count stock"]});
+  emit("conductor","decision","Before doing this job, test it on the company's history.");
+  emit("code","selftest","The job as taught would repeat all 4 flagged records.");
+  emit("questioner","question","Your company would have repeated the inventory mistakes.");
+  const text=log.join(" ");
+  assert.match(text,/Your recording.*Harbourline.*Baseline assumption.*investigation hold/);
+  assert.doesNotMatch(text,/inventory|as taught|company/i);
+});
+
+test("demo navigation and tracker identify fictional records and possible integrations",()=>{
+  const read=name=>fs.readFileSync(path.join(__dirname,"../../frontend",name),"utf8");
+  const bar=read("assets/next.js"), shell=read("index.html"), tracker=read("assets/workspace.js");
+  assert.match(bar,/Harbourline’s fixed set of fictional claims/);
+  assert.match(shell,/data-page="claims".*Fictional Harbourline claims/);
+  assert.match(read("workspace.html"),/Logos show possible integrations/);
+  assert.match(tracker,/eventSummary\(e,/);
+  assert.doesNotMatch(bar+shell+tracker,/company[’']s (own records|history)|on real records|Hosted on|Does the job once approved/i);
+});
+
+test("a separate tracker tab reports only verified handbook matches and cannot infer the walkthrough source",()=>{
+  const {summary}=page(false,{origin:"sample"});
+  const event={kind:"written",via:"direct read",text:"The written rules say nothing about this."};
+  assert.equal(summary({...event,same:[]}),"No matching passage was verified.");
+  assert.match(summary({...event,same:[{quote:"Refer open cases."}]}),/Verified passage.*Refer open cases/);
+  assert.equal(summary({kind:"steps",steps:["Count stock"]},"Confirmed walkthrough"),"Confirmed walkthrough · 1 confirmed step.");
 });
