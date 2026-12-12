@@ -89,7 +89,7 @@ def test_publish_only_tested_resolution(repo, monkeypatch):
     monkeypatch.setattr(queue.time, "sleep", lambda _: None)
     monkeypatch.setattr(queue, "wait_for_checks", lambda _: None)
     monkeypatch.setattr(queue, "read_pr", lambda _: {
-        "baseRefOid": base, "headRefOid": git("rev-parse", "origin/task"), "headRefName": "task",
+        "baseTip": base, "headRefOid": git("rev-parse", "origin/task"), "headRefName": "task",
     })
     queue.main(False)
     assert repo.read_text() == "A\nB\nc\nd\n"
@@ -127,12 +127,14 @@ def test_same_repo_still_requires_writer(monkeypatch, permission):
     def api(args):
         if args[:3] == ["gh", "pr", "view"]:
             return json.dumps(pr)
+        if args[2].endswith("/git/ref/heads/staging"):
+            return b"a" * 40 + b"\n"
         assert args[2].endswith("/collaborators/teammate/permission")
         return permission.encode() + b"\n"
 
     monkeypatch.setattr(subprocess, "check_output", api)
     if permission in ("admin", "maintain", "write"):
-        assert queue.read_pr(2) == pr
+        assert queue.read_pr(2) == pr | {"baseTip": "a" * 40}
     else:
         with pytest.raises(SystemExit, match="writers"):
             queue.read_pr(2)
@@ -159,18 +161,18 @@ def test_automation_edits_need_maintainer_even_when_clean(repo, monkeypatch, pat
     git("add", protected)
     base, head = finish_task(repo, "a\nb\nc\nD\n")
     monkeypatch.setenv("PR", "2")
-    monkeypatch.setattr(queue, "read_pr", lambda _: {"baseRefOid": base, "headRefOid": head})
+    monkeypatch.setattr(queue, "read_pr", lambda _: {"baseTip": base, "headRefOid": head})
     with pytest.raises(SystemExit, match="maintainer"):
         queue.main(False)
     assert not protected.exists()
     assert git("status", "--porcelain") == ""
 
 
-@pytest.mark.parametrize("changed", ["baseRefOid", "headRefOid"])
+@pytest.mark.parametrize("changed", ["baseTip", "headRefOid"])
 def test_late_push_stops_before_merge_request(repo, monkeypatch, changed):
     base, head = finish_task(repo, "a\nb\nc\nD\n")
     tree, _ = queue.combine(base, head)
-    pr = {"baseRefOid": base, "headRefOid": head}
+    pr = {"baseTip": base, "headRefOid": head}
     snapshots = iter([pr, pr | {changed: "f" * 40}])
     monkeypatch.setenv("PR", "2")
     monkeypatch.setenv("TESTED", f"{base}:{head}:{tree}")
