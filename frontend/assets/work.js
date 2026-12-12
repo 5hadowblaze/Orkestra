@@ -48,10 +48,27 @@ async function offerCall(currentRun, readAloud = false) {
     const waiting = q.run === currentRun && q.waiting === true;
     if (waiting && q.question && globalThis.OrkestraClarification && q.question === S.question) {
       status(false, "Waiting for your answer");
-      const question = $("storyAsk").querySelector("h2").textContent;
-      const isCurrent = () => run === currentRun && !answerState && !S.answering && S.question === q.question &&
-        $("p-check").classList.contains("on") && $("storyAsk").querySelector("h2")?.textContent === question;
-      globalThis.OrkestraClarification.show({run: currentRun, question, isCurrent, answer, readAloud});
+      const heading = $("storyAsk").querySelector("h2").textContent;
+      const context = q.voice_context, state = S;
+      // Only the server's bounded script can be spoken or offered to Realtime.
+      // Neither the walkthrough nor the generated board wording is a voice prompt.
+      const matched = typeof context === "string" && context.trim() && context === S.voiceContext;
+      const fallbackIntro = local ? "In this simulation, I checked how claims are paid." :
+        "I checked how the demo handles claim payments.";
+      const question = matched ? context : fallbackIntro +
+        " The process could pay a claim while an investigation is still open. Should I hold those payments for human review?";
+      const isCurrent = () => run === currentRun && state === S && !answerState && !S.answering &&
+        S.question === q.question && (!matched || S.voiceContext === context) &&
+        $("p-check").classList.contains("on") && $("storyAsk").querySelector("h2")?.textContent === heading;
+      const verifyWaiting = async signal => {
+        const response = await fetch("/api/question", {cache:"no-store", signal, redirect:"error"});
+        if (!response.ok) return false;
+        const latest = await response.json();
+        return latest.run === currentRun && latest.waiting === true &&
+          latest.question === q.question && latest.voice_context === context;
+      };
+      globalThis.OrkestraClarification.show({run:currentRun, question, isCurrent, answer, readAloud,
+        verifyWaiting:matched && !local ? verifyWaiting : null});
     } else if (readAloud) {
       $("voiceBtn").textContent = "Question unavailable. Choose on screen.";
     }
