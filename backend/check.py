@@ -8,7 +8,8 @@ import threading
 import time
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
+from orkestra import activity
 
 from . import runtime
 from .runtime import PREVIEW, board, flow, _key
@@ -134,6 +135,7 @@ def api_run(body: dict | None = None):
                      "date": "issued_date", "steps": learned.get("steps", [])}
         live = bool(_key()) and not body.get("scripted")
         board.update(run=board["run"] + 1, entries=[], running=True)
+        scope = activity.begin_run(learned.get("walkthrough_id"), board["run"])
         flow.update(question=None, answer=None, pending_walkthrough=None)
     try:
         if not runtime.desk("/api/reset", {}).get("ok"):
@@ -142,10 +144,20 @@ def api_run(body: dict | None = None):
         with lock:
             board["running"] = False
         return {"ok": False, "error": "The demo desk could not reset. Check its URL and retry."}
-    threading.Thread(target=_run_orchestra, args=(procedure, live), daemon=True).start()
+    def investigate():
+        with activity.bind(scope):
+            _run_orchestra(procedure, live)
+
+    threading.Thread(target=investigate, daemon=True).start()
     return {"ok": True, "run": board["run"], "model": "live" if live else "scripted"}
 
 
 @router.get("/api/board")
 def api_board(since: int = 0):
     return {"run": board["run"], "running": board["running"], "entries": board["entries"][since:], "answer": flow["answer"]}
+
+
+@router.get("/api/activity")
+def api_activity(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return activity.snapshot()
