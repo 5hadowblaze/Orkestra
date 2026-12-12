@@ -7,9 +7,11 @@ image = (modal.Image.debian_slim(python_version="3.12")
          .add_local_dir("backend", "/root/backend"))
 
 
-@app.function(image=image, max_containers=1, scaledown_window=1200)   # one container, so there is one payments list
+@app.function(image=image, max_containers=1, scaledown_window=1200,
+              secrets=[modal.Secret.from_name("orkestra-keys")])   # one container, so there is one payments list
 @modal.concurrent(max_inputs=50)
 @modal.asgi_app(label="harbourline-payments")
 def payments():
     from backend.payments import site
-    return site
+    from backend.demo_auth import private_demo
+    return private_demo(site)

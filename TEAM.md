@@ -35,6 +35,10 @@ The Watcher, ensemble and worker also need a compatible model service. Check acc
 | 150–195 min | Stop adding providers. Pair on failures, check the audit and record a fallback demo. |
 | 195–240 min | Freeze the demo commit, rehearse twice and submit with time to spare. |
 
+## Rehearse the private demo
+
+Use one presenter at a time. In a fresh browser profile, sign in as `demo` on the app, payment desk and handbook before recording or sharing your screen. Check that a separate signed-out browser cannot open the queue. The team's private handbook link uses the bundled text. Verify the live model and graph with a rehearsal before presenting. Keep the local preview available offline.
+
 ## Rehearse locally
 
 From [setup](README.md) run `python -m backend.preview`. Open the [start](http://127.0.0.1:8765/app), [Teach](http://127.0.0.1:8765/app?start=teach), [Check](http://127.0.0.1:8765/app?start=check) or [Work](http://127.0.0.1:8765/app?start=work) view. Check and Work start a simulated run and reset that instance's queue. Work stops at the question. Run one session per instance. Preview does not place calls or use live models.

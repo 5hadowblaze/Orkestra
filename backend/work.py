@@ -131,6 +131,7 @@ def api_work_screen(body: dict):
             model = LiveModel(model=os.getenv("ORKESTRA_WORKER_MODEL", "deepseek-ai/DeepSeek-V4.1-Flash"))
             out = screen.run(DESK_URL, claim, learned, model,
                              lambda img, caption, kind: run["frames"].append({"img": img, "caption": caption, "kind": kind}),
+                             http_credentials=runtime.desk_credentials(DESK_URL) if runtime.PRIVATE else None,
                              finished=lambda: any(c["claim"] == claim and c["status"] != "in queue" for c in runtime.desk("/api/queue")))
             status = next((c["status"] for c in runtime.desk("/api/queue") if c["claim"] == claim), "in queue")
             entry = next((e for e in reversed(runtime.desk("/api/log")) if e["claim"] == claim), {}) if status != "in queue" else {}

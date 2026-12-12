@@ -1,4 +1,4 @@
-"""Orkestra on Modal: the app, the agents and TuringDB. Deployed by GitHub on every push to main."""
+"""Orkestra on Modal: the app, the agents and TuringDB. Private team demo."""
 import os
 
 import modal
@@ -10,7 +10,7 @@ image = (modal.Image.debian_slim(python_version="3.12")
          .run_commands("playwright install --with-deps chromium")
          .run_commands("python -c \"from faster_whisper import WhisperModel; WhisperModel('base.en', device='cpu', compute_type='int8')\"")
          .run_commands("git clone --depth 1 https://github.com/turing-db/orchestra-datasets /root/datasets")
-         .env({"DESK_URL": os.environ["DESK_URL"]})
+         .env({"ORKESTRA_PRIVATE": "1", "DESK_URL": os.environ["DESK_URL"]})
          .add_local_dir("backend", "/root/backend")
          .add_local_dir("frontend", "/root/frontend")
          .add_local_dir("orkestra", "/root/orkestra")
@@ -22,5 +22,7 @@ image = (modal.Image.debian_slim(python_version="3.12")
 @modal.concurrent(max_inputs=50)
 @modal.asgi_app(label="orkestra")
 def orkestra_app():
+    from backend.demo_auth import desk_credentials, private_demo
+    desk_credentials(os.environ["DESK_URL"].rstrip("/"))
     from backend.server import web
-    return web
+    return private_demo(web)

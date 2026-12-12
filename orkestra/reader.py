@@ -34,8 +34,25 @@ def secret(name: str) -> str | None:
     return None
 
 
+def _plain_text(raw: str) -> str:
+    raw = re.sub(r"(?s)<(script|style).*?</\1>", " ", raw)
+    return html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "\n", raw)))
+
+
 def fetch(url: str) -> tuple[str, str]:
     """The page as plain text, and how it was read."""
+    # Use the same bundled handbook as the private docs site. Do not send
+    # its URL or credentials to a scraper, even when Firecrawl is configured.
+    if os.getenv("ORKESTRA_PRIVATE") == "1":
+        desk = os.environ["DESK_URL"].rstrip("/")
+        suffix = "--harbourline-payments.modal.run"
+        docs = desk.removesuffix(suffix) + "--harbourline-docs.modal.run"
+        target = urllib.parse.urlsplit(url)
+        if desk.endswith(suffix) and target.hostname == urllib.parse.urlsplit(docs).hostname:
+            if target.path.rstrip("/") not in {"", "/d/claims-and-payments-handbook"}:
+                raise ValueError("Use the private claims and payments handbook link.")
+            from backend.docs import handbook
+            return _plain_text(handbook().body.decode()), "the bundled private handbook"
     key = secret("FIRECRAWL_API_KEY")
     if key:
         try:
@@ -53,8 +70,7 @@ def fetch(url: str) -> tuple[str, str]:
         raise ValueError("that link cannot be read from here")
     with urllib.request.urlopen(url, timeout=30) as resp:
         raw = resp.read().decode("utf8", "replace")
-    raw = re.sub(r"(?s)<(script|style).*?</\1>", " ", raw)
-    return html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "\n", raw))), "a direct read"
+    return _plain_text(raw), "a direct read"
 
 
 def _flat(text: str) -> str:

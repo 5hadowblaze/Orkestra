@@ -43,9 +43,17 @@ python -m uvicorn backend.docs:docs --port 8767
 
 Check [status](http://127.0.0.1:8765/api/status) and [the mock desk](http://127.0.0.1:8766/). A configured key is not proof that a model call succeeded. Scripted mode outside preview still needs the graph. The local handbook is for inspection. Give Firecrawl a reachable HTTPS copy of the sample handbook.
 
-## Deployment and checks
+## Private Modal demo
 
-GitHub Actions runs the checks in [.github/workflows/checks.yml](.github/workflows/checks.yml). The [Modal workflow](.github/workflows/deploy.yml) skips deployment until the repository variable `DESK_URL` points at your team's desk. Set the Modal token pair and provider keys in GitHub Actions secrets. The app uses the Modal name `orkestra` and secret `orkestra-keys`. A new project does not inherit earlier cloud resources.
+The Modal entry points wrap Orkestra, Harbourline Payments and the handbook in [team authentication](backend/demo_auth.py). Use HTTPS and sign in as `demo` with the team's shared `DEMO_PASSWORD`. Each site may ask separately. Use a fresh browser profile for the presentation and close it afterwards. Anyone with the password can access the same queue and start runs that consume provider credits.
+
+Use a password manager to generate a unique 32-character password. The server accepts 20–128 printable ASCII characters without spaces and refuses to start without a valid password. Store it in the GitHub `private-demo` environment alongside `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` and `FEATHERLESS_API_KEY`. Add `FAL_KEY` and `FIRECRAWL_API_KEY` only for the optional integrations. Keep repository-level `DESK_URL` unset. Use only a deployment workflow that supplies `DEMO_PASSWORD` to the Modal secret `orkestra-keys` for all three services. The original push workflow cannot provision the password.
+
+The app needs the team's exact HTTPS desk origin ending in `--harbourline-payments.modal.run`. For the matching private handbook URL, the Reader uses the bundled copy. Only supply external links that can be shared with Firecrawl. The team password stays out of the model inputs and the handbook request. The local preview and local Uvicorn commands above are for loopback use only.
+
+## Checks
+
+GitHub Actions runs the checks in [.github/workflows/checks.yml](.github/workflows/checks.yml).
 
 ```sh
 python3 scripts/context.py --check

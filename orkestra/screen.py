@@ -79,7 +79,7 @@ def _shot(page) -> str:
 
 
 def run(base: str, claim: str, learned: dict, model, on_frame, max_actions: int = 18, operator: str = "Orkestra browser agent",
-        finished=None) -> dict:
+        finished=None, http_credentials=None) -> dict:
     """Handle one claim in the browser. `on_frame(picture, caption, kind)` is called after every look and action."""
     from playwright.sync_api import sync_playwright
     done, t0, why_stopped = [], time.time(), ""
@@ -88,7 +88,8 @@ def run(base: str, claim: str, learned: dict, model, on_frame, max_actions: int 
             browser = p.chromium.launch(args=["--no-sandbox"])
         except Exception:  # noqa: BLE001  no bundled browser here: use the installed Chrome
             browser = p.chromium.launch(channel="chrome", args=["--no-sandbox"])
-        ctx = browser.new_context(viewport={"width": 1180, "height": 700}, extra_http_headers={"X-Operator": operator})
+        ctx = browser.new_context(viewport={"width": 1180, "height": 700}, extra_http_headers={"X-Operator": operator},
+                                  http_credentials=http_credentials)
         page = ctx.new_page()
         page.goto(base.rstrip("/") + "/", wait_until="domcontentloaded", timeout=30000)
         on_frame(_shot(page), "Opened the payment system", "look")

@@ -1,0 +1,66 @@
+"""Access boundary for the three Modal web apps. Local preview never installs it."""
+import base64
+import os
+import re
+import secrets
+
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.responses import PlainTextResponse
+
+USER = "demo"
+
+
+def password():
+    value = os.environ.get("DEMO_PASSWORD", "")
+    if not re.fullmatch(r"[!-~]{20,128}", value):
+        raise RuntimeError("Set DEMO_PASSWORD to 20–128 random printable ASCII characters without spaces.")
+    return value
+
+
+def desk_credentials(origin):
+    """Scope Chromium's HTTP challenge response to the configured Modal desk."""
+    if not re.fullmatch(r"https://[a-z0-9-]+--harbourline-payments[.]modal[.]run", origin):
+        raise RuntimeError("DESK_URL must be the team's HTTPS Modal desk origin.")
+    return {"origin": origin, "username": USER, "password": password()}
+
+
+def private_demo(app):
+    """Require browser sign-in or a server token, including for static assets and APIs."""
+    key = password().encode("ascii")
+    basic = b"Basic " + base64.b64encode(USER.encode() + b":" + key)
+    bearer = b"Bearer " + key
+
+    async def protected(scope, receive, send):
+        if scope["type"] == "websocket":
+            return await send({"type": "websocket.close", "code": 1008})
+        if scope["type"] != "http":
+            return await app(scope, receive, send)
+
+        headers = Headers(scope=scope)
+        auth = headers.get("authorization", "").encode("latin-1")
+        if not (secrets.compare_digest(auth, basic) or secrets.compare_digest(auth, bearer)):
+            denied = PlainTextResponse("Private demo", 401, headers={
+                "WWW-Authenticate": 'Basic realm="Orkestra team"',
+                "Cache-Control": "no-store",
+            })
+            return await denied(scope, receive, send)
+
+        # Browsers can automatically reuse Basic credentials on cross-site requests.
+        if scope["method"] not in {"GET", "HEAD", "OPTIONS"}:
+            origin = headers.get("origin")
+            if (headers.get("sec-fetch-site", "same-origin") not in {"same-origin", "none"}
+                    or (origin and origin != "https://" + headers.get("host", ""))):
+                return await PlainTextResponse("Cross-site request denied", 403)(scope, receive, send)
+
+        async def secure_send(message):
+            if message["type"] == "http.response.start":
+                response = MutableHeaders(scope=message)
+                response["Cache-Control"] = "no-store"
+                response["Referrer-Policy"] = "no-referrer"
+                response["X-Frame-Options"] = "DENY"
+            await send(message)
+
+        clean = [(k, v) for k, v in scope["headers"] if k.lower() != b"authorization"]
+        await app({**scope, "headers": clean}, receive, secure_send)
+
+    return protected
