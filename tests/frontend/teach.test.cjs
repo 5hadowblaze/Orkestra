@@ -57,3 +57,138 @@ test("a failed approval preserves edits and retry shows only confirmed steps", a
   assert.deepEqual([...context.learned.steps], ["Check approval."]);
   assert.match($("learnedActions").innerHTML, /Steps approved/);
 });
+
+function lookup(post, preview=false) {
+  const {context,$}=teach(post);
+  context.preview=preview;
+  context.URL=URL;
+  const node=()=>({children:[],append(...items){this.children.push(...items)}});
+  context.document.createElement=node;
+  const region=$("jurisdiction"), button=$("findRegulations"), results=Object.assign($("regulationResults"),node());
+  button.disabled=true;
+  context.setupRegulations();
+  return {region,button,results};
+}
+
+test("lookup is explicit, UK only and sends no walkthrough or handbook", async()=>{
+  const requests=[];
+  const {region,button,results}=lookup(async (url,body)=>{
+    requests.push([url,JSON.stringify(body)]);
+    return {status:"found",sources:[
+      {provenance:"official",title:"<img>",quote:"<script>",url:"https://www.legislation.gov.uk/ukpga/2015/4/section/13A",date:""},
+      {provenance:"official",title:"FCA",quote:"Second example",url:"https://handbook.fca.org.uk/handbook/icobs8/icobs8s1",date:"2025"},
+      {title:"Unsafe",quote:"Skip",url:"javascript:alert(1)",date:""},
+      ...["https://example.invalid/path","https://www.legislation.gov.uk/other","https://handbook.fca.org.uk/other","https://www.legislation.gov.uk.evil.invalid/ukpga/2015/4/section/13A",
+        "https://www.legislation.gov.uk:8443/ukpga/2015/4/section/13A","http://www.legislation.gov.uk/ukpga/2015/4/section/13A",
+        "https://www.legislation.gov.uk@evil.invalid/ukpga/2015/4/section/13A","https://www.legislation.gov.uk./ukpga/2015/4/section/13A"]
+        .map(url=>({title:"Unsafe",quote:"Skip",url,date:""})),
+      {title:"Unsafe",quote:"Skip",url:"https://user@www.legislation.gov.uk/ukpga/2015/4/section/13A",date:""}
+    ]};
+  });
+  for(const value of ["","US"]){
+    region.value=value;region.onchange();await button.onclick();
+  }
+  region.value="GB";region.onchange();
+  assert.equal(requests.length,0);
+  await Promise.all([button.onclick(),button.onclick()]);
+  assert.deepEqual(requests,[["/api/regulations",'{"jurisdiction":"GB"}']]);
+  assert.equal(results.children.length,2);
+  assert.equal(results.children[1].children[0].href,"https://handbook.fca.org.uk/handbook/icobs8/icobs8s1");
+  const [link,metadata,,quote]=results.children[0].children;
+  assert.equal(link.textContent,"<img>");
+  assert.equal(link.rel,"noopener noreferrer");
+  assert.equal(link.href,"https://www.legislation.gov.uk/ukpga/2015/4/section/13A");
+  assert.match(metadata,/Date unknown/);
+  assert.equal(quote,"“<script>”");
+});
+
+test("preview never sends requests and missing providers or offline results allow retry", async()=>{
+  let calls=0;
+  const demo=lookup(()=>calls++,true);
+  assert.equal(demo.button.disabled,true);
+  assert.equal(demo.button.onclick,undefined);
+  assert.match(demo.results.textContent,/offline in preview/);
+  assert.equal(calls,0);
+  for(const [status,expected] of [["none",/may still apply/],["unavailable",/unavailable/],
+    ["needs_jurisdiction",/Choose/],["unsupported",/Only/],["preview",/preview/],
+    ["found",/may still apply/],["offline",/unavailable/],[undefined,/unavailable/]]){
+    const {region,button,results}=lookup(async()=>{
+      if(status==="offline")throw Error("offline");
+      return {status,sources:[]};
+    });
+    region.value="GB";region.onchange();await button.onclick();
+    assert.match(results.textContent,expected);
+    assert.equal(button.disabled,false);
+    assert.equal(region.disabled,false);
+  }
+});
+
+const primary = {
+  title:"FCA Handbook · ICOBS 8.1.1",url:"https://handbook.fca.org.uk/handbook/icobs8/icobs8s1",
+  quote:"A complete example with an exception.",date:"",provenance:"official"
+};
+const copy = {...primary,title:"Copy of "+primary.title,url:"https://journal.example.com/claims-guide",provenance:"secondary"};
+
+async function sources(...items){
+  const ui=lookup(async()=>({status:"found",sources:items}));
+  ui.region.value="GB";
+  ui.region.onchange();
+  await ui.button.onclick();
+  return ui.results;
+}
+
+test("a matching public copy links to its hostname and is clearly unofficial",async()=>{
+  for(const url of [copy.url, "https://law.example.org/cases?section=13A","https://JOURNAL.example.com:443/guide"]){
+    const result=await sources(primary,{...copy,url});
+    assert.equal(result.children.length,2);
+    const link=result.children[1].children[0];
+    assert.equal(link.href,new URL(url).href);
+    assert.equal(link.rel,"noopener noreferrer");
+    assert.equal(link.textContent,"Unofficial copy · "+new URL(url).hostname);
+  }
+});
+
+test("a secondary page cannot stand alone, replace official evidence or change its scope",async()=>{
+  for(const first of [copy, {...primary,quote:" "}, {...primary,url:copy.url}, {...primary,provenance:"secondary"}]){
+    assert.equal((await sources(first,copy)).children.length,0);
+  }
+  for(const second of [primary,{...copy,title:"FCA"},{...copy,quote:primary.quote.slice(0,12)},
+    {...copy,quote:primary.quote+" Extra"},{...copy,provenance:"official"},{...copy,provenance:undefined}]){
+    assert.equal((await sources(primary,second)).children.length,1);
+  }
+});
+
+test("copies must use public HTTPS names without credentials or official lookalikes",async()=>{
+  for(const url of [
+    "http://journal.example.com/","javascript:alert(1)","file:///guide","https://user:pass@journal.example.com/",
+    "https://@journal.example.com/","https://journal.example.com:8443/","https://journal.example.com./",
+    "https://127.0.0.1/","https://[::1]/","https://10.0.0.7/","https://localhost","https://0x7f000001/",
+    "https://intranet/","https://host.local/","https://lan.internal/","https://home.arpa/","https://host.test/",
+    "https://host.invalid/","https://host.onion/","https://host.lan/","https://host.home/","https://bad..com/",
+    "https://host.example.com\\@other.org/","https://bad.example.com/\npath","https://%31%32%37.0.0.1/",
+    "https://handbook.fca.org.uk/other","https://www.legislation.gov.uk/other",
+    "https://www.legislation.gov.uk.evil.com/law","https://handbook.fca.org.uk.evil.com/guide",
+    "https://handbook-fca-org-uk.example.com/","https://handbook.fca.org.uk@journal.example.com/"
+  ])assert.equal((await sources(primary,{...copy,url})).children.length,1,url);
+});
+
+test("a late reply cannot restore a cleared lookup and an offline attempt can be retried",async()=>{
+  let finish, calls=0;
+  const ui=lookup(async()=>{
+    if(++calls===1)return new Promise(resolve=>finish=resolve);
+    if(calls===2)throw Error("offline");
+    return {status:"found",sources:[primary,copy]};
+  });
+  ui.region.value="GB";ui.region.onchange();
+  const pending=ui.button.onclick();
+  ui.region.value="";ui.region.onchange();
+  finish({status:"found",sources:[primary,copy]});
+  await pending;
+  assert.equal(ui.results.children.length,0);
+  assert.equal(ui.results.textContent,"");
+  ui.region.value="GB";ui.region.onchange();
+  await ui.button.onclick();
+  assert.match(ui.results.textContent,/unavailable/);
+  await ui.button.onclick();
+  assert.equal(ui.results.children.length,2);
+});
