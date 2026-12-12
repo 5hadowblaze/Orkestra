@@ -1,0 +1,77 @@
+@keyframes arrive {
+  from { opacity: 0; translate: 0 var(--lift, 7px) }
+}
+@keyframes unfold {
+  from { opacity: 0; translate: 0 24px; scale: .965 }
+}
+@keyframes settle {
+  from { opacity: .3; scale: .84 }
+  65% { scale: 1.04 }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root { --glide: cubic-bezier(.2,.8,.2,1) }
+
+  /* Follow the headline into the orchestra, then let its own timeline take over. */
+  #welcome .top, #welcome .left > * { animation: arrive 380ms var(--glide) backwards }
+  #welcome .left { --lift: 16px }
+  #welcome .left h1 { animation-delay: 45ms }
+  #welcome .left p { animation-delay: 105ms }
+  #welcome #heroTry { animation-delay: 145ms }
+  #welcome .ws-built { animation-delay: 185ms }
+  #welcome .win { animation: unfold 460ms 105ms var(--glide) backwards; transform-origin: center bottom }
+  #heroStage .lead { animation: settle 310ms 225ms var(--glide) backwards }
+  #heroCap b { animation: arrive 210ms var(--glide) }
+  #welcome .links a { transition: translate 160ms var(--glide) }
+
+  #app.on > .bar, #app.on > .side, #app.on > .facts,
+  #nextBar:not([hidden]), .ws-panel table:not([hidden]) {
+    animation: arrive 220ms var(--glide) backwards;
+  }
+  #app.on > .bar { --lift: -6px }
+  #app.on > .facts { animation-delay: 80ms }
+  #nextBar { --lift: 12px }
+  .side .nav, .side .nav i, #stepList li, #status {
+    transition: background-color 180ms, border-color 180ms, box-shadow 180ms, color 160ms;
+  }
+  .side .nav.on i { animation: settle 240ms var(--glide) }
+  button, a.btn {
+    transition: translate 160ms var(--glide), scale 150ms var(--glide),
+                box-shadow 160ms, border-color 160ms, background-color 160ms, opacity 120ms;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    :is(button:enabled, a.btn):hover:not(:active) {
+      translate: 0 -2px;
+      box-shadow: 0 5px 12px rgb(31 49 78 / 12%);
+    }
+    #welcome .links a:hover { translate: 0 -1px }
+    .side .nav.reached:not(.on):hover { background-color: var(--playbg) }
+  }
+  button:enabled:active, a.btn:active { scale: .97; transition-duration: 80ms }
+
+  #recbar.on, #teachNote:not(:empty), #runNote:not(:empty), #learnedActions .banner,
+  details[open] > :not(summary), #regulationResults:not(:empty) {
+    animation: arrive 200ms var(--glide);
+  }
+  /* Keep the progress indicator on the stable host as video percentages change. */
+  #teachNote:has(.note:not(.warn)) { position: relative; overflow: hidden; border-radius: 10px }
+  #teachNote:has(.note:not(.warn))::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    width: 40%;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--play), transparent);
+    animation: scanning 1100ms ease-in-out infinite;
+  }
+  @keyframes scanning { from { transform: translateX(-100%) } to { transform: translateX(250%) } }
+}
+
+/* Cover the existing demo loops and pseudo-elements too. */
+@media (prefers-reduced-motion: reduce) {
+  #welcome *, #app *, #app *::before, #app *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  #map .node.active { scale: 1 }
+}
