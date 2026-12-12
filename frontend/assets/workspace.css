@@ -45,3 +45,24 @@
 #welcome .top .links a:hover{text-decoration:underline;text-underline-offset:5px}
 .ws-built{display:flex;gap:26px;align-items:center;flex-wrap:wrap;margin-top:34px;color:var(--soft);font-size:14px}
 @media(max-width:760px){#welcome .top .links{display:none}.ws-stats .ws-host{margin-left:0}}
+
+#agentTable .ws-state.failed{background:var(--badbg,#fff1ef);color:var(--bad,#a83420)}
+#agentTable .ws-state.fallback{background:#fff5de;color:#895310}
+#agentTable :is(.failed,.fallback) .ws-state i{background:currentColor}
+@media(prefers-reduced-motion:reduce){#agentTable .ws-state.working i{animation:none}}
+
+@media(max-width:760px){
+  #agentStats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #agentStats>div{min-width:0;padding:10px 14px}
+  #agentStats>div:last-child{grid-column:1/-1}
+  #agentTable{min-width:0}
+  #agentTable thead{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+  #agentRows tr{display:grid;grid-template-columns:1fr auto;border-bottom:1px solid var(--line)}
+  #agentRows td{padding:6px 10px;border:0}
+  #agentRows td:nth-child(3){grid-column:1/-1}
+  #agentRows td:nth-child(3) small{display:inline;margin-left:8px}
+  #agentRows td.num{text-align:left;font-size:13px}
+  #agentRows td.num::before{content:attr(data-label) " ";color:var(--soft)}
+}
+/* The shell tracks this tab's Check playback. Agents has its own shared feed. */
+#app:has(#p-agents.on) #status{visibility:hidden}
