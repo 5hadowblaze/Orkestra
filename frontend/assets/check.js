@@ -24,6 +24,8 @@ async function startRun(){$("runBtn").disabled=true;$("runNote").innerHTML="";
   else if(r.model!=="live")tell("<strong>Note:</strong> the detectives are using scripted replies. Live work requires Gemini or a custom model.")}
 
 function apply(e){
+  // Older Reader events make a claim about the whole handbook on an empty match.
+  if(e.kind==="written"&&e.via&&!e.same?.length)e={...e,text:"No matching passage was verified."};
   const tr=document.createElement("tr");tr.innerHTML=`<td>${e.t.toFixed(1)}s</td><td>${esc(cap(e.agent))}</td><td>${esc(e.text)}</td>`;$("logRows").appendChild(tr);
   const d=+(e.agent.match(/^detective (\d)/)||[])[1];
   if(e.kind==="error"){lit("conductor","Stopped");tell(`<strong>Conductor</strong> stopped the run.`,esc(e.text))}
@@ -73,16 +75,22 @@ function apply(e){
   if(at&&e.kind!=="attack"){pip("attackers",at-1,"out");const row=$(`du-${S.duel}-${at}`);if(row){row.className="drow none";row.querySelector("span").textContent=`Attacker ${at} had no case this round`}}
   if(e.kind==="attack"&&at){appear("attackers");pip("attackers",at-1,e.won?"won":"best");
     S.roundCases+=e.cases||1;
-    if(e.won){S.roundWon++;if(S.roundWon===1)S.failedExample=e.story}
+    // The event describes one example per attacker, even if it tried several cases.
+    const verdict=e.text.match(/: (the rule held a good record|the rule let it through) \(\d+ case\(s\) planted on a safe copy\)$/)?.[1];
+    const outcome=!e.won?"Rule held":verdict==="the rule held a good record"?"False hold":verdict?"Missed hold":"Rule failed";
+    if(e.won){
+      S.roundWon++;
+      if(S.roundWon===1)S.failedExample=[outcome,e.story].filter(Boolean).join(" — ");
+    }
     lit("attackers",S.roundWon?`${S.roundWon} beat the rule this round`:"The rule is holding",!S.roundWon);wire("attackers","scoring");
-    const row=$(`du-${S.duel}-${at}`);if(row){row.className="drow "+(e.won?"lost":"held");row.querySelector("span").textContent=cap((e.story||"a new case").replace(/\.$/,""));row.querySelector("b").textContent=e.won?"Rule failed":"Rule held"}}
+    const row=$(`du-${S.duel}-${at}`);if(row){row.className="drow "+(e.won?"lost":"held");row.querySelector("span").textContent=cap((e.story||"a new case").replace(/\.$/,""));row.querySelector("b").textContent=outcome}}
   if(e.kind==="written" && !e.via){
     S.written = null;
     lit("reader","Handbook unavailable",true);
     tell("<strong>Reader</strong> could not verify the handbook.",esc(e.text));
     return;
   }
-  if(e.kind==="written"){S.written=e;appear("reader");lit("reader",e.same&&e.same.length?"Found it in writing":"Nothing in writing",true);wire("conductor","reader");
+  if(e.kind==="written"){S.written=e;appear("reader");lit("reader",e.same?.length?"Verified a passage":"No verified match",true);wire("conductor","reader");
     tell(`<strong>Reader</strong> read the company's staff handbook${e.via?" with "+esc(e.via):""}${e.chars?", "+e.chars.toLocaleString()+" characters":""}.`,esc(e.text))}
   if(e.kind==="backtest"){
     const counts = [e.stopped, e.flagged, e.wrongly_blocked, e.normal];

@@ -4,7 +4,7 @@ function decision(){const b=S.bt||{};
   const coverage=missed===null?"Backtest totals unavailable.":
     `The rule would have caught ${b.stopped} of ${b.flagged} flagged payments and missed ${missed}.`;
   const stress=S.roundWon
-    ? `<strong class="bad">Unresolved failures</strong> — ${S.roundWon} ${S.roundWon===1?"attacker found":"attackers found"} a case the rule got wrong.${S.failedExample?" Example — "+esc(S.failedExample):""}`
+    ? `<strong class="bad">Unresolved failures</strong> · ${S.roundWon} ${S.roundWon===1?"attacker":"attackers"} found errors.${S.failedExample?"<br>"+esc(S.failedExample):""}`
     : S.roundCases ? `The rule passed ${S.roundCases} ${S.roundCases===1?"case":"cases"} in the last round.`
     : S.repaired ? "The revised rule has not been stress-tested again." : "No stress test completed.";
   const why=`<div class="why"><b>Why I am asking</b>

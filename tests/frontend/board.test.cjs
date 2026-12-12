@@ -128,3 +128,27 @@ test("a winning combination supersedes single guesses and zero catches never lea
   assert.equal(rows.length,1);
   assert.match(rows[0],/Combined guess/);
 });
+
+test("attack examples distinguish false holds from missed holds", () => {
+  for (const [verdict, label] of [
+    ["the rule held a good record","False hold"],
+    ["the rule let it through","Missed hold"]
+  ]) {
+    const {emit, ask} = page();
+    emit("attacker 1","attack",`Dates overlap: ${verdict} (2 case(s) planted on a safe copy)`,
+      {won:true,cases:2,story:"Dates overlap"});
+    assert.ok(ask().includes(label + " — Dates overlap"));
+  }
+});
+
+test("no verified match leaves policy open and retains any verified limits", () => {
+  const {emit, story, ask} = page();
+  emit("reader","written","The written rules say nothing about this.",{
+    via:"a direct read",same:[],limits:[{quote:"Escalate within one day."}]
+  });
+  const html = ask();
+  assert.match(story.join(" "),/No matching passage was verified/);
+  assert.doesNotMatch(story.join(" ") + html,/nothing in writing|say nothing/i);
+  assert.match(html,/No matching passage was verified/);
+  assert.match(html,/Escalate within one day/);
+});
