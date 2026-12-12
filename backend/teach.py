@@ -59,7 +59,7 @@ _STALE = "The walkthrough changed. Load the current walkthrough and try again."
 def _steps(values) -> list[str]:
     if not isinstance(values, list) or not all(isinstance(s, str) for s in values):
         return []
-    return [s.strip() for s in values if s.strip()]
+    return [s.strip() for s in values if any(char.isalnum() for char in s)]
 
 
 def _begin_walkthrough():
@@ -71,15 +71,16 @@ def _begin_walkthrough():
         return flow["pending_walkthrough"]
 
 
-def _publish(learned, token):
+def _publish(learned, token, origin):
     steps = _steps(learned.get("steps"))
     if not steps:
         return {"ok": False, "error": "No usable steps were found. Try again or use the saved recording."}
     learned["steps"] = steps
     learned["walkthrough_id"] = token
-    if not isinstance(learned.get("job"), str):
+    learned["origin"] = origin
+    if not _steps([learned.get("job")]):
         learned["job"] = "the job"
-    for key in ("rules_said", "visible_but_never_opened"):
+    for key in ("rules_said", "visible_but_never_opened", "decision_inputs"):
         learned[key] = _steps(learned.get(key))
     with run_lock:
         if board["running"] or flow.get("pending_walkthrough") != token:
@@ -111,7 +112,8 @@ def api_recording(body: dict):
                 if not data.startswith(b"\xff\xd8") or not data.endswith(b"\xff\xd9"):
                     raise ValueError("Incomplete JPEG")
                 (Path(folder) / f"frame_{i:02d}.jpg").write_bytes(data)
-            narration = str(body.get("narration") or "")[:3000]
+            narration = body.get("narration")
+            narration = narration.strip()[:3000] if isinstance(narration, str) else ""
             provider = "supplied transcript" if narration.strip() else None
             if not narration.strip() and body.get("audio"):
                 narration, provider = transcribe(str(body["audio"]))
@@ -122,11 +124,14 @@ def api_recording(body: dict):
             learned["narration"] = narration
     except Exception:  # noqa: BLE001
         return {"ok": False, "error": "The watcher could not read the recording. Try again or use the saved recording."}
-    learned["source"] = f"your recording, {len(frames)} screens" + (" and what you said" if narration.strip() else "")
+    # Older upload clients include audio even when the video is silent.
+    upload = body.get("origin") == "upload" or ("origin" not in body and "audio" in body)
+    source = "your uploaded video" if upload else "your recording"
+    learned["source"] = f"{source}, {len(frames)} screens" + (" and what you said" if narration.strip() else "")
     learned["transcribed_by"] = provider
     if provider and provider != "supplied transcript":
         learned["source"] += f" (voice turned into text by {provider})"
-    return _publish(learned, token)
+    return _publish(learned, token, "upload" if upload else "recording")
 
 
 @router.post("/api/saved-recording")
@@ -135,8 +140,8 @@ def api_saved_recording():
     if not token:
         return {"ok": False, "error": _BUSY}
     learned = json.loads((ROOT / "procedures" / "learned_pay_claim.json").read_text())
-    learned["source"] = "a recording saved earlier"
-    return _publish(learned, token)
+    learned["source"] = "the saved sample walkthrough"
+    return _publish(learned, token, "sample")
 
 
 @router.post("/api/confirm-steps")
@@ -148,11 +153,9 @@ def api_confirm_steps(body: dict):
         if board["running"]:
             return {"ok": False, "error": _BUSY}
         learned = flow.get("learned")
-        if isinstance(supplied, dict):
-            if learned and supplied.get("walkthrough_id") != learned.get("walkthrough_id"):
-                return {"ok": False, "error": _STALE}
-            if not learned:  # Recover the walkthrough from the page after a server restart.
-                learned = supplied
+        # Never reconstruct origin or observations from client data after a restart.
+        if isinstance(supplied, dict) and (not learned or supplied.get("walkthrough_id") != learned.get("walkthrough_id")):
+            return {"ok": False, "error": _STALE}
         if not steps or not learned:
             return {"ok": False, "error": "There are no steps to approve yet."}
         flow.update(learned={**learned, "steps": steps}, confirmed=True, question=None, answer=None,
