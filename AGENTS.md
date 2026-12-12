@@ -24,11 +24,12 @@ Use the corresponding feature CSS and FastAPI router. Keep shared edits small, p
 ## Git rhythm during active work
 
 - Use the team's actual base, normally `origin/main`. Use a short task branch such as `feat/policy-quote`. For a fresh task in a clean clone, run `git switch --no-track -c feat/policy-quote origin/main` with a unique name. Resume the existing task branch when applicable. Do not switch out another session's checkout.
-- **Every 10 minutes of active coding**, and before handoff, check the time, fetch, pull in shared changes safely and push your checkpoint. Set a local reminder if supported. A short task can finish earlier. No unattended writer is installed.
+- **Every 10 minutes of active coding**, and before handoff, check the time, fetch, pull in shared changes safely and push your checkpoint. Set a local reminder if supported. A short task can finish earlier. A branch push alone does not merge it.
   1. Fetch with `git fetch --prune origin`. Inspect `git status -sb`, `git diff`, `git diff --cached` and incoming changes. Stage only your paths or hunks. Test and commit a coherent checkpoint. Never package others' edits to make a timer.
   2. From a clean task branch, fast-forward from its own upstream with `git pull --ff-only` if it tracks the same task branch. Then merge the fetched base with `git merge --no-edit origin/main` (adjust for a different agreed base). Inspect conflicts with the other contributor. Preserve both intentions. Never force-push, hard-reset, discard edits or blindly pick a side.
   3. Recheck the affected flow and run `git diff --check`. Push reviewed commits with `git push -u origin HEAD` on your task branch. If dirty or blocked, fetch anyway, keep unfinished edits intact and report the missed sync. Retry at the next safe checkpoint. No empty commits.
 - Open small PRs to the agreed base when authorised. Include the user-visible result, touched interfaces, checks and remaining risks. Merge working slices early. Keep main demo-ready. Never deploy, place calls or spend sponsor credits just because a clock elapsed.
+- Ready team PRs into `main` enter the [automatic merge queue](.github/workflows/merge.yml). Keep unfinished work in draft or apply the `hold` label. The queue tests each combination and may push a merge commit to the PR branch to preserve adjacent independent edits. Fetch before continuing. Resolve ambiguous conflicts with the contributor and push the fix. Workflow or merge helper edits need a maintainer merge.
 
 ## Checks and handoff
 

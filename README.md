@@ -56,3 +56,11 @@ node --test tests/frontend/*.test.cjs
 For graph-backed checks, use the live setup and run `python -m pytest -q -rs`. See [TEAM.md](TEAM.md) for sponsor verification and the difference between benchmark and preview numbers.
 
 This is a single-session hackathon demo with in-memory state and a simulated payment system. Use only a team-controlled instance. Do not connect it to real payments or real customer records.
+
+## Automatic PR merges
+
+Open a PR to `main` from a branch in this repo with a team write account. The [merge workflow](.github/workflows/merge.yml) queues ready PRs one at a time. Keep work in draft or add the `hold` label to pause. Mark it ready or remove the label to queue it again. Forks, changes to workflows or the merge helper, and outstanding requests for changes need human review.
+
+The queue runs Python and Node tests against the combined files and waits for existing PR checks. For adjacent line replacements it can push a merge commit to the source branch preserving both edits. Fetch before continuing work. For competing edits, agree on the result with the other author, merge `origin/main` into the PR branch and push the resolution. To retry after a check or review clears, choose **Actions → Merge team PR → Run workflow**, select `main` and enter the PR number.
+
+The built-in Actions token merges the PR. Its push does not trigger the separate deployment workflow. No personal token or sponsor credentials are required.

@@ -1,0 +1,117 @@
+"""Exercise real merges and an isolated local remote. Stub only the GitHub API."""
+import json
+from pathlib import Path
+import subprocess
+
+import pytest
+
+from scripts import merge_pr as queue
+
+
+def git(*args):
+    return queue.git(*args).decode().strip()
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    git("init", "-q", "-b", "main")
+    git("config", "user.name", "Test")
+    git("config", "user.email", "test@example.org")
+    git("config", "commit.gpgsign", "false")
+    file = Path("two edits.txt")
+    file.write_text("a\nb\nc\nd\n")
+    git("add", file)
+    git("commit", "-qm", "start")
+    git("branch", "task")
+    file.write_text("A\nb\nc\nd\n")
+    git("commit", "-qam", "main")
+    git("switch", "-q", "task")
+    return file
+
+
+def finish_task(file, content):
+    if content is None:
+        file.unlink()
+    else:
+        file.write_text(content)
+    git("commit", "-qam", "task")
+    git("switch", "-q", "main")
+    return git("rev-parse", "main"), git("rev-parse", "task")
+
+
+@pytest.mark.parametrize("edit,expected,repair", [
+    ("a\nb\nc\nD\n", "A\nb\nc\nD", False),
+    ("a\nB\nc\nd\n", "A\nB\nc\nd", True),
+])
+def test_combines_both_without_touching_publisher(repo, edit, expected, repair):
+    base, head = finish_task(repo, edit)
+    tree, repaired = queue.combine(base, head)
+    assert repaired == repair
+    assert git("show", f"{tree}:{repo}") == expected
+    assert git("status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("edit", ["X\nb\nc\nd\n", "a\nextra\nb\nc\nd\n", None, "a\nB\0\nc\nd\n"])
+def test_ambiguous_conflicts_stop(repo, edit):
+    with pytest.raises(SystemExit, match="manually"):
+        queue.combine(*finish_task(repo, edit))
+    assert git("status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("change", [
+    {"isDraft": True}, {"isCrossRepository": True}, {"state": "CLOSED"},
+    {"baseRefName": "other"}, {"labels": [{"name": "Hold"}]},
+    {"reviewDecision": "REVIEW_REQUIRED"}, {"latestReviews": [{"state": "CHANGES_REQUESTED"}]},
+])
+def test_ineligible_pr(monkeypatch, change):
+    pr = dict(state="OPEN", isDraft=False, isCrossRepository=False, baseRefName="main",
+              headRefName="task", labels=[], latestReviews=[], reviewDecision="")
+    monkeypatch.setattr(subprocess, "check_output", lambda args: json.dumps(pr | change))
+    with pytest.raises(SystemExit, match="not ready"):
+        queue.read_pr(2)
+
+
+def test_failed_checks_block_merge(monkeypatch):
+    monkeypatch.setattr(subprocess, "check_output", lambda args: '[{"conclusion":"FAILURE"}]')
+    with pytest.raises(SystemExit, match="FAILURE"):
+        queue.wait_for_checks(2)
+
+
+def test_publish_only_tested_resolution(repo, monkeypatch):
+    base, head = finish_task(repo, "a\nB\nc\nd\n")
+    git("init", "-q", "--bare", "remote.git")
+    git("remote", "add", "origin", "remote.git")
+    git("push", "-q", "origin", "task")
+    monkeypatch.setenv("PR", "2")
+    monkeypatch.setenv("GITHUB_OUTPUT", "output")
+    monkeypatch.setattr(queue.time, "sleep", lambda _: None)
+    monkeypatch.setattr(queue, "wait_for_checks", lambda _: None)
+    monkeypatch.setattr(queue, "read_pr", lambda _: {
+        "baseRefOid": base, "headRefOid": git("rev-parse", "origin/task"), "headRefName": "task",
+    })
+    queue.main(False)
+    assert repo.read_text() == "A\nB\nc\nd\n"
+    candidate = Path("output").read_text().strip().split("=")[1]
+    git("restore", "--source", "HEAD", "--staged", "--worktree", "--", repo)
+    monkeypatch.setenv("TESTED", "stale")
+    with pytest.raises(SystemExit, match="changed"):
+        queue.main(True)
+    assert git("rev-parse", "origin/task") == head
+
+    run = subprocess.check_output
+    calls = []
+
+    def api(args, **kwargs):
+        if args[0] == "gh":
+            calls.append(args)
+            return '{"merged":true,"sha":"result"}'
+        return run(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "check_output", api)
+    monkeypatch.setenv("TESTED", candidate)
+    queue.main(True)
+    assert git("rev-parse", "origin/task^1") == head
+    assert git("rev-parse", "origin/task^2") == base
+    assert git("rev-parse", "origin/task^{tree}") == candidate.split(":")[2]
+    assert len(calls) == 1 and calls[0][-1] == "sha=" + git("rev-parse", "origin/task")
