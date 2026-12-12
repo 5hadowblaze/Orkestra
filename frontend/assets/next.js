@@ -15,14 +15,14 @@
   function current(p){
     if(p==="learned"){const g=$("learnedActions");if(!g)return null;
       const run=g.querySelector("#runBtn");
-      return run?{group:g,buttons:[run],hint:"Steps approved. Test the job on the company’s history."}
+      return run?{group:g,buttons:[run],hint:"Test a payment rule on Harbourline’s fixed set of fictional claims."}
                 :{group:g,buttons:[...g.querySelectorAll("button.primary")],hint:"Check the steps, then approve them."}}
     if(p==="check"){const g=document.querySelector("#storyAsk .actions");if(!g)return null;
       // The decision is never made from the bar: it takes the person to the evidence and the question.
-      if(g.querySelector('[onclick^="answer("]'))return {group:g,jump:$("storyAsk"),label:"See the question",hint:"Orkestra has a question for you."};
-      return {group:g,buttons:[...g.querySelectorAll("button")],hint:"Decision recorded."}}
+      if(g.querySelector('[onclick^="answer("]'))return {group:g,jump:$("storyAsk"),label:"See the question",hint:"Review the evidence for the demo hold."};
+      return {group:g,buttons:[...g.querySelectorAll("button")],hint:g.querySelector("#retryCheck")?"The claims check stopped.":"Demo decision recorded."}}
     if(p==="work"){const g=document.querySelector("#workBody .actions");if(!g)return null;
-      return {group:g,buttons:[...g.querySelectorAll("button:not(.text)")],hint:"Start the work when you are ready."}}
+      return {group:g,buttons:[...g.querySelectorAll("button:not(.text)")],hint:"Run the fictional claims queue when ready."}}
     return null}
   const inView=el=>{const r=el.getBoundingClientRect();return r.bottom>90&&r.top<innerHeight-24};
 
