@@ -157,6 +157,7 @@ test("only an explicit demo selection follows retries of the same walkthrough", 
   const {context, nodes, feed, tick} = page();
   const adapter = "harbourline_claims", requests = [];
   context.learned = {walkthrough_id:"stock", origin:"upload", job:"Count stock"};
+  nodes.useClaimsDemo = {checked:true};
   context.post = async (path, body) => {
     assert.equal(path, "/api/run");
     requests.push(JSON.parse(JSON.stringify(body)));
@@ -165,6 +166,11 @@ test("only an explicit demo selection follows retries of the same walkthrough", 
   await context.startRun({adapter});
   await feed([], false);
   tick();
+  nodes.useClaimsDemo.checked = false;
+  await nodes.retryCheck.onclick();
+  await nodes.scriptedCheck.onclick();
+  assert.equal(requests.length, 1);
+  nodes.useClaimsDemo.checked = true;
   await nodes.retryCheck.onclick();
   await feed([], false);
   tick();

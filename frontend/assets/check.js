@@ -18,12 +18,16 @@ function resetRun(){S={flagged:0,total:0,round:0,best:null,guesses:{},rows:[],ro
   build();$("story").innerHTML="";$("storyAsk").innerHTML="";$("guessRows").innerHTML="";$("logRows").innerHTML="";$("workBody").innerHTML=""}
 
 let starting=false;
+function demoDeselected(adapter){
+  return adapter==="harbourline_claims" && $("useClaimsDemo")?.checked===false;
+}
 async function startRun(options={}){
   // The sample button passes its click event directly. Only run options can opt in.
   const {scripted=false,adapter}=options.type ? {} : options;
   const walkthrough=learned;
   const button=$("runBtn");
   if(starting||!button)return;
+  if(demoDeselected(adapter))return go("learned");
   starting=true;
   button.disabled=true;
   $("runNote").innerHTML="";
@@ -37,7 +41,7 @@ async function startRun(options={}){
   starting=false;
   if(walkthrough!==learned)return;
   if(!r.ok){
-    button.disabled=false;
+    button.disabled=demoDeselected(adapter);
     $("runNote").innerHTML=`<div class="note warn">${esc(r.error)}</div>`;
     if($("retryCheck"))go("learned");
     return;
@@ -177,11 +181,11 @@ function offerRetry(){
   watching=false;
   status(false,"Check stopped");
   if(walkthrough!==learned||!$("runBtn"))return;
-  $("runBtn").disabled=false;
+  $("runBtn").disabled=demoDeselected(adapter);
   $("storyAsk").innerHTML=`<div role="status" class="note warn">${esc(S.stopReason||"The check ended without a rule to review.")}</div>
     <div class="actions"><button class="primary" id="retryCheck">Retry check</button>
     ${canUseScript?'<button id="scriptedCheck">Retry with scripted replies</button>':""}</div>`;
-  const retry=scripted=>walkthrough===learned ? startRun({scripted,adapter}) : go("learned");
+  const retry=scripted=>walkthrough===learned ? startRun({scripted,adapter}) : go(learned?"learned":"teach");
   $("retryCheck").onclick=()=>retry(checkModel==="scripted");
   if(canUseScript)$("scriptedCheck").onclick=()=>retry(true);
 }
