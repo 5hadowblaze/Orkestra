@@ -4,7 +4,7 @@ Three teammates can use several coding assistants in parallel. Read [AGENTS.md](
 
 ## Landing page
 
-Under **How it works**, replay the onboarding illustration, then toggle manager approval. Pending approval routes the request to a manager. Approval changes the proposed action to setting up access. The weekly calculator uses hypothetical timings of 10 and 4 minutes. Neither the illustration nor the estimate uses a recording or runs a job. **Try now** opens Teach for the fictional Harbourline demo.
+The Conductor window cycles through an illustrative job. Pause it to explain a role. Under **How it works**, replay the onboarding illustration, then toggle manager approval. Pending approval routes the request to a manager. Approval changes the proposed action to setting up access. The weekly calculator uses hypothetical timings of 10 and 4 minutes. Neither the illustration nor the estimate uses a recording or runs a job. **Try now** opens Teach for the fictional Harbourline demo.
 
 ## What to demonstrate
 
