@@ -2,6 +2,10 @@
 
 Three teammates can use several coding assistants in parallel. Read [AGENTS.md](AGENTS.md) for the ten-minute Git routine. Treat these as tasks anyone can take across the stack. Use open PRs and current issues for assignments.
 
+## Landing page
+
+Landing page illustrations loop automatically while visible. Under **How it works**, toggle manager approval in the onboarding illustration. Pending approval routes the request to a manager. Approval changes the proposed action to setting up access. The seven cards below illustrate the fictional claims demo. All landing page examples are simulated and start no jobs. **Try now** opens Teach for the fictional Harbourline demo.
+
 ## What to demonstrate
 
 1. **Teach.** Show a clerk processing a fictional claim. The Watcher extracts steps and spoken rules from the walkthrough. Edit the steps, uncheck unrelated actions and approve the selection. Supply the team's handbook link.
