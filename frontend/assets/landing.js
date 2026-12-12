@@ -28,7 +28,7 @@
 
   // A single pause control covers the page, including the demo cards.
   const welcome = document.getElementById("welcome");
-  const button = document.getElementById("pauseHero");
+  const button = document.getElementById("pauseMotion");
   const views = new Map();
   const observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
@@ -56,75 +56,6 @@
   });
   motion.addEventListener("change", sync);
   document.addEventListener("visibilitychange", sync);
-
-  const stage = document.getElementById("heroStage");
-  const wires = document.getElementById("heroWires");
-  const seats = [];
-  function seat(name, x, y, color, background, group = name) {
-    const line = document.createElementNS(wires.namespaceURI, "line");
-    for (const [key, value] of Object.entries({x1:50, y1:50, x2:x, y2:y, "vector-effect":"non-scaling-stroke"})) {
-      line.setAttribute(key, value);
-    }
-    line.style.setProperty("--c", color);
-    wires.append(line);
-    const node = document.createElement("div");
-    node.className = group === name ? "onode" : "oseat";
-    node.style.cssText = `left:${x}%;top:${y}%;--c:${color};--cb:${background}`;
-    const text = group === name ? document.createElement("b") : node;
-    text.textContent = name;
-    if (text !== node) node.append(text);
-    stage.append(node);
-    seats.push({node, line, group});
-  }
-  seat("Watcher", 26, 11, "#7A5AF8", "#F1EDFF");
-  seat("Explorer", 50, 11, "#0E9384", "#E3F6F3");
-  seat("Reader", 74, 11, "#0B7FAB", "#E2F3FA");
-  seat("Questioner", 26, 89, "#B4399A", "#FBEAF6");
-  seat("Worker", 50, 89, "#0B8A4D", "#E6F6EC");
-  seat("Fixer", 74, 89, "#C77A0A", "#FDF1E0");
-  for (let i = 1; i <= 5; i++) {
-    const angle = (i - 3) * Math.PI / 9;
-    const dx = 36 * Math.cos(angle);
-    const y = 50 + 34 * Math.sin(angle);
-    seat(i, 50 - dx, y, "#2456E6", "#EEF3FF", "Detectives");
-    seat(i, 50 + dx, y, "#D03A2F", "#FCEEEC", "Attackers");
-  }
-  const scenes = [
-    [["Watcher"], "<b>Watcher</b> learns from your screen and narration."],
-    [["Explorer", "Reader"], "<b>Explorer and Reader</b> check records and rules."],
-    [["Detectives"], "<b>Five detectives</b> look for missing checks."],
-    [["Attackers", "Fixer"], "<b>Attackers and Fixer</b> test difficult cases."],
-    [["Questioner"], "<b>Questioner</b> asks you to review the change.", "Review"],
-    [["Worker"], "<b>Worker</b> runs the approved example.", "Running"],
-    [[], "<b>Example complete.</b> The demo queue is processed.", "Done"]
-  ];
-  let scene = 0;
-  let timer;
-  function draw() {
-    const [active, caption, status = "Running"] = scenes[scene];
-    const previous = scenes.slice(0, scene).flatMap(([groups]) => groups);
-    for (const {node, line, group} of seats) {
-      node.classList.toggle("on", active.includes(group));
-      node.classList.toggle("done", previous.includes(group));
-      line.classList.toggle("hot", active.includes(group));
-      line.classList.toggle("did", previous.includes(group));
-    }
-    document.getElementById("heroCap").innerHTML = caption;
-    document.getElementById("heroChip").textContent = status;
-  }
-  draw();
-  playback(stage, running => {
-    clearInterval(timer);
-    stage.parentElement.classList.toggle("paused", !running);
-    if (motion.matches) {
-      scene = 2;
-      draw();
-    }
-    if (running) timer = setInterval(() => {
-      scene = (scene + 1) % scenes.length;
-      draw();
-    }, 2300);
-  });
 
   // One timeline for the desktop and stacked layouts. Measure at rest so
   // each window lands on the same mark even after rotation or resizing.

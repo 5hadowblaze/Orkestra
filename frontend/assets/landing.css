@@ -10,7 +10,7 @@
   min-height: 100vh;
   background: var(--paper);
 }
-/* Original home page and its illustrative conductor. */
+/* Landing page introduction. */
 #welcome .opening { position: relative; isolation: isolate; margin: 0 -5vw; overflow: hidden; border-bottom: 1px solid var(--line) }
 #welcome .sky {
   position: absolute;
@@ -27,51 +27,15 @@
 #welcome .links a { font-size: 15.5px; color: inherit; text-decoration: none; text-underline-offset: 5px }
 #welcome .links a:hover { text-decoration: underline }
 #welcome .top button { margin-left: auto; padding: 12px 22px; font-size: 16px }
-#welcome .in {
-  display: grid;
-  grid-template-columns: minmax(0,1.15fr) minmax(0,1fr);
-  align-items: end;
-  gap: 40px;
-  max-width: 1320px;
-  margin: auto;
-  padding: clamp(116px,16vh,170px) clamp(24px,5vw,72px) 0;
-  min-height: clamp(710px,calc(100svh - var(--mode-height,0px)),920px);
-}
-#welcome .left { align-self: start; padding-bottom: 52px }
-#welcome h1 { font-size: clamp(44px,6vw,88px); line-height: 1.04; letter-spacing: -.04em; font-weight: 400; margin: 0 0 28px }
-#welcome .left p { font-size: clamp(17px,1.5vw,21px); line-height: 1.4; color: #636361; max-width: 30ch; margin: 0; letter-spacing: -.01em }
-#welcome .ws-built { flex-wrap: wrap; gap: 26px; margin-top: 34px; color: #636361; font-size: 14px }
-#welcome .win { background: white; border: 1px solid var(--line); border-radius: 16px 16px 0 0; border-bottom: 0; box-shadow: 0 30px 80px #1e325a1a; overflow: hidden }
-.win .bar { display: flex; align-items: center; gap: 8px; padding: 11px 14px; font-weight: 500; letter-spacing: -.01em; position: static }
-.win .bar i { width: 11px; height: 11px; border-radius: 50%; flex: none }
-.win .chip { margin-left: auto; font-size: 13px; color: #087443; background: var(--goodbg); padding: 3px 9px; border-radius: 7px; white-space: nowrap }
-.orch { background-image: radial-gradient(#e3e2de 1px,transparent 1px); background-size: 18px 18px }
-.ostage { position: relative; height: 378px; overflow: hidden }
-.ostage svg { position: absolute; inset: 0; width: 100%; height: 100% }
-.orch line { stroke: color-mix(in srgb,var(--c) 30%,#e3e2de); stroke-width: 1.4 }
-.orch line.did { stroke: color-mix(in srgb,var(--c) 45%,white) }
-.orch line.hot { stroke: var(--c); stroke-width: 2.4; stroke-dasharray: 6 6; animation: flow .5s linear infinite }
-.orch.paused line { animation-play-state: paused }
-.ostage :is(.onode,.oseat) {
-  position: absolute;
-  translate: -50% -50%;
-  border: 1px solid color-mix(in srgb,var(--c) 42%,white);
-  background: color-mix(in srgb,var(--cb) 45%,white);
-  color: color-mix(in srgb,var(--c) 80%,#222);
-  transition: border-color .3s, background .3s, box-shadow .3s, scale .3s;
-}
-.ostage .onode { border-radius: 11px; padding: 6px 11px; font-size: 13px; white-space: nowrap }
-.ostage b { color: var(--ink); font-weight: 500 }
-.ostage .lead { background: white; border: 1px solid #111; z-index: 1 }
-.ostage .oseat { width: 30px; height: 30px; font-size: 12px; font-weight: 500; border-radius: 50%; display: grid; place-items: center }
-.ostage :is(.on,.done) { border-color: var(--c); background: var(--cb) }
-.ostage .on { box-shadow: 0 0 0 5px color-mix(in srgb,var(--c) 16%,transparent); scale: 1.08 }
-.osec { position: absolute; top: 50%; writing-mode: vertical-rl; font-size: 12px; font-weight: 500; letter-spacing: .02em; color: var(--soft) }
-.osec.l { left: 10px; transform: translateY(-50%) rotate(180deg) }
-.osec.r { right: 10px; transform: translateY(-50%) }
-.ocap { min-height: 52px; padding: 14px 18px; border-top: 1px solid var(--line); background: white; color: var(--muted); font-size: 14px }
-.ocap b { color: var(--ink); font-weight: 550 }
+#welcome .in { max-width: 1120px; margin: auto; width: 90%; padding: clamp(120px,16vh,160px) 0 clamp(48px,7vh,80px) }
+#welcome .left { display: grid; grid-template-columns: 1.2fr 1fr; column-gap: 5%; align-items: center }
+#welcome h1 { grid-row: span 2; font-size: clamp(44px,6vw,84px); line-height: 1.04; letter-spacing: -.04em; font-weight: 400; margin: 0 }
+#welcome .left p { font-size: clamp(17px,1.5vw,21px); line-height: 1.4; color: #636361; max-width: 40ch; margin: 0; letter-spacing: -.01em }
+#welcome .ws-built { flex-wrap: wrap; gap: 14px 24px; margin-top: 24px; color: #636361; font-size: 14px }
 #welcome .motion-control {
+  position: absolute;
+  right: 0;
+  bottom: -5px;
   border: none;
   padding: 0;
   background: transparent;
@@ -83,40 +47,30 @@
 #welcome .motion-control::before { content: ""; width: 4px; height: 12px; border-inline: 3px solid currentColor; display: block; margin: auto }
 #welcome .motion-control.paused::before { width: 0; height: 0; border: 7px solid transparent; border-right: none; border-left: 11px solid currentColor }
 #welcome .motion-control:hover { color: var(--play); background: var(--playbg) }
-#how { padding-top: clamp(32px,5vh,60px) }
+#how { position: relative; padding-top: clamp(32px,5vh,60px) }
 @media (max-width:1120px) {
-  #welcome .in { grid-template-columns: 1fr 1fr; gap: 24px }
-  #welcome .ws-built { gap: 18px }
+  #welcome .ws-built { gap: 12px 16px }
   #welcome h1 { font-size: 5.85vw }
-  .win .bar { gap: 5px; font-size: 13px; padding: 9px }
-  .win .bar i { width: 8px; height: 8px }
-  .ostage .onode { padding: 6px 8px; font-size: 12px }
+}
+@media (max-width:1000px) {
+  #welcome .ws-built { gap: 12px 14px }
+  #welcome .ws-logo b { font-size: 13px }
+  #welcome .ws-logo img { width: 18px; height: 18px }
 }
 @media (max-width:900px) {
-  #welcome .in { grid-template-columns: 100%; padding: 112px 5vw 0; max-width: 670px; min-height: 0; gap: 38px }
-  #welcome .left { padding-bottom: 0 }
+  #welcome .in { padding: 112px 0 36px; max-width: 600px }
+  #welcome .left { display: block }
   #welcome h1 { font-size: clamp(40px,12.2vw,78px); margin-bottom: 22px }
   #welcome .top { top: 16px; gap: 18px }
   #welcome .mark { font-size: 19px; gap: 4px }
   #welcome .links a { font-size: 14px }
   #welcome .top button { padding: 10px 16px; font-size: 14px }
   #welcome .ws-built { gap: 12px 18px; margin-top: 26px }
-  #welcome .ws-logo b { font-size: 13px }
-  #welcome .ws-logo img { width: 18px; height: 18px }
 }
 @media (max-width:480px) {
   #welcome .top { gap: 11px }
   #welcome .links a { font-size: 13px }
   #welcome .top button { padding-inline: 12px }
-  .win .bar i { display: none }
-  .win .bar { font-size: 12px; line-height: 1.25 }
-  .win .chip { padding: 4px 6px; font-size: 11px }
-  .ostage { height: 310px }
-  .ostage .onode { padding: 5px 6px; font-size: 11px; border-radius: 8px }
-  .ostage .oseat { width: 23px; height: 23px; font-size: 11px }
-  .osec.l { left: 3px }
-  .osec.r { right: 3px }
-  .ocap { font-size: 13px; min-height: 68px; padding: 13px }
 }
 #how, #welcome .estimate { max-width: 1120px; margin: auto }
 #how { scroll-margin-top: var(--mode-height,0px) }
@@ -214,7 +168,7 @@
 #how .outcome.approved { border-color: #b6e3d0; background: #f2fdf7 }
 #how .approved .symbol { background: #087443 }
 #how .prompt { position: absolute; top: calc(100% + 14px); width: 100%; text-align: center; font-size: 13px; color: var(--muted) }
-#how .review { text-align: center; color: var(--muted); font-size: 15px; margin: 12px auto 0; text-wrap: balance }
+#how .review { padding-inline: 36px; text-align: center; color: var(--muted); font-size: 15px; margin: 12px auto 0; text-wrap: balance }
 #welcome .estimate {
   border-block: 1px solid #d9dfe6;
   padding: 38px 0;
@@ -242,8 +196,7 @@
 #welcome .total span { display: block; font-size: 13px; color: var(--muted) }
 @media (prefers-reduced-motion:reduce) {
   #welcome .motion-control { display: none }
-  #how .switch i::after, .ostage :is(.onode,.oseat) { transition: none }
-  .orch line.hot { animation: none }
+  #how .switch i::after { transition: none }
 }
 @media (max-width:1120px) {
   #how .walkthrough { grid-template-columns: 40% 18% 42% }

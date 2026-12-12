@@ -246,7 +246,7 @@ test("saved walkthroughs stay distinct from recording and from preview execution
 test("the onboarding example separates the illustrative workflow from the claims demo",()=>{
   const shell=fs.readFileSync(path.join(__dirname,"../../frontend/index.html"),"utf8");
   const welcome=shell.split('<div class="app"')[0];
-  assert.match(welcome,/Show the work\.<br>Check the rules\.[\s\S]*heroStage[\s\S]*Conductor[\s\S]*Employee onboarding example/);
+  assert.match(welcome,/Show the work\.<br>Check the rules\.[\s\S]*Employee onboarding example/);
   assert.match(welcome,/Microphone narration[\s\S]*Spoken rule[\s\S]*Ask the manager/);
   assert.match(welcome,/Try now opens a fictional claims demo/);
   assert.match(welcome,/Illustrative estimate/);
@@ -254,7 +254,7 @@ test("the onboarding example separates the illustrative workflow from the claims
   const captions = [...welcome.matchAll(/class="txt"><i>\d{2}<\/i><h3>[^<]+<\/h3><p>([^<]+)<\/p>/g)];
   assert.equal(captions.length, 7);
   assert.ok(captions.every(([, caption]) => caption.length <= 65));
-  assert.doesNotMatch(welcome,/data-open="(agents|claims)"|heroTry|replayStory|story-intro|story-title/);
+  assert.doesNotMatch(welcome,/data-open="(agents|claims)"|heroTry|heroStage|Sample workflow|replayStory|story-intro|story-title/);
   assert.match(shell,/data-page="agents"[\s\S]*data-page="claims"/);
   for(const name of ["turingdb","gemini","firecrawl","polyai","modal","fal","pano"])
     assert.ok(welcome.includes("/assets/logos/"+name+".svg"));

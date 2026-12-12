@@ -34,10 +34,9 @@ def test_landing_approval_and_estimate(browser):
     page = open_story(browser, "reduce")
     requests = []
     page.on("request", lambda request: requests.append(request.url))
-    assert page.locator("#how button").count() == 0
-    assert page.locator("#pauseHero").is_hidden()
+    assert page.locator("#pauseMotion").is_hidden()
     assert page.locator(".hc").count() == 7
-    pw.expect(page.locator("#heroWires .hot")).to_have_count(5)
+    assert page.locator("#heroStage, #heroRows, #heroWires").count() == 0
     approval = page.get_by_role("switch", name="Manager approval")
     for width in (1440, 901, 820, 390, 320):
         page.set_viewport_size({"width": width, "height": 800})
@@ -61,12 +60,11 @@ def test_landing_approval_and_estimate(browser):
 def test_illustrations_follow_visibility_and_preserve_decision(browser):
     page = open_story(browser, "no-preference")
     page.set_default_timeout(4000)
-    assert page.locator("#heroStage .oseat").count() == 10
-    assert page.locator("#heroWires line").count() == 16
-    page.get_by_role("button", name="Pause page animations").click()
-    pw.expect(page.locator("#heroRows")).to_have_class("body orch paused")
-    page.get_by_role("button", name="Play page animations").click()
     page.locator('a[href="#how"]').click()
+    page.wait_for_function("document.querySelector('.portal').getAnimations()[0]?.playState === 'running'")
+    page.get_by_role("button", name="Pause page animations").click()
+    page.wait_for_function("document.querySelector('.portal').getAnimations()[0].playState === 'paused'")
+    page.get_by_role("button", name="Play page animations").click()
     page.locator("#approval").check()
     for _ in range(2):
         page.wait_for_function("document.querySelector('.portal').getAnimations()[0]?.playState === 'running'")
