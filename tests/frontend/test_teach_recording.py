@@ -225,15 +225,6 @@ def test_recording_review(browser):
     uploaded = analyse()
     assert uploaded.request.post_data_json["origin"] == "upload"
     ms = uploaded.request.post_data_json["frame_timestamps_ms"][0]
-    # Stub only the separately tested decoder. Use the actual uploaded sample JPEG.
-    page.evaluate("""jpeg=>{
-        const blob=new Blob([Uint8Array.from(atob(jpeg.split(",")[1]),c=>c.charCodeAt(0))],{type:"image/jpeg"});
-        window.captures=[];
-        window.OrkestraStepFrames={capture:async(file,time,{signal})=>{
-            captures.push([file===window.upload,time,signal.aborted]);
-            return blob;
-        }};
-    }""", uploaded.request.post_data_json["frames"][0])
     uploaded.fulfill(json={"ok": True, "learned": {
         "steps": ["Restock", "Exclude me", "Check stock"], "origin": "upload", "walkthrough_id": "upload1",
         "step_details": [{"text": "Restock", "timestamp_ms": ms},
@@ -243,7 +234,12 @@ def test_recording_review(browser):
     assert "Your uploaded video" in page.inner_text(".stepOrigin")
     page.wait_for_selector("#stepFrame0 img")
     assert page.locator("#stepList img").count() == 1
-    assert page.evaluate("captures") == [[True, ms, False]]
+    assert page.eval_on_selector("#stepFrame0 img", """async image=>{
+        await image.decode();
+        const ctx=document.createElement('canvas').getContext('2d');
+        ctx.drawImage(image,0,0);
+        return ctx.getImageData(80,80,1,1).data[2]>200;
+    }""")
     assert page.eval_on_selector("#learnedBody", "el=>el.scrollWidth<=el.clientWidth")
     page.fill("#stepText0", "Restock shelves")
     for i in range(3):
@@ -266,7 +262,9 @@ def test_recording_review(browser):
                                  "step_indices": [2, 0, None], "learned": {"walkthrough_id": "upload1"}}
     assert "Exclude me" not in page.inner_text("#stepList")
     assert page.locator("#stepList img").count() == 1 and not page.locator("#addStep").count()
-    assert page.evaluate("revoked.length") == 5
+    # Five preview URLs and one for the local thumbnail decoder.
+    page.wait_for_function("revoked.length===6")
+    thumbnail = page.get_attribute("#stepFrame0 img", "src")
     page.click("#teachAnother")
     page.evaluate("""() => {
         const input=document.getElementById('upFile'), files=new DataTransfer();
@@ -277,7 +275,8 @@ def test_recording_review(browser):
     page.wait_for_selector("#clipPlayer")
     page.click("#retakeClip")
     page.wait_for_selector("#doneBtn")
-    assert page.evaluate("revoked.length") == 7
+    assert page.evaluate("revoked.length") == 8
+    assert thumbnail in page.evaluate("revoked")
     page.evaluate("window.dispatchEvent(new Event('pagehide'))")
     assert page.evaluate("tracks.every(t=>t.readyState==='ended')")
     assert not errors
