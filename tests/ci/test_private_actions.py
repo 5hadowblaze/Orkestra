@@ -121,6 +121,9 @@ def test_graph_poll_stops_at_deadline(environment):
     None, "http://team--orkestra.modal.run", "https://team--orkestra.modal.run.invalid",
     "https://team--orkestra.modal.run@elsewhere.invalid", "https://team--orkestra.modal.run/app",
     "https://other--orkestra.modal.run", "https://team--orkestra-dev.modal.run",
+    "https://other--orkestra.us-east.modal.run", "https://team--orkestra.us-east.modal.run.invalid",
+    "https://team--orkestra.invalid.modal.run", "https://team--orkestra.us-east.modal.run@other.invalid",
+    "https://team--orkestra.us-east.modal.run//", "https://team--orkestra.us-east.modal.run?test",
 ])
 def test_reject_unexpected_origins(url):
     with pytest.raises(SystemExit):
@@ -165,7 +168,8 @@ def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly,
     assert keys["GEMINI_API_KEY"] == gemini_key
     assert not set(keys).intersection(os.environ)
     assert not keys["FIRECRAWL_API_KEY"] and not keys["FAL_KEY"]
-    desk = "https://team--harbourline-payments.modal.run"
+    domain = "us-east.modal.run" if existing else "modal.run"
+    desk = f"https://team--harbourline-payments.{domain}"
     calls = []
     graph_states = iter(["starting", "ready"])
 
@@ -175,11 +179,11 @@ def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly,
             assert os.environ["DESK_URL"] == desk
         service = Mock()
         service.app.deploy.side_effect = lambda **kwargs: calls.append(label)
-        getattr(service, function).get_web_url.return_value = f"https://team--{label}.modal.run/"
+        getattr(service, function).get_web_url.return_value = f"https://team--{label}.{domain}/"
         return service
 
     def respond(request):
-        assert request.method == "GET" and request.url.host == f"team--{calls[-1]}.modal.run"
+        assert request.method == "GET" and request.url.host == f"team--{calls[-1]}.{domain}"
         if "authorization" not in request.headers:
             return httpx.Response(401)
         assert request.headers["authorization"] == "Bearer " + keys["DEMO_PASSWORD"]
