@@ -237,7 +237,9 @@ test("saved walkthroughs stay distinct from recording and from preview execution
     assert.match(work,/Open investigations pause demo payments/);
     assert.match(work,preview?/fixed approval check/:/confirmed steps as context/);
   }
-  assert.doesNotMatch(page(true,{origin:"upload"}).ask(),/Saved sample/);
+  const legacy={source:"a recording saved earlier"};
+  assert.match(page(true,legacy).ask(),/Saved sample walkthrough/);
+  assert.doesNotMatch(page(true,{...legacy,origin:"upload"}).ask(),/Saved sample/);
 });
 
 test("the static landing artwork labels illustrative results even without motion",()=>{
@@ -247,4 +249,9 @@ test("the static landing artwork labels illustrative results even without motion
   assert.match(shell,/Example backtest[\s\S]*312,650/);
   assert.match(shell,/Example stress test[\s\S]*Closed the day before<\/span><b[^>]*>Allowed/);
   assert.doesNotMatch(shell,/your own history|your company's own history|your real system|done right forever/i);
+});
+
+test("the technical log explains the fixed comparison before showing agent messages",()=>{
+  const view=fs.readFileSync(path.join(__dirname,"../../frontend/check.html"),"utf8");
+  assert.match(view,/fictional Harbourline.*assumes every flagged payment.*never replays your steps[\s\S]*id="logRows"/);
 });
