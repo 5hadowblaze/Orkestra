@@ -43,7 +43,13 @@ async function offerCall(currentRun, reopen = false) {
   const local = typeof preview !== "undefined" && preview;
   if (run !== currentRun || answerState || S.answering) return;
   try {
-    const q = await getJSON("/api/question");
+    let q = await getJSON("/api/question");
+    // The final board event can arrive just before the run publishes its question.
+    if (!reopen && q.run === currentRun && q.waiting === false && q.question === null) {
+      await new Promise(resolve => setTimeout(resolve, 300));
+      if (run !== currentRun || answerState || !box.isConnected || S.answering) return;
+      q = await getJSON("/api/question");
+    }
     if (run !== currentRun || answerState || !box.isConnected) return;
     const waiting = q.run === currentRun && q.waiting === true;
     if (waiting && q.question && globalThis.OrkestraClarification && q.question === S.question) {
@@ -120,7 +126,7 @@ function toWork(){
       <ol class="steps">${recording.approved_steps.map(text=>`<li>${esc(text)}</li>`).join("")}</ol>
     </details>
     <div class="actions"><button class="primary" id="screenBtn" onclick="watchScreen()">Run approved steps for one claim</button>`:`
-    <p class="sublabel">${preview?"Preview uses a fixed approval check. It attempts payment for approved claims and returns the rest.":"The demo worker uses the confirmed steps as context to pay or return claims. It cannot run other workflows."}</p>
+    <p class="sublabel">${preview?"Preview uses a fixed approval check. It attempts payment for approved claims and returns the rest.":learned?.directSample?"The worker uses the saved Harbourline steps to pay or return fictional claims.":"The demo worker uses the confirmed steps as context to pay or return claims. It cannot run other workflows."}</p>
     <div class="actions" style="margin-top:14px"><button class="primary" id="screenBtn" onclick="watchScreen()">Watch Orkestra do the next claim on screen</button><button id="workBtn" onclick="work()">Let Orkestra work the rest of the queue</button><button onclick="copyAgent()">Compare with a basic replay bot</button>`;
   $("workBody").innerHTML=`<div class="banner ${answerState==="yes"?"yes":"no"}" style="margin-top:0">${answerState==="yes"?"Open investigations pause demo payments for review.":"The investigation hold is off. Approved claims may be paid during an investigation."}</div>
   ${controls}<a class="btn" href="${deskURL}/log" target="_blank" rel="noopener">Open the payment system's list</a></div>

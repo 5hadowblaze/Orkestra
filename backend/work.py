@@ -20,7 +20,9 @@ def current_run(body: dict) -> bool:
                 or board.get("approved_steps") != tuple(learned.get("steps", ()))
                 or learned.get("origin") not in ("recording", "upload")):
             return False
-    return (flow["confirmed"] and flow["question"] is not None and not board["running"]
+    saved = (learned.get("origin") == "sample" and board.get("sample_for")
+             and board["sample_for"] == learned.get("walkthrough_id"))
+    return (bool(flow["confirmed"] or saved) and flow["question"] is not None and not board["running"]
             and type(body.get("run")) is int and body["run"] == board["run"])
 
 
@@ -31,7 +33,7 @@ def can_work(body: dict) -> bool:
 @router.get("/api/question")
 def api_question(request: Request):
     q = flow["question"]
-    waiting = bool(q) and flow["answer"] is None and not board["running"] and flow["confirmed"]
+    waiting = bool(q) and flow["answer"] is None and current_run({"run": board["run"]})
     signed_in = getattr(request.state, "demo_authenticated", False)
     token = q.get("call_token") if waiting and signed_in and polyai.configured() else None
     return {"run": board["run"], "waiting": waiting, "job": q and q["job"],

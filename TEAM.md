@@ -8,7 +8,7 @@ Landing page illustrations loop automatically while visible. Under **How it work
 
 ## What to demonstrate
 
-1. **Teach.** Show a clerk processing a fictional claim. The Watcher extracts steps and spoken rules from the walkthrough. Edit the steps, uncheck unrelated actions and approve the selection. Supply the team's handbook link.
+1. **Teach.** Show a clerk processing a fictional claim. The Watcher extracts steps and spoken rules from the walkthrough. Recognised Harbourline recordings go straight to Check using the saved claims walkthrough. For manual step review and the optional handbook link, choose the sample in Teach.
 2. **Investigate.** The Explorer reads the insurer graph. Five detective seats propose explanations. Code tests each hypothesis on history. A Conductor can ask a model for the next move within fixed limits. Show the top guess and a rejected alternative.
 3. **Try to break the rule.** Five testing seats propose unusual claims. The test harness uses a TuringDB draft, checks expected outcomes independently and retests repairs. Show a worked example such as a missing investigation end date. Show unresolved failures honestly.
 4. **Decide.** The Reader verifies handbook quotations. The Questioner asks whether to enable the hold. Explain caught payments, missed cases, false holds and any remaining uncertainty. A person chooses. Only yes enables the new rule.
@@ -24,17 +24,17 @@ For a recording or upload, choose **Analyse recording** to send sampled frames a
 
 Try editing a step, unchecking it and checking it again. Its wording and screenshot stay together when you move it with the arrows. **Add step** creates a manual step without a screenshot. Only the checked actions go to the server, in their displayed order.
 
-On a live instance, record the Harbourline desk opening a named fictional claim, checking Decision and Bank account, entering its claim number as the reference, ticking the confirmation and clicking Issue payment. **Approve and run on Harbourline** resets the fictional queue and starts Check for a supported selection. If a step cannot be matched, correct the named card and retry. Unrecognised sites stay review-only. The saved sample still requires **Run Orkestra**.
+On a live instance, record or upload a walkthrough of the Harbourline claims desk. When analysis recognises the desk, Check starts once with the saved claims workflow and resets the fictional queue. Even incomplete actions can identify the desk. The recorded steps stay unapproved and are never replayed. Unrecognised recordings open the editor. Failed analyses keep the clip for retry. Choosing the sample manually still requires step approval and **Run Orkestra**.
 
-Decide on the hold, then choose **Put it to work**. Review the approved sequence and choose **Run approved steps for one claim**. Watch the browser and check the receipt against the payment log. A named claim stays pinned to its ID. An unnamed claim uses the first waiting row. Stop between claims by leaving the next start button untouched. Recorded runs have no bulk action.
+Answer the hold question, choose **Put it to work**, then explicitly start work on a fictional claim or the queue. Check the receipt against the payment log. Answering the question alone never starts payments.
 
 ### Rehearse the Questioner
 
-A waiting question shows a card and a Slack-style preview. Only an eligible OpenAI call plays the local chime and three short rings after an earlier interaction. Nothing goes to Slack. **Mute sound** stops the cues and keeps pickup text-only. **Decline** or Escape dismisses the call without answering. **Show call** reopens the private app’s card silently.
+A waiting question shows a card and a Slack-style preview. Only an eligible OpenAI call plays the local chime and three short rings after an earlier interaction. Nothing goes to Slack. **Mute sound** silences the cues. Pickup still starts voice. **Stop voice** ends the session and leaves both choices available. **Decline** or Escape dismisses the call without answering. **Show call** reopens the private app’s card silently.
 
-On the private app, **Pick up · Mic** starts OpenAI Realtime for an eligible live or scripted check. A scripted investigation stays labelled as scripted. Allow microphone access if the browser asks. **OpenAI Realtime · Connected** appears once the session opens. Listen to the check, the risk and the proposed hold. When **Listening** appears, say only **yes** to enable the hold or **no** to leave it off. A verified answer applies immediately. A chime and receipt confirm the saved result. Start work separately.
+On the private app, **Pick up · Mic** starts OpenAI Realtime for an eligible live or scripted check. A scripted investigation stays labelled as scripted. Allow microphone access if the browser asks. **OpenAI Realtime · Connected** appears once the session opens. OpenAI automatically explains the check and risk, then asks about the proposed hold. When **Listening** appears, say only **yes** to enable the hold or **no** to leave it off. A verified answer applies immediately. A chime and receipt confirm the saved result. Start work separately.
 
-Preview, staging and unavailable voice sessions show a silent **Text only** card. Select **Read question** to see the explanation. Choose on screen whenever voice is unavailable or unclear. If the card offers **Retry OpenAI mic**, check browser permission before trying again.
+Preview, staging and unavailable voice sessions show a silent **Text only** card. The explanation and both choices appear automatically. Choose on screen whenever voice is unavailable or unclear. If the card offers **Retry OpenAI mic**, check browser permission before trying again.
 
 ## Partner checks
 

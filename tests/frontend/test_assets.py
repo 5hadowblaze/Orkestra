@@ -18,7 +18,7 @@ def test_ui_assets(monkeypatch):
                 assert url.startswith(path + "?v="), "Bypass previously cached two-step voice scripts"
             if path.endswith(".js"):
                 for legacy in ("speechSynthesis", "SpeechSynthesisUtterance", "SpeechRecognition",
-                               "Ask me out loud", "Use microphone with OpenAI", "/api/question/call"):
+                               "Ask me out loud", "Read question", "Use microphone with OpenAI", "/api/question/call"):
                     assert legacy not in response.text, (path, legacy)
             assert response.is_success and response.content
             assert "__DESK_URL__" not in response.text

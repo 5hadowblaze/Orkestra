@@ -19,6 +19,11 @@ board = {"run": 0, "entries": [], "running": False}     # the orchestra's shared
 flow = {"learned": None, "confirmed": False, "db": "starting", "note": "", "question": None, "answer": None}
 
 
+def saved_walkthrough():
+    learned = json.loads((ROOT / "procedures" / "learned_pay_claim.json").read_text())
+    return {**learned, "origin": "sample", "source": "the saved sample walkthrough"}
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """A desk redirect must never replay an authenticated operation elsewhere."""
     def redirect_request(self, *args, **kwargs):

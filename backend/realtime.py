@@ -1,5 +1,6 @@
 """One private, opt-in WebRTC exchange for the fictional hold question."""
 import json
+import math
 import os
 import time
 
@@ -55,14 +56,21 @@ def _question_reason(run):
 
 
 @router.get("/available")
-def available(request: Request, response: Response):
+def available(request: Request, response: Response, run: int | None = None):
     response.headers["Cache-Control"] = "no-store"
     with lock:
-        run = work.board["run"]
-        reason = _disabled_reason(request) or _question_reason(run)
-        if reason or time.monotonic() < _next_attempt:
-            return {"available": False, "run": None, "voice_context": None, "reason": reason or "unavailable"}
-        return {"available": True, "run": run, "voice_context": work.flow["question"]["voice_context"]}
+        current = work.board["run"]
+        reason = _disabled_reason(request) or _question_reason(current if run is None else run)
+        blocked = {"available": False, "run": None, "voice_context": None}
+        if reason:
+            return {**blocked, "reason": reason}
+        remaining = _next_attempt - time.monotonic()
+        if remaining > 0:
+            # A timer is safe only for the requested, still unused question.
+            if run is None:
+                return {**blocked, "reason": "unavailable"}
+            return {**blocked, "reason": "cooldown", "retry_after_ms": math.ceil(min(60, remaining) * 1000)}
+        return {"available": True, "run": current, "voice_context": work.flow["question"]["voice_context"]}
 
 
 def _valid_sdp(value):
