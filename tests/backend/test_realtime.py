@@ -57,7 +57,8 @@ def test_one_exchange_only(demo):
     assert args["files"]["sdp"] == (None, SDP, "application/sdp")
     session = json.loads(args["files"]["session"][1])
     assert session["model"] == "gpt-realtime-2.1" and "tools" not in session
-    assert not session["audio"]["input"]["turn_detection"]["create_response"]
+    assert session["audio"]["input"]["turn_detection"] is None
+    assert session["audio"]["input"]["transcription"]["model"] == "gpt-4o-mini-transcribe"
     for private in (key, "private job", "untrusted prompt", "poly-token"):
         assert private not in str(args["files"]) + response.text + str(response.headers)
     work.board["run"] += 1

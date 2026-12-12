@@ -19,14 +19,15 @@ _SESSION = {
     "type": "realtime",
     "model": "gpt-realtime-2.1",
     "instructions": (
-        "Ask only this question in English, then wait. "
-        "Should Orkestra hold payments for human review when an investigation is open? "
-        "Say yes or no, then confirm your choice on screen."
+        'Read this question aloud exactly once in English: '
+        '"Should Orkestra hold payments for human review when an investigation is open?" '
+        'Then stop speaking. The presenter answers, never you.'
     ),
     "audio": {
         "input": {
             "transcription": {"model": "gpt-4o-mini-transcribe", "language": "en"},
-            "turn_detection": {"type": "server_vad", "create_response": False, "interrupt_response": False},
+            # A short yes or no can miss the speech detector. The client commits one bounded turn.
+            "turn_detection": None,
         },
         "output": {"voice": "marin"},
     },
