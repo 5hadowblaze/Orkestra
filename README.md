@@ -31,7 +31,13 @@ python -m playwright install chromium
 cp -n keys.env.example keys.env
 ```
 
-Set the model key in the ignored `keys.env` file. The template uses Featherless for the Watcher, ensemble and worker. Check model availability before a live demo. Use environment variables for model overrides. Optional `FAL_KEY` enables transcription of uploaded audio. Optional `FIRECRAWL_API_KEY` enables retrieval of an HTTPS handbook. Use only sample material suitable for those providers.
+No model provider is selected. To enable live agents, set both `ORKESTRA_MODEL_URL` and `ORKESTRA_MODEL_KEY` in the ignored `keys.env` file or the server environment. Environment values override the file. Use the trusted HTTPS base URL of a compatible chat completions API, including any version prefix. Orkestra appends `/chat/completions` and authenticates with a bearer token. Local development also accepts HTTP on loopback.
+
+Set `ORKESTRA_MODEL_NAME` if the service requires a model ID. Otherwise requests omit that field and rely on the endpoint's default. Set `ORKESTRA_WATCHER_MODEL` for image inputs, `ORKESTRA_WORKER_MODEL` for claims, and optionally `ORKESTRA_MODELS` for a comma-separated rotation across the five detective seats. Without overrides, all roles share the same model setting.
+
+Without a valid URL and key pair, the saved walkthrough and scripted investigation remain available. New recordings and live queue work are disabled. For a simulated end-to-end run without a graph, use the local preview.
+
+Optional `FAL_KEY` enables transcription of uploaded audio. Optional `FIRECRAWL_API_KEY` enables retrieval of an HTTPS handbook. Use only sample material suitable for those providers.
 
 Load the `insurance_claims` graph using the TuringDB dataset instructions, or set `ORKESTRA_DATASETS` to the absolute path of the dataset checkout for local startup. Stop the preview, then run each command in its own terminal with the environment activated.
 
@@ -47,7 +53,7 @@ Check [status](http://127.0.0.1:8765/api/status) and [the mock desk](http://127.
 
 The Modal entry points wrap Orkestra, Harbourline Payments and the handbook in [team authentication](backend/demo_auth.py). Use HTTPS and sign in as `demo` with the team's shared `DEMO_PASSWORD`. Each site may ask separately. Use a fresh browser profile for the presentation and close it afterwards. Anyone with the password can access the same queue and start runs that consume provider credits.
 
-Use a password manager to generate a unique 32-character password. The server accepts 20–128 printable ASCII characters without spaces and refuses to start without a valid password. Store it in the GitHub `private-demo` environment alongside `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` and `FEATHERLESS_API_KEY`. Add `FAL_KEY` and `FIRECRAWL_API_KEY` only for the optional integrations. Keep repository-level `DESK_URL` unset. Use only a deployment workflow that supplies `DEMO_PASSWORD` to the Modal secret `orkestra-keys` for all three services. The original push workflow cannot provision the password.
+Use a password manager to generate a unique 32-character password. The server accepts 20–128 printable ASCII characters without spaces and refuses to start without a valid password. Store it in the GitHub `private-demo` environment alongside `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`. Only configure `ORKESTRA_MODEL_URL` and `ORKESTRA_MODEL_KEY` together once the team has selected a provider. Add `FAL_KEY` and `FIRECRAWL_API_KEY` only for the optional integrations. Keep repository-level `DESK_URL` unset. Use only a deployment workflow that supplies `DEMO_PASSWORD` to the Modal secret `orkestra-keys` for all three services. The original push workflow cannot provision the password.
 
 The app needs the team's exact HTTPS desk origin ending in `--harbourline-payments.modal.run`. For the matching private handbook URL, the Reader uses the bundled copy. Only supply external links that can be shared with Firecrawl. The team password stays out of the model inputs and the handbook request. The local preview and local Uvicorn commands above are for loopback use only.
 

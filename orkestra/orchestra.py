@@ -148,8 +148,8 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
     steps = procedure["steps"]          # typed by hand until the recording step exists
     say("watcher", "steps", f"Learned '{procedure['job']}' as {len(steps)} steps.", steps=steps)
     if hasattr(model, "models"):
-        say("conductor", "seats", "Five detectives, each on a different model.",
-            models=[m.model.split("/")[-1] for m in model.models])
+        say("conductor", "seats", "Five detectives take different approaches.",
+            models=[model.seat(i).name.split("/")[-1] for i in range(SEATS)])
     say("conductor", "decision", "Before doing this job, test it on the company's history.")
 
     # -- history -------------------------------------------------------------------------------------

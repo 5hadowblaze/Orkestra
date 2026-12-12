@@ -23,7 +23,7 @@ The design brief describes 17 agents. The implementation mixes model calls, dete
 | PolyAI | Optional call to explain the current question | [Configure a consenting team phone](README.md#optional-polyai-question-call) and verify the agent and credits first. The presenter confirms one request. A queued call is unverified until answered. Use the on-screen buttons to decide. Browser speech is separate. |
 | Brox and VASA PANO | Optional product feedback and design references | Use during development if helpful. Keep both out of the critical demo path. |
 
-The Watcher, ensemble and worker also need a compatible model service. Check access early. Do not rely on an event credit or a configured key as evidence of a successful call.
+No model provider has been selected. Live agents require both `ORKESTRA_MODEL_URL` and `ORKESTRA_MODEL_KEY`. Check image support and model IDs before rehearsal. Without a provider, use the local preview for the full queue demonstration. Do not rely on an event credit or a configured key as evidence of a successful call.
 
 ## Four hours from the actual team kickoff
 

@@ -79,8 +79,6 @@ def _run_orchestra(procedure: dict, live: bool):
             if not ensure_db():
                 b.post("conductor", "error", "The company's records are not reachable, so nothing can be tested. " + flow["note"])
                 return
-            if live:
-                os.environ.setdefault("FEATHERLESS_API_KEY", _key())
             res = run(procedure, FINDING_FOR_JOB, Ensemble() if live else ScriptedModel(), b)
         if res.get("question"):
             flow["question"] = {"job": procedure["job"], "spoken": res["question"], "if_yes": res.get("rule", ""),

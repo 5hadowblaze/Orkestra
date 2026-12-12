@@ -1,7 +1,6 @@
 """Test which transcription path is reported. No provider requests leave the process."""
 def test_upload_transcription_and_existing_narration(monkeypatch, tmp_path):
     monkeypatch.setenv("ORKESTRA_PREVIEW", "1")
-    monkeypatch.setenv("FEATHERLESS_API_KEY", "test-only")
     from backend import teach
     from orkestra import watcher
     monkeypatch.setattr(teach, "_key", lambda: "test-only")
