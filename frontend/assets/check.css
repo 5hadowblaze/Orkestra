@@ -50,7 +50,9 @@
     padding:8px;
     overflow-wrap:anywhere;
   }
-  #map .node.active { position:relative; inset:auto !important; scale:1 }
+  #map .node.active, #map .node:has(.orbit) { position:relative; inset:auto !important; scale:1 }
+  #map .node .orbit { inset:-5px }
+  #map .node .orbit i { width:7px; height:7px; margin:-3.5px }
   #map .pips { gap:2px; flex-wrap:wrap }
   #map .pips i { width:18px; height:18px }
   #p-check .panel { padding:18px; overflow-x:auto }
