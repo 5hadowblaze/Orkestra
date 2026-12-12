@@ -5,10 +5,10 @@ const path = require("node:path");
 const vm = require("node:vm");
 const source = fs.readFileSync(path.join(__dirname, "../../frontend/assets/preview.js"),"utf8");
 
-async function visit(start, preview=true) {
+async function visit(start, preview=true, staging=false) {
   const log = [];
   const context = vm.createContext({
-    preview, location:{search:"?start=" + start}, URLSearchParams,
+    preview, document:{documentElement:{dataset:{staging: staging ? "1" : "0"}}}, location:{search:"?start=" + start}, URLSearchParams,
     go: page => log.push(page), window: {sample: async () => log.push("sample")},
     $: id => ({onclick:async () => log.push(id)}),
     watching:true, seen:0, run:7,
@@ -27,4 +27,7 @@ test("preview shortcuts never answer the question", async () => {
   assert.deepEqual(await visit("teach"), ["teach"]);
   assert.deepEqual(await visit("check"), ["teach","sample","okBtn","run"]);
   assert.deepEqual(await visit("work"), ["teach","sample","okBtn","run","question"]);
+});
+test("staging links cannot reset the shared queue", async () => {
+  assert.deepEqual(await visit("work", true, true), []);
 });
