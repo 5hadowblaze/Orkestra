@@ -1,11 +1,13 @@
 """Teach lifecycle checks. No providers, graph or payment server."""
 from concurrent.futures import ThreadPoolExecutor
+import json
 from threading import Event
 
 import pytest
 
 # JPEG boundary markers around a stub payload. The Watcher is mocked.
 FRAME = "data:image/jpeg;base64,/9hh/9k="
+OTHER_FRAME = "data:image/jpeg;base64,/9hi/9k="
 
 
 @pytest.fixture
@@ -20,6 +22,130 @@ def teach_api(monkeypatch, tmp_path):
     monkeypatch.setattr(teach, "_key", lambda: "test-only")
     monkeypatch.setattr(teach.tempfile, "tempdir", str(tmp_path))
     return teach
+
+
+def fake_vision(monkeypatch, *replies):
+    """Run the real Watcher prompt and JSON parsing without a model connection."""
+    from orkestra import watcher
+    requests = []
+    outputs = iter(replies)
+
+    class Vision:
+        name = "offline vision"
+
+        def complete(self, messages, **kwargs):
+            requests.append(messages[0]["content"])
+            result = next(outputs)
+            if isinstance(result, Exception):
+                raise result
+            return {"choices": [{"message": {"content": json.dumps(result)}}]}
+
+    monkeypatch.setattr(watcher, "LiveModel", lambda **kwargs: Vision())
+    return requests
+
+
+def test_distinct_recordings_keep_their_own_frames_steps_and_speech(teach_api, monkeypatch):
+    sample = teach_api.api_saved_recording()["learned"]
+    narration = "I open the ledger. I flag duplicate entries unless a supervisor cleared them."
+    first = ["Open the ledger.", "Flag the duplicate."]
+    second = ["Select the export menu.", "Choose CSV."]
+    requests = fake_vision(monkeypatch,
+        {"job": "Check a ledger", "steps": first, "rules_said": [
+            "I flag duplicate entries", "I flag duplicate entries unless a supervisor cleared them.",
+            "Send the claim back."]},
+        {"job": "Export a report", "steps": second, "rules_said": ["Never pay a denied claim."],
+         "narration": "Invented transcript", "heard": True})
+    recording = teach_api.api_recording({"frames": [FRAME, OTHER_FRAME], "narration": narration})["learned"]
+    upload = teach_api.api_recording({"frames": [OTHER_FRAME], "origin": "upload"})["learned"]
+    assert (sample["origin"], recording["origin"], upload["origin"]) == ("sample", "recording", "upload")
+    assert recording["steps"] == first and upload["steps"] == second
+    assert recording["rules_said"] == ["I flag duplicate entries unless a supervisor cleared them."]
+    assert recording["narration"] == narration and recording["heard"]
+    assert upload["rules_said"] == [] and not upload["heard"] and upload["narration"] == ""
+    assert upload["transcribed_by"] is None
+    assert [part["image_url"]["url"] for part in requests[0][1:]] == [FRAME, OTHER_FRAME]
+    assert [part["image_url"]["url"] for part in requests[1][1:]] == [OTHER_FRAME]
+    assert narration in requests[0][0]["text"] and narration not in requests[1][0]["text"]
+    assert all("claim" not in request[0]["text"].lower() for request in requests)
+    assert teach_api.api_saved_recording()["learned"]["steps"] == sample["steps"]
+
+
+def test_analysis_does_not_publish_placeholders_or_substitute_saved_steps(teach_api, monkeypatch):
+    fake_vision(monkeypatch, {"steps": ["..."]}, {"steps": []}, RuntimeError("private details"))
+    for _ in range(3):
+        result = teach_api.api_recording({"frames": [FRAME]})
+        assert not result["ok"] and "learned" not in result and "private details" not in result["error"]
+        assert teach_api.flow["learned"] is None
+
+
+def test_uploaded_audio_uses_only_rules_from_its_own_transcript(teach_api, monkeypatch):
+    heard = "Always verify stock before dispatch."
+    monkeypatch.setattr(teach_api, "transcribe", lambda _: (heard, "local Whisper"))
+    requests = fake_vision(monkeypatch, {"steps": ["Open dispatch."],
+                                        "rules_said": ["Always verify stock before dispatch", "Ship immediately."]})
+    result = teach_api.api_recording({"frames": [OTHER_FRAME], "audio": "fixture"})["learned"]
+    assert result["rules_said"] == [heard] and heard in requests[0][0]["text"]
+    assert result["transcribed_by"] == "local Whisper"
+    assert result["origin"] == "upload"
+
+
+def test_only_saved_sample_endpoint_can_publish_sample_origin(teach_api, monkeypatch):
+    fake_vision(monkeypatch, {"job": "Onboard a vendor", "steps": ["Verify supplier details."], "origin": "sample"})
+    body = {"frames": [FRAME], "origin": "sample"}
+    learned = teach_api.api_recording(body)["learned"]
+    assert learned["origin"] == "recording"
+    corrected = ["Check the registration number.", "Invite the vendor."]
+    request = {"steps": corrected, "learned": dict(learned, origin="sample", rules_said=["Invented"])}
+    assert teach_api.api_confirm_steps(request)["ok"]
+    assert teach_api.flow["learned"]["origin"] == "recording"
+    assert teach_api.flow["learned"]["steps"] == corrected
+    assert teach_api.flow["learned"]["rules_said"] == []
+    teach_api.flow.update(learned=None, confirmed=False)
+    assert not teach_api.api_confirm_steps(request)["ok"]
+
+
+def test_spend_approval_keeps_corrections_and_transcribed_rules_for_the_worker(teach_api, monkeypatch):
+    from orkestra import claim_worker, model
+    speech = "Escalate expenses over the team limit."
+    fake_vision(monkeypatch, {"job": "Approve team spend", "steps": ["Approve the purchase."],
+                              "rules_said": [speech], "decision_inputs": ["Budget balance"],
+                              "visible_but_never_opened": ["Archived receipts"]})
+    monkeypatch.setattr(teach_api, "transcribe", lambda _: (speech, "local Whisper"))
+    recorded = teach_api.api_recording({"origin": "recording", "frames": [FRAME], "audio": "fixture"})["learned"]
+    assert recorded["origin"] == "recording"
+    steps = ["Check the budget balance.", "Ask the manager to approve the purchase."]
+    assert teach_api.api_confirm_steps({"learned": recorded, "steps": steps})["steps"] == steps
+    approved = teach_api.flow["learned"]
+    assert approved["decision_inputs"] == ["Budget balance"]
+    assert approved["visible_but_never_opened"] == ["Archived receipts"]
+    # Inspect the fixed demo worker's input only. No queue or action is involved.
+    sent = []
+
+    class Worker:
+        def ask(self, role, instructions, payload):
+            sent.append(payload)
+            return {}
+
+    monkeypatch.setattr(model, "LiveModel", lambda **kwargs: Worker())
+    claim_worker.decide({}, approved, "fixture")
+    assert sent == [{"steps_the_expert_took": steps, "rules_the_expert_said": [speech], "this_case": {}}]
+
+
+def test_audio_without_a_transcript_is_reported_as_screen_only(teach_api, monkeypatch):
+    monkeypatch.setattr(teach_api, "transcribe", lambda _: ("", None))
+    fake_vision(monkeypatch, {"steps": ["Review stock."], "rules_said": ["Always reorder."]})
+    result = teach_api.api_recording({"origin": "upload", "frames": [FRAME], "audio": "fixture"})["learned"]
+    assert "no transcript" in result["source"] and not result["rules_said"] and not result["heard"]
+
+
+def test_long_recording_retains_the_final_frame_and_avoids_a_cut_off_rule(teach_api, monkeypatch):
+    partial = "Approve the request"
+    speech = "x" * (3000 - len(partial) - 2) + ". " + partial + " unless it exceeds the limit."
+    requests = fake_vision(monkeypatch, {"steps": ["Review spend."], "rules_said": [partial]})
+    result = teach_api.api_recording({"frames": [FRAME] * 15 + [OTHER_FRAME], "narration": speech})["learned"]
+    assert requests[0][-1]["image_url"]["url"] == OTHER_FRAME
+    assert result["frames"] == 14 and len(result["narration"]) == 3000
+    assert "shortened" in result["source"] and result["rules_said"] == []
 
 
 def test_upload_transcription_and_existing_narration(teach_api, monkeypatch, tmp_path):
@@ -96,7 +222,7 @@ def test_check_freezes_approved_steps_and_reteach_clears_decision(teach_api, mon
         return simulate(procedure, board)
 
     monkeypatch.setattr(preview, "simulate", paused)
-    assert check.api_run()["ok"]
+    assert check.api_run({"adapter": "harbourline_claims"})["ok"]
     assert entered.wait(3)
     try:
         assert not teach_api.api_saved_recording()["ok"]
@@ -115,3 +241,19 @@ def test_check_freezes_approved_steps_and_reteach_clears_decision(teach_api, mon
     assert teach_api.api_saved_recording()["ok"]
     assert check.flow["answer"] is check.flow["question"] is None
     assert not check.api_run()["ok"]
+
+
+def test_live_recording_sound_goes_to_fal_and_the_browser_text_is_only_the_spare(teach_api, monkeypatch):
+    from orkestra import watcher
+    monkeypatch.setattr(watcher, "watch", lambda *a, **kw: {"steps": ["Open the claim"]})
+    live = {"frames": [FRAME], "narration": "", "audio": "stub", "heard": "what the browser heard"}
+    monkeypatch.setattr(teach_api, "_fal", lambda audio: "What fal heard")
+    result = teach_api.api_recording(dict(live))["learned"]
+    assert result["origin"] == "recording"
+    assert result["transcribed_by"] == "fal" and result["narration"] == "What fal heard"
+    monkeypatch.setattr(teach_api, "transcribe", lambda audio: ("", None))
+    result = teach_api.api_recording(dict(live))["learned"]
+    assert result["transcribed_by"] == "the browser" and result["narration"] == "what the browser heard"
+    result = teach_api.api_recording({"frames": [FRAME], "audio": "stub"})["learned"]
+    assert result["origin"] == "upload"
+    assert result["transcribed_by"] is None and result["narration"] == ""

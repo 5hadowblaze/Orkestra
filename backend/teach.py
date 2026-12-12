@@ -59,7 +59,7 @@ _STALE = "The walkthrough changed. Load the current walkthrough and try again."
 def _steps(values) -> list[str]:
     if not isinstance(values, list) or not all(isinstance(s, str) for s in values):
         return []
-    return [s.strip() for s in values if s.strip()]
+    return [s.strip() for s in values if any(char.isalnum() for char in s)]
 
 
 def _begin_walkthrough():
@@ -71,15 +71,16 @@ def _begin_walkthrough():
         return flow["pending_walkthrough"]
 
 
-def _publish(learned, token):
+def _publish(learned, token, origin):
     steps = _steps(learned.get("steps"))
     if not steps:
         return {"ok": False, "error": "No usable steps were found. Try again or use the saved recording."}
     learned["steps"] = steps
     learned["walkthrough_id"] = token
-    if not isinstance(learned.get("job"), str):
+    learned["origin"] = origin
+    if not _steps([learned.get("job")]):
         learned["job"] = "the job"
-    for key in ("rules_said", "visible_but_never_opened"):
+    for key in ("rules_said", "visible_but_never_opened", "decision_inputs"):
         learned[key] = _steps(learned.get(key))
     with run_lock:
         if board["running"] or flow.get("pending_walkthrough") != token:
@@ -97,12 +98,13 @@ def api_recording(body: dict):
     if not _key():
         return {"ok": False, "error": "Live vision is not configured on this server. "
                                       "Use the saved recording for now."}
-    frames = frames[:14]
+    if len(frames) > 14:
+        frames = [frames[round(i * (len(frames) - 1) / 13)] for i in range(14)]
     token = _begin_walkthrough()
     if not token:
         return {"ok": False, "error": _BUSY}
     try:
-        from orkestra.watcher import watch
+        from orkestra.watcher import TRANSCRIPT_LIMIT, watch
         with tempfile.TemporaryDirectory(prefix="recording-") as folder:
             for i, frame in enumerate(frames):
                 if not isinstance(frame, str) or not frame.startswith("data:image/jpeg;base64,"):
@@ -111,22 +113,35 @@ def api_recording(body: dict):
                 if not data.startswith(b"\xff\xd8") or not data.endswith(b"\xff\xd9"):
                     raise ValueError("Incomplete JPEG")
                 (Path(folder) / f"frame_{i:02d}.jpg").write_bytes(data)
-            narration = str(body.get("narration") or "")[:3000]
-            provider = "supplied transcript" if narration.strip() else None
-            if not narration.strip() and body.get("audio"):
+            narration = body.get("narration")
+            narration = narration.strip() if isinstance(narration, str) else ""
+            provider = "supplied transcript" if narration else None
+            if not narration and body.get("audio"):
                 narration, provider = transcribe(str(body["audio"]))
-                narration = narration[:3000]
-                if not narration.strip():
+                narration = narration.strip()
+                if not narration:
                     provider = None
+            heard = body.get("heard")
+            if not narration and isinstance(heard, str) and heard.strip():
+                # Older live clients include a browser transcript as an audio fallback.
+                narration, provider = heard.strip(), "the browser"
             learned = watch(folder, narration=narration)
-            learned["narration"] = narration
+            learned["narration"] = narration[:TRANSCRIPT_LIMIT]
     except Exception:  # noqa: BLE001
         return {"ok": False, "error": "The watcher could not read the recording. Try again or use the saved recording."}
-    learned["source"] = f"your recording, {len(frames)} screens" + (" and what you said" if narration.strip() else "")
+    # Before explicit origins, live microphone recordings also included "heard".
+    upload = body.get("origin") == "upload" or ("origin" not in body and "audio" in body and "heard" not in body)
+    source = "your uploaded video" if upload else "your recording"
+    screens = "1 screen" if len(frames) == 1 else f"{len(frames)} screens"
+    learned["source"] = f"{source}, {screens}"
+    if narration:
+        learned["source"] += " and a shortened transcript" if len(narration) > TRANSCRIPT_LIMIT else " and your narration"
+    elif body.get("audio"):
+        learned["source"] += " only (no transcript available)"
     learned["transcribed_by"] = provider
     if provider and provider != "supplied transcript":
         learned["source"] += f" (voice turned into text by {provider})"
-    return _publish(learned, token)
+    return _publish(learned, token, "upload" if upload else "recording")
 
 
 @router.post("/api/saved-recording")
@@ -135,8 +150,8 @@ def api_saved_recording():
     if not token:
         return {"ok": False, "error": _BUSY}
     learned = json.loads((ROOT / "procedures" / "learned_pay_claim.json").read_text())
-    learned["source"] = "a recording saved earlier"
-    return _publish(learned, token)
+    learned["source"] = "the saved sample walkthrough"
+    return _publish(learned, token, "sample")
 
 
 @router.post("/api/confirm-steps")
@@ -148,11 +163,9 @@ def api_confirm_steps(body: dict):
         if board["running"]:
             return {"ok": False, "error": _BUSY}
         learned = flow.get("learned")
-        if isinstance(supplied, dict):
-            if learned and supplied.get("walkthrough_id") != learned.get("walkthrough_id"):
-                return {"ok": False, "error": _STALE}
-            if not learned:  # Recover the walkthrough from the page after a server restart.
-                learned = supplied
+        # Never reconstruct origin or observations from client data after a restart.
+        if isinstance(supplied, dict) and (not learned or supplied.get("walkthrough_id") != learned.get("walkthrough_id")):
+            return {"ok": False, "error": _STALE}
         if not steps or not learned:
             return {"ok": False, "error": "There are no steps to approve yet."}
         flow.update(learned={**learned, "steps": steps}, confirmed=True, question=None, answer=None,
