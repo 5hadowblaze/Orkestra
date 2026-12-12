@@ -68,7 +68,7 @@
         </div><div class="txt"><i>03</i><h3>Check a known issue</h3><p>Five detective agents search your past records for where this task went wrong, and each proposes a rule. Every rule is checked against your history and the regulation in force at the time, so changing compliance rules are captured.</p></div></div>
       <div class="hc"><div class="art" aria-hidden="true">
           <div class="mini"><small>Example backtest</small><div class="nums"><div><strong class="good">1,284 of 1,284</strong><span>bad payments stopped</span></div><div><strong>0</strong><span>good ones held, of 312,650</span></div></div></div>
-        </div><div class="txt"><i>04</i><h3>Backtest the rule</h3><p>Compare how many flagged payments each rule catches and how often it holds a normal payment.</p></div></div>
+        </div><div class="txt"><i>04</i><h3>Backtest the rule</h3><p>Code, not an agent, replays every proposed rule over the full payment history in a sandbox. Each score goes back to the detectives as a reward signal, so every round learns from the last. The rule that stops the most and blocks the least survives.</p></div></div>
       <div class="hc"><div class="art" aria-hidden="true">
           <div class="par atk"><div class="parh"><span>Example stress test</span><span class="rr"><em class="r1">Round 1</em><em class="r2">Round 2</em></span></div>
             <div class="prow"><i></i><span class="res">Opened the same day</span><b class="res ok">Held</b></div>
@@ -78,9 +78,17 @@
             <div class="prow"><i></i><span class="res">Opened a day later</span><b class="res ok">Allowed</b></div>
             <div class="fixline">Fixer repaired the rule. All tried again.</div>
           </div>
-        </div><div class="txt"><i>05</i><h3>Attack it</h3><p>Attackers try difficult cases on a copy of the data. Review any unresolved failures before deciding.</p></div></div>
+        </div><div class="txt"><i>05</i><h3>Attack it</h3><p>Five attacker agents plant adversarial cases on a sandboxed copy of the data. When one gets through, a fixer agent repairs the rule and the loop runs again, recursively, until no attack succeeds.</p></div></div>
       <div class="hc"><div class="art" aria-hidden="true">
-          <div class="mini line" style="padding:8px 14px"><span>Hold payments under investigation</span><em>Approved</em></div>
+          <div class="mini pill ask"><u></u>Calling your claims lead<s>or sending a message</s></div>
+          <div class="mini"><small>Orkestra asks</small>Should I hold payments while an investigation is open?<div class="askfacts"><span><b class="good">1,284 of 1,284</b> caught</span><span><b>0</b> wrongly held</span><span>Handbook §4.2 checked</span></div><div class="yn"><b>Yes, add the check</b><b>No, keep it as taught</b></div></div>
+        </div><div class="txt"><i>06</i><h3>Ask the expert</h3><p>Orkestra summarises what it learned and fact-checks it against your records and written rules. If it has a question or a rule change to suggest, it calls or messages your expert, explains the issue and takes their decision. Nothing changes without a yes.</p></div></div>
+      <div class="hc wide"><div class="art" aria-hidden="true">
+          <div class="mini tl"><small>Re-tested on the regulation timeline</small>
+            <div class="tlrow"><i></i><span>2024 · Original claims rule</span><b>Passed</b></div>
+            <div class="tlrow"><i></i><span>2025 · Fraud referral amendment</span><b>Re-tested · passed</b></div>
+            <div class="tlrow"><i></i><span>2026 · Payment hold guidance</span><b>Re-tested · passed</b></div>
+            <div class="tlrow next"><i></i><span>Next change</span><b>Re-tests automatically</b></div></div>
           <div class="mscr agent"><div class="mtop"><b>Claim 10482</b><span>Payment queue</span></div>
             <div class="mtabs"><span>Summary</span><span class="t1">Decision</span><span class="t2">Bank account</span></div>
             <div class="mbody"><div class="pane p0"><div><span>Claimant</span><b>R. Okafor</b></div><div><span>Claim type</span><b>Rear-end collision</b></div></div>
@@ -88,7 +96,7 @@
               <div class="pane p2"><div><span>Account holder</span><b>R. Okafor</b></div><div><span>Payment method</span><b>Bank transfer</b></div></div></div>
             <div class="mfoot"><span class="mbtn">Issue payment</span><span class="mdone">Payment made</span></div>
             <div class="cur"><svg viewBox="0 0 16 20" width="15" height="19"><path d="M1 1v15l4-3.6 2.6 6 2.4-1-2.6-6H13z" fill="#111" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/></svg><em>Orkestra</em></div></div>
-        </div><div class="txt"><i>06</i><h3>Choose whether to hold</h3><p>Choose whether to pause payments during open investigations. Start the demo queue when you’re ready.</p></div></div>
+        </div><div class="txt"><i>07</i><h3>Run it, and keep it current</h3><p>The approved workflow runs on your real screens with a full audit trail. It gets better as the underlying lab models get better, and it re-tests itself when a regulation or another outside factor changes. Backtesting a workflow against the timeline of regulatory change is new ground for compliance: a process you can keep trusting.</p></div></div>
     </div>
   </div></div>
 </section>
