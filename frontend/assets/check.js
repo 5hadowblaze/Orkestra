@@ -1,8 +1,14 @@
 /* ---------- 3. the agents ---------- */
+function walkthroughSource(){
+  const origin=learned?.origin;
+  if(origin==="sample")return {label:"Saved sample walkthrough",sample:true};
+  const label=origin==="upload"?"Your uploaded video":origin==="recording"?"Your recording":"Confirmed walkthrough";
+  return {label,sample:false};
+}
 function build(){const map=$("map");map.querySelectorAll(".node").forEach(n=>n.remove());
   if(preview)$("guessRows").closest(".panel").querySelector("p").textContent="This preview shows one simulated proposal and its score on simulated payments.";
   for(const [k,[x,y,name,role,cls,n]] of Object.entries(NODES)){const d=document.createElement("div");d.className="node hid "+(cls||"");d.id="n-"+k;d.style.left=x+"%";d.style.top=y+"%";
-    d.innerHTML=`<b>${name}</b><small>${role}</small>`+(n?`<div class="pips" id="pips-${k}">${"<i></i>".repeat(n)}</div>`:"")+`<div class="st" id="st-${k}"></div>`;map.appendChild(d)}
+    d.innerHTML=`<b>${name}</b><small>${k==="watcher"?walkthroughSource().label:role}</small>`+(n?`<div class="pips" id="pips-${k}">${"<i></i>".repeat(n)}</div>`:"")+`<div class="st" id="st-${k}"></div>`;map.appendChild(d)}
   $("wires").innerHTML=""}
 // Keep the same SVG paths as nodes appear and resize. Replacing a hot path
 // would restart its moving dashes on every message.
@@ -80,17 +86,34 @@ async function startRun(options={}){
   if(preview)tell("<strong>Local preview</strong> · Simulated events for UI testing.");
   else if(r.model!=="live")tell("<strong>Note:</strong> the detectives are using scripted replies. Live work requires Gemini or a custom model.")}
 
+// The event stream also serves the general-purpose agents. Keep the original
+// text for event matching, but describe what this claims demo actually tested.
+function eventSummary(e,source){
+  // A verified passage may still include exceptions to the proposed rule.
+  if(e.kind==="written"&&e.via)return e.same?.length?`Verified passage · “${e.same[0].quote}”`:"No matching passage was verified.";
+  if(e.kind==="steps")return `${source??walkthroughSource().label} · ${e.steps.length} confirmed ${e.steps.length===1?"step":"steps"}.`;
+  if(e.kind==="selftest")return "Baseline assumption · all flagged payments go through without the hold.";
+  if(e.kind==="question")return "Asked whether to enable Harbourline’s investigation hold.";
+  if(e.kind==="decision"){
+    if(/^Before doing/.test(e.text))return preview?"Check simulated payments.":"Check Harbourline’s fictional payment history.";
+    if(/^Nothing was flagged/.test(e.text))return "No flagged Harbourline payments to check.";
+    if(/^Read the company's written rules/.test(e.text))return "Check the supplied handbook.";
+  }
+  if(e.kind==="error")return e.text.replace("The company's records","Harbourline’s claims records");
+  if(e.kind==="rule")return e.text.replace("on real history","on Harbourline’s payment history");
+  return e.text;
+}
+
 function apply(e){
-  // The Reader verifies passages, not whether the proposed rule covers every exception.
-  if(e.kind==="written"&&e.via)e={...e,text:e.same?.length?`Verified passage · “${e.same[0].quote}”`:"No matching passage was verified."};
-  const tr=document.createElement("tr");tr.innerHTML=`<td>${e.t.toFixed(1)}s</td><td>${esc(cap(e.agent))}</td><td>${esc(e.text)}</td>`;$("logRows").appendChild(tr);
+  const summary=eventSummary(e);
+  const tr=document.createElement("tr");tr.innerHTML=`<td>${e.t.toFixed(1)}s</td><td>${esc(cap(e.agent))}</td><td>${esc(summary)}</td>`;$("logRows").appendChild(tr);
   const d=+(e.agent.match(/^detective (\d)/)||[])[1];
-  if(e.kind==="error"){S.stopReason=e.text;lit("conductor","Stopped");tell(`<strong>Conductor</strong> stopped the run.`,esc(e.text))}
-  if(e.kind==="steps"){lit("watcher",`Handed over ${e.steps.length} steps`,true);wire("expert","watcher");wire("watcher","conductor");
-    tell(`<strong>Watcher</strong> handed the conductor ${e.steps.length} confirmed steps from the ${preview?"sample ":""}walkthrough.`)}
+  if(e.kind==="error"){S.stopReason=summary;lit("conductor","Stopped");tell(`<strong>Conductor</strong> stopped the run.`,esc(summary))}
+  if(e.kind==="steps"){lit("watcher",`Handed over ${e.steps.length} ${e.steps.length===1?"step":"steps"}`,true);wire("expert","watcher");wire("watcher","conductor");
+    tell(`<strong>${walkthroughSource().label}</strong> · ${e.steps.length} confirmed ${e.steps.length===1?"step":"steps"}. The demo uses a fixed claims dataset.`)}
   if(e.agent==="conductor"&&e.kind==="decision"){const r=e.text.match(/^Round (\d+)/);
-    if(/^(No usable guess|No guess caught|Nothing was flagged)/.test(e.text))S.stopReason=e.text;
-    if(/^Before doing/.test(e.text)){lit("conductor","Test it on history first");wire("conductor","explorer");tell(`<strong>Conductor</strong> asked for a check against ${preview?"simulated":"past"} payments.`)}
+    if(/^(No usable guess|No guess caught|Nothing was flagged)/.test(e.text))S.stopReason=summary;
+    if(/^Before doing/.test(e.text)){lit("conductor","Test it on history first");wire("conductor","explorer");tell(`<strong>Conductor</strong> asked for a check against ${preview?"simulated":"Harbourline"} payments.`)}
     else if(r){S.round=+r[1];lit("conductor",`Looking for patterns, round ${r[1]}`);wire("conductor","detectives");
       for(const p of $("pips-detectives").children)p.className="think";
       $("st-detectives").textContent="Thinking";
@@ -102,9 +125,9 @@ function apply(e){
       lit("conductor","No stress test completed");
       tell("<strong>Conductor</strong> could not stress-test this version of the rule.",esc(e.text))}}
   if(e.kind==="history"){S.total=e.total;S.flagged=e.flagged;S.amount=e.amount;lit("explorer",`Found ${e.total.toLocaleString()}`,true);wire("explorer","records");
-    tell(`<strong>Explorer</strong> found ${e.flagged} flagged payments among ${e.total.toLocaleString()} ${preview?"simulated":"past"} records.`)}
-  if(e.kind==="selftest"){lit("scoring","Checked the job as taught");wire("scoring","records");
-    tell(`<strong>Scoring code</strong> checked the job as you taught it: an agent that copies it would repeat all ${S.flagged} flagged records.`)}
+    tell(`<strong>Explorer</strong> found ${e.flagged} flagged payments among ${e.total.toLocaleString()} ${preview?"simulated":"Harbourline"} records.`)}
+  if(e.kind==="selftest"){lit("scoring","Set the comparison baseline");wire("scoring","records");
+    tell(`<strong>Demo baseline</strong> assumes all ${S.flagged} flagged payments would go through without an investigation hold.`)}
   if(d&&e.kind==="guess"){appear("detectives");S.guesses[d]={d,round:S.round,why:e.why||e.text,condition:e.condition};pip("detectives",d-1,"ok")}
   if(d&&["late","rejected","repeat"].includes(e.kind)){pip("detectives",d-1,"out");
     S.rows.push({round:S.round,d,why:{late:"Too slow, left out of this round",rejected:"No usable reply",repeat:"Repeated an earlier guess, skipped"}[e.kind],stopped:null});guesses()}
@@ -127,7 +150,7 @@ function apply(e){
   const dr=e.agent==="conductor"&&e.text.match(/^Duel round (\d+): (\d+) attackers design/);
   if(dr){S.duel=+dr[1];S.roundWon=0;S.roundCases=0;appear("attackers");lit("conductor",`Asked the attackers, round ${dr[1]}`);wire("conductor","attackers");for(let i=0;i<5;i++)pip("attackers",i,"think");$("st-attackers").textContent="Designing attacks";
     const li=tell(`<strong>Attackers against the rule</strong>, round ${S.duel}${S.duel>1?", after the repair":""}`,"");
-    li.querySelector(".sub").innerHTML=`<div class="duel">${[1,2,3,4,5].map(i=>`<div class="drow" id="du-${S.duel}-${i}"><i></i><span>Attacker ${i} is designing a case</span><b></b></div>`).join("")}</div><div style="margin-top:6px">Planted on a safe copy. Your real records are untouched.</div>`}
+    li.querySelector(".sub").innerHTML=`<div class="duel">${[1,2,3,4,5].map(i=>`<div class="drow" id="du-${S.duel}-${i}"><i></i><span>Attacker ${i} is designing a case</span><b></b></div>`).join("")}</div><div style="margin-top:6px">Test cases run on a copy of the fictional claims data.</div>`}
   const de=e.agent==="conductor"&&e.text.match(/^Duel round (\d+): (\d+) of/);
   if(de){lit("conductor",+de[2]?"Sent the rule back to the fixer":"Finished this round");if(+de[2])wire("conductor","fixer");
     tell(+de[2]?`<strong>Conductor</strong> sent the rule back to the fixer after ${de[2]} ${+de[2]===1?"attacker":"attackers"} found errors.`:
@@ -151,7 +174,7 @@ function apply(e){
     return;
   }
   if(e.kind==="written"){S.written=e;appear("reader");lit("reader",e.same?.length?"Verified a passage":"No verified match",true);wire("conductor","reader");
-    tell(`<strong>Reader</strong> checked the handbook.`,`${esc(e.via)}${e.chars?" · "+e.chars.toLocaleString()+" characters":""}<br>${esc(e.text)}`)}
+    tell(`<strong>Reader</strong> checked the handbook.`,`${esc(e.via)}${e.chars?" · "+e.chars.toLocaleString()+" characters":""}<br>${esc(summary)}`)}
   if(e.kind==="backtest"){
     const counts = [e.stopped, e.flagged, e.wrongly_blocked, e.normal];
     if (counts.every(Number.isFinite)) {

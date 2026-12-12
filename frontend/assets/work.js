@@ -1,4 +1,5 @@
 function decision(){const b=S.bt||{};
+  const {label:source,sample}=walkthroughSource();
   const never=((learned&&learned.visible_but_never_opened)||[]).filter(x=>/investig|fraud|siu/i.test(x));
   const missed=S.bt?Number(b.flagged)-Number(b.stopped):null;
   const coverage=missed===null?"Backtest totals unavailable.":
@@ -17,20 +18,20 @@ function decision(){const b=S.bt||{};
   }
   const passage=q=>`“${esc(q.quote)}”${q.heading?" <i>"+esc(q.heading)+"</i>":""}`;
   const why=`<div class="why"><b>Why I am asking</b>
-    <p><span>${preview?"Sample walkthrough":"Confirmed walkthrough"}</span>${esc(learned?.rules_said?.[0]||"No spoken rule was recorded.")}${never.length?` The walkthrough skipped ${esc(never.join(" or "))}.`:""}</p>
-    <p><span>${preview?"Simulated payment history":"Payment history"}</span>${S.amount?`Flagged payments totalled $${Math.round(S.amount).toLocaleString()}. `:""}${coverage}</p>
+    <p><span>${source}</span>${sample?esc(learned?.rules_said?.[0]||"Harbourline payment example."):"The confirmed steps provide context. This check only covers fictional Harbourline payments."}${sample&&never.length?` The walkthrough skipped ${esc(never.join(" or "))}.`:""}</p>
+    <p><span>${preview?"Simulated payment history":"Harbourline claims dataset"}</span>${S.amount?`Flagged payments totalled $${Math.round(S.amount).toLocaleString()}. `:""}${coverage}</p>
     <p><span>Stress tests</span>${stress}</p>
     ${S.written?`<p><span>Handbook evidence · ${esc(S.written.via)}</span>${S.written.same?.length?S.written.same.map(passage).join("<br>"):"No matching passage was verified."}
       ${S.written.limits?.length?"<br>Limits to consider<br>"+S.written.limits.map(passage).join("<br>"):""}</p>`
       :S.written===null?"<p><span>Handbook unavailable</span>The Reader could not verify the handbook.</p>":""}
-    <p><span>What I suggest</span>Add one check before paying. Keep the other steps as confirmed.</p></div>`;
-  const ask=why+`<h2 style="margin-top:14px">${esc(S.plain||(S.rule&&/^Hold /.test(S.rule)?"Should I h"+S.rule.slice(1).replace(/\.$/,"")+"?":"Should I change how I do this job?"))}</h2>
-   ${S.ifYes||S.ifNo?`<p style="margin:8px 0 0;font-size:14.5px;color:var(--soft)">${S.ifYes?"<b style='color:var(--ink);font-weight:500'>If you say yes:</b> "+esc(S.ifYes)+"<br>":""}${S.ifNo?"<b style='color:var(--ink);font-weight:500'>If you say no:</b> "+esc(S.ifNo):""}</p>`:""}
+    </div>`;
+  const ask=why+`<h2 style="margin-top:14px">${esc(sample&&S.plain||"Hold demo payments with an open investigation?")}</h2>
+   <p class="sublabel">Approval enables Harbourline’s fixed investigation hold. Declining leaves it off. You start the queue separately.</p>
    <div class="pair"><div><strong class="${b.stopped!==undefined&&b.stopped===b.flagged?"good":""}">${b.stopped??"?"} of ${b.flagged??"?"}</strong><span>flagged records it would have held</span></div>
    <div><strong class="${b.wrong==="0"?"good":"bad"}">${b.wrong??"?"}</strong><span>of ${b.normal??"?"} normal ones wrongly held</span></div></div>`;
-  const state=answerState?`<div class="banner ${answerState==="yes"?"yes":"no"}">${answerState==="yes"?"Approved. The rule is on.":"Rejected. The job stays as you taught it."}</div>`:"";
+  const state=answerState?`<div class="banner ${answerState==="yes"?"yes":"no"}">${answerState==="yes"?"Approved. The demo hold is on.":"Declined. The demo hold is off."}</div>`:"";
   $("storyAsk").innerHTML=`<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:16px">${ask}${state}
-    <div class="actions" style="margin-top:8px">${answerState?'<button class="primary" onclick="toWork()">Put it to work</button>':`<button class="primary" onclick="answer('yes')">Approve the rule</button><button onclick="answer('no')">Keep the job as taught</button><button class="text" id="voiceBtn" onclick="askAloud()">Ask me out loud</button>`}</div><div id="phoneOption" role="status"></div></div>`;
+    <div class="actions" style="margin-top:8px">${answerState?'<button class="primary" onclick="toWork()">Put it to work</button>':`<button class="primary" onclick="answer('yes')">Approve the rule</button><button onclick="answer('no')">${sample?"Keep the job as taught":"Leave the hold off"}</button><button class="text" id="voiceBtn" onclick="askAloud()">Ask me out loud</button>`}</div><div id="phoneOption" role="status"></div></div>`;
   // Answering redraws the question. Only the receipt is new.
   if(answerState) globalThis.deskMotion?.enter($("storyAsk").querySelector(".banner"));
   else globalThis.deskMotion?.enter($("storyAsk"),0,12,280);
@@ -69,7 +70,7 @@ async function offerCall(currentRun) {
 function askAloud(){const b=$("voiceBtn"),SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!window.speechSynthesis||!SR){b.textContent="This browser cannot talk";return}
   const h=document.querySelector("#storyAsk h2"),bt=S.bt||{};
-  const u=new SpeechSynthesisUtterance(`${h?h.textContent:"Should I change how I do this job?"} On your past records it would have held ${bt.stopped} of the ${bt.flagged} flagged ones, and ${bt.wrong} good ones. Say yes to approve, or no to keep the job as you taught it.`);
+  const u=new SpeechSynthesisUtterance(`${h?h.textContent:"Should I change how I do this job?"} On ${preview?"simulated":"fictional Harbourline"} records it would have held ${bt.stopped} of the ${bt.flagged} flagged ones, and ${bt.wrong} good ones. Say yes to approve, or no to leave the demo hold off.`);
   u.lang="en-GB";b.textContent="Speaking";b.disabled=true;
   u.onend=()=>{const r=new SR();r.lang="en-GB";r.interimResults=false;b.textContent="Listening for yes or no";
     r.onresult=e=>{
@@ -105,9 +106,10 @@ async function answer(d){
     }
   }
   S.answered=true;watching=false;status(false,"Agents finished");answerState=d;
-  tell(`<strong>You</strong> ${d==="yes"?"approved the rule. Orkestra will hold these records and ask a person each time.":"rejected the rule. Orkestra keeps doing the job as you taught it."}`);decision();
-  if(d==="yes"){lit("questioner","You said yes",true);wire("questioner","worker");$("st-worker").textContent="Ready, with the rule"}else{lit("questioner","You said no");appear("worker");$("st-worker").textContent="Ready, as taught"}}
-function toWork(){if($("workBtn"))return go("work");$("workBody").innerHTML=`<div class="banner ${answerState==="yes"?"yes":"no"}" style="margin-top:0">${answerState==="yes"?"The rule you approved is on in the payment system.":"No rule is on. Orkestra will do the job exactly as you taught it."}</div>
+  tell(`<strong>You</strong> ${d==="yes"?"enabled the demo investigation hold.":"left the demo investigation hold off."}`);decision();
+  if(d==="yes"){lit("questioner","You said yes",true);wire("questioner","worker");$("st-worker").textContent="Ready, with the rule"}else{lit("questioner","You said no");appear("worker");$("st-worker").textContent="Ready, hold off"}}
+function toWork(){if($("workBtn"))return go("work");$("workBody").innerHTML=`<div class="banner ${answerState==="yes"?"yes":"no"}" style="margin-top:0">${answerState==="yes"?"Open investigations pause demo payments for review.":"The investigation hold is off. Approved claims may be paid during an investigation."}</div>
+  <p class="sublabel">${preview?"Preview uses a fixed approval check. It attempts payment for approved claims and returns the rest.":"The demo worker uses the confirmed steps as context to pay or return claims. It cannot run other workflows."}</p>
   <div class="actions" style="margin-top:14px"><button class="primary" id="screenBtn" onclick="watchScreen()">Watch Orkestra do the next claim on screen</button><button id="workBtn" onclick="work()">Let Orkestra work the rest of the queue</button><button onclick="copyAgent()">Compare with a click-copier</button><a class="btn" href="${deskURL}/log" target="_blank" rel="noopener">Open the payment system's list</a></div>
   <div id="screenBox"></div><div id="workNote" role="alert"></div><div id="workTotals"></div><div id="copyResult"></div><div id="heldBox"></div><div id="workResult"></div>
   <details id="auditBox" ontoggle="if(this.open)audit()"><summary>Audit trail: every decision, who made it and on what evidence</summary><div style="margin:10px 0"><a class="btn" href="/api/audit?fmt=csv" style="padding:6px 14px;font-size:14px">Download as a spreadsheet file</a></div><div class="auditScroll" role="region" aria-label="Audit entries" tabindex="0"><table class="fit"><thead><tr><th>When</th><th>Stage</th><th>Who</th><th>What</th></tr></thead><tbody id="auditRows"></tbody></table></div></details>`;go("work")}
@@ -179,7 +181,7 @@ async function playScreen(b, active){
       delete b.pendingScreen;
       $("scChip").textContent=f.error?"Stopped":st==="paid"?"Paid":st==="held"?"Held for you":st==="sent back"?"Sent back":"Left in the queue";$("scChip").className="chip"+(st==="held"?" hold":"");
       $("scResult").innerHTML=f.error?`<div class="note warn">The browser agent stopped: ${esc(f.error)}</div>`:
-        `<div class="banner ${st==="paid"?"yes":"no"}">${r.claim}: ${st==="paid"?"paid by the agent, clicking through the same screens you used.":st==="held"?"the agent pressed Issue payment, and the rule you approved held it. "+esc(res.reason)+".":st==="sent back"?"sent back to the claims team. "+esc(res.reason)+".":"the agent stopped without finishing, so the claim is still in the queue."} ${res?res.actions.length+" actions in "+res.seconds+" seconds.":""}</div>`;
+        `<div class="banner ${st==="paid"?"yes":"no"}">${r.claim}: ${st==="paid"?"paid through the demo desk.":st==="held"?"the agent pressed Issue payment, and the rule you approved held it. "+esc(res.reason)+".":st==="sent back"?"sent back to the claims team. "+esc(res.reason)+".":"the agent stopped without finishing, so the claim is still in the queue."} ${res?res.actions.length+" actions in "+res.seconds+" seconds.":""}</div>`;
       if(f.sight&&!f.sight.error)$("scResult").insertAdjacentHTML("beforeend",`<p style="color:var(--soft);font-size:14.5px;margin:6px 2px 0">A second agent looked at the final screen and read: “${esc(f.sight.read)}”. ${f.sight.agrees?"That matches what the payment system recorded.":"That does not match the payment system's record ("+esc(st||"in queue")+"), so a person should check this claim."}</p>`);
       const handled = !f.error && ["paid","held","sent back"].includes(st);
       lit("worker",handled ? `Handled ${r.claim} on screen` : "Check the payment log",handled);
@@ -306,7 +308,7 @@ function renderWork(log, busy=false) {
       if(i===3)number.className=wrong?"bad":"good";
       globalThis.deskMotion?.highlight(number);
     });
-  }else totals.innerHTML=`<div class="pair"><div><strong>${paid.length}</strong><span>paid</span></div><div><strong>${back}</strong><span>sent back, as you taught it</span></div><div><strong class="${held?"good":""}">${held}</strong><span>held by the rule you approved</span></div><div><strong class="${wrong?"bad":"good"}">${wrong}</strong><span>paid that should not have been</span></div></div>`;
+  }else totals.innerHTML=`<div class="pair"><div><strong>${paid.length}</strong><span>paid</span></div><div><strong>${back}</strong><span>sent back</span></div><div><strong class="${held?"good":""}">${held}</strong><span>held for review</span></div><div><strong class="${wrong?"bad":"good"}">${wrong}</strong><span>paid that should not have been</span></div></div>`;
   return {paid:paid.length, held, sent_back:back};
 }
 
@@ -355,8 +357,8 @@ function squares(parts){return `<div class="sq">${parts.map(([n,c])=>`<i class="
 async function copyAgent(){const r=await getJSON("/api/work/copy-agent"),m=await getJSON("/api/work/summary");
   const cw=r.paid_not_approved+r.paid_under_investigation,mw=m.paid_not_approved+m.paid_under_investigation,done=m.paid+m.sent_back+m.held;
   const box=$("copyResult");
-  const html=`<div class="cmp"><div><b>Orkestra</b><small>Learned why you pay, and checked it</small>${done?squares([[m.paid-mw,"ok"],[m.sent_back,"back"],[m.held,"hold"],[mw,"wrong"]]):'<div class="sq" style="color:var(--soft)">Run the queue to fill this in</div>'}<strong class="${mw?"bad":"good"}">${done?mw:"–"}</strong><span>paid wrongly</span></div>
-    <div><b>A click-copier</b><small>Repeats your clicks: it saw you pay, so it pays every claim</small>${squares([[r.paid-cw,"ok"],[cw,"wrong"]])}<strong class="bad">${cw}</strong><span>paid wrongly: ${r.paid_not_approved} never approved, ${r.paid_under_investigation} under investigation</span></div></div>
+  const html=`<div class="cmp"><div><b>Orkestra</b><small>Results from the demo desk</small>${done?squares([[m.paid-mw,"ok"],[m.sent_back,"back"],[m.held,"hold"],[mw,"wrong"]]):'<div class="sq" style="color:var(--soft)">Run the queue to fill this in</div>'}<strong class="${mw?"bad":"good"}">${done?mw:"–"}</strong><span>paid wrongly</span></div>
+    <div><b>A click-copier</b><small>Fixed comparison · pay every claim</small>${squares([[r.paid-cw,"ok"],[cw,"wrong"]])}<strong class="bad">${cw}</strong><span>paid wrongly: ${r.paid_not_approved} never approved, ${r.paid_under_investigation} under investigation</span></div></div>
     <div class="legend"><i class="ok"></i>Paid correctly<i class="back"></i>Sent back<i class="hold"></i>Held for a person<i class="wrong"></i>Paid wrongly<span>The click-copier column is a calculation. Nothing was paid.</span></div>`;
   if(box.rendered===html && box.firstElementChild)return;
   const old=[...box.querySelectorAll(".sq")].map(group=>[...group.children].map(square=>square.className));
