@@ -4,7 +4,7 @@ Three teammates can use several coding assistants in parallel. Read [AGENTS.md](
 
 ## Landing page
 
-Under **How it works**, switch the next payment between **Under review** and **Approved**. The illustration shows how the spoken approval rule changes the outcome. It never captures audio, changes the desk or starts a run. **Try the sample job** opens the editable sample directly. **Try now** opens the walkthrough options.
+Under **How it works**, switch the next payment between **Under review** and **Approved**. The illustration shows how the spoken approval rule changes the outcome. It never captures audio, changes the desk or starts a run. Click **Try now** for walkthrough options or hold for 0.7 seconds to open the editable sample.
 
 ## What to demonstrate
 
@@ -68,7 +68,9 @@ Use the three verified staging URLs from the [staging workflow](.github/workflow
 
 From [setup](README.md) run `python -m backend.preview`. Open the [start](http://127.0.0.1:8765/app), [Teach](http://127.0.0.1:8765/app?start=teach), [Check](http://127.0.0.1:8765/app?start=check) or [Work](http://127.0.0.1:8765/app?start=work) view. Check and Work start a simulated run and reset that instance's queue. Work stops at the question. Run one session per instance. Preview does not place calls or use live models.
 
-Try the sample job → confirm → Run Orkestra → Approve the rule → Put it to work → work the queue. A bar at the bottom of the screen keeps the current step’s button in reach. It never answers the question: it only scrolls to it. The sidebar's Workspace group opens two read-only pages at any time: Agents (`/agents`) shows reported attempts, outcomes and skipped steps for the current walkthrough, with a separate count of board messages, and Claims system (`/claims`) shows what the separate Harbourline desk has recorded. The partner marks in `frontend/assets/logos` are simplified stand-ins: replace them with official logo files of the same name if the partner allows it. On a fresh run, repeat with **Keep the job as taught**.
+Hold **Try now** for 0.7 seconds to open the sample walkthrough. A click, tap or short Enter or Space press opens Teach, where **Use sample walkthrough** remains available. Holding Enter or Space also opens the sample.
+
+Confirm the steps → Run Orkestra → Approve the rule → Put it to work → work the queue. A bar at the bottom of the screen keeps the current step’s button in reach. It never answers the question: it only scrolls to it. The sidebar's Workspace group opens two read-only pages at any time: Agents (`/agents`) shows reported attempts, outcomes and skipped steps for the current walkthrough, with a separate count of board messages, and Claims system (`/claims`) shows what the separate Harbourline desk has recorded. The partner marks in `frontend/assets/logos` are simplified stand-ins: replace them with official logo files of the same name if the partner allows it. On a fresh run, repeat with **Keep the job as taught**.
 
 | Scenario | Paid | Sent back | Held | Incorrect payments |
 | --- | ---: | ---: | ---: | ---: |

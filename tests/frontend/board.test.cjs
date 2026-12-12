@@ -253,7 +253,6 @@ test("the landing example connects a screen action to a spoken rule and a differ
   assert.doesNotMatch(welcome,/data-open="(agents|claims)"|heroStage|Illustrative scores|Example backtest/);
   assert.match(shell,/data-page="agents"[\s\S]*data-page="claims"/);
   assert.match(welcome,/id="tryBtn"/);
-  assert.match(welcome,/id="heroTry"/);
 });
 
 test("the technical log explains the fixed comparison before showing agent messages",()=>{

@@ -47,9 +47,6 @@
   line-height: 1.45;
   text-wrap: balance;
 }
-#heroTry { display: inline-flex; align-items: center; gap: 14px; font-size: 17px; padding: 14px 24px }
-#heroTry span { font-size: 22px; line-height: 1; transition: transform .2s }
-#heroTry:hover span { transform: translateX(3px) }
 #how { max-width: 1080px; margin: auto; scroll-margin-top: calc(var(--mode-height,0px) + 24px) }
 #howTitle { display: flex; align-items: center; gap: 14px; margin: 0 0 18px; font-size: 20px; letter-spacing: -.025em }
 #howTitle::after { content: ""; height: 1px; flex: 1; background: #233e6c30 }

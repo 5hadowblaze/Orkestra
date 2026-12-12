@@ -33,5 +33,5 @@ def test_ui_assets(monkeypatch):
         assert html == app.get("/agents").text == app.get("/claims").text
         assert 'id="p-agents"' in html and 'id="p-claims"' in html and "<!-- workspace -->" not in html
         assert "/assets/workspace.js" in files and "/assets/workspace.css" in files
-        for partner in ("gemini", "turingdb", "firecrawl", "polyai", "modal"):
+        for partner in ("gemini", "turingdb", "firecrawl", "polyai", "modal", "fal", "pano"):
             assert app.get(f"/assets/logos/{partner}.svg").text.startswith("<svg")
