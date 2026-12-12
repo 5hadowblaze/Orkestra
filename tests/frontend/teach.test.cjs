@@ -20,6 +20,49 @@ function teach(post) {
   return {context, $, rows, elements};
 }
 
+for (const failure of ["constructor", "start", "error event", "stop", "normal finish"]) {
+  test(`microphone cleanup on ${failure}`, async () => {
+    const {context} = teach();
+    const stopped = [];
+    const tracks = [0, 1].map(id => ({stop: () => stopped.push(id)}));
+    context.navigator = {mediaDevices:{getUserMedia:async () => ({getTracks:() => tracks})}};
+    context.setTimeout = () => {};
+    let recorder;
+    context.MediaRecorder = class {
+      constructor() {
+        if (failure === "constructor") throw Error("unsupported");
+        recorder = this;
+      }
+      start() { if (failure === "start") throw Error("cannot start"); }
+      stop() {
+        if (failure === "stop") throw Error("cannot stop");
+        this.onstop();
+      }
+    };
+    vm.runInContext("stream = {}", context);
+    await context.record();
+    if (failure === "error event") recorder.onerror();
+    // A failed recorder must release the mic immediately, before the user clicks Done.
+    assert.deepEqual(stopped, ["stop", "normal finish"].includes(failure) ? [] : [0, 1]);
+    assert.equal(await context.spoken(), "");
+    assert.deepEqual(stopped, [0, 1]);
+  });
+}
+
+test("late microphone permission cannot attach to a new screen recording", async () => {
+  const {context} = teach();
+  let stopped = false, started = false;
+  const track = {stop() { stopped = true; }};
+  context.navigator = {mediaDevices:{getUserMedia:async () => ({getTracks:() => [track]})}};
+  context.MediaRecorder = class { start() { started = true; } };
+  vm.runInContext("stream = {}", context);
+  const pending = context.record();
+  vm.runInContext("stream = {}", context);
+  await pending;
+  assert.equal(stopped, true);
+  assert.equal(started, false);
+});
+
 test("failed and empty walkthroughs leave the sample available for retry", async () => {
   const {context, $, elements} = teach(async (path, body) => {
     if (!body) throw Error("connection lost");

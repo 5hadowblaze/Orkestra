@@ -1,5 +1,5 @@
 /* ---------- 1. record the screen ---------- */
-let stream=null,frames=[],grab=null,t0=0,lastSig="",ear=null,said=[],listening=false,mic=null,tape=null,sound=[];
+let stream=null,frames=[],grab=null,t0=0,lastSig="",ear=null,said=[],listening=false,tape=null;
 function note(html,warn){$("teachNote").innerHTML=html?`<div class="note${warn?" warn":""}">${html}</div>`:""}
 $("recBtn").onclick=async()=>{
   if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){note("This browser cannot record the screen. Open Orkestra in Chrome on a laptop, or use a saved recording.",true);return}
@@ -29,14 +29,38 @@ function hear(){   // Chrome's built-in speech recognition: what you say while y
   ear.onend=()=>{if(listening&&stream){try{ear.start()}catch(x){}}};
   try{ear.start();$("heard").textContent="Listening. Say what you are doing as you go."}catch(x){}}
 async function record(){   // keep the sound of your voice, so the server can turn it into text
-  sound=[];tape=null;
-  try{mic=await navigator.mediaDevices.getUserMedia({audio:true});if(!stream){mic.getTracks().forEach(t=>t.stop());mic=null;return}
-    tape=new MediaRecorder(mic);tape.ondataavailable=e=>{if(e.data.size)sound.push(e.data)};tape.start(1000)}catch(x){mic=null;tape=null}}
+  const screen=stream, sound=[];
+  let mic;
+  function release(){
+    mic?.getTracks().forEach(track=>track.stop());
+    mic=null;
+  }
+  try{
+    mic=await navigator.mediaDevices.getUserMedia({audio:true});
+    if(!stream||stream!==screen)return release();
+    const recorder=new MediaRecorder(mic);
+    recorder.ondataavailable=e=>{if(e.data.size)sound.push(e.data)};
+    recorder.onerror=release;
+    recorder.start(1000);
+    tape={recorder,sound,release};
+  }catch{
+    release(); // Constructor or start failed after microphone permission was granted.
+  }
+}
 async function spoken(){   // stop the microphone and return what it recorded, or "" when there is nothing usable
   if(!tape)return "";
-  try{if(tape.state!=="inactive")await new Promise(ok=>{tape.onstop=ok;tape.stop();setTimeout(ok,2000)});
-    mic.getTracks().forEach(t=>t.stop());
-    return sound.length?await wavFrom(await new Blob(sound,{type:tape.mimeType}).arrayBuffer()):""}catch(x){return ""}finally{mic=null;tape=null;sound=[]}}
+  const {recorder,sound,release}=tape;
+  tape=null;
+  try{
+    if(recorder.state!=="inactive")await new Promise(ok=>{recorder.onstop=ok;recorder.stop();setTimeout(ok,2000)});
+  }catch{
+    return "";
+  }finally{
+    release();
+  }
+  if(!sound.length)return "";
+  try{return await wavFrom(await new Blob(sound,{type:recorder.mimeType}).arrayBuffer())}catch{return ""}
+}
 async function wavFrom(bytes){   // any sound the browser can read, as 16 kHz mono WAV in base64 (ten minutes at most)
   const AC=window.AudioContext||window.webkitAudioContext,ctx=new AC(),buf=await ctx.decodeAudioData(bytes);ctx.close();
   const n=Math.min(Math.floor(buf.duration*16000),16000*600);if(n<8000)return "";
