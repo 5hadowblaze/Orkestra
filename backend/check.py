@@ -127,35 +127,71 @@ def _rules_url(url) -> str | None:
 @router.post("/api/run")
 def api_run(body: dict | None = None):
     with lock:
-        if board["running"]:
-            return {"ok": False, "error": "A run is already going."}
         if not flow["confirmed"] or not flow["learned"]:
             return {"ok": False, "error": "Confirm the steps before starting a run."}
         learned = flow["learned"]
         body = body or {}
         if "walkthrough_id" in body and body["walkthrough_id"] != learned.get("walkthrough_id"):
             return {"ok": False, "error": "The walkthrough changed. Review the current steps before starting."}
-        # Only the server-loaded sample already represents a choice of demo.
-        # Check this before changing the board, clearing a decision or resetting the desk.
-        saved_demo = learned.get("origin") == "sample" and "adapter" not in body
-        if not saved_demo and body.get("adapter") != CLAIMS_ADAPTER:
-            return {"ok": False, "error": "Your steps are confirmed. Only the Harbourline claims demo can run. "
-                                          "Select it to test against fictional claims and reset its payment queue."}
+        approval, batches = None, None
+        if learned.get("origin") == "sample":
+            if "adapter" in body or "approval_id" in body or "approved_steps" in body:
+                return {"ok": False, "error": "Use the saved sample without a recording adapter."}
+        else:
+            # Only the current server-owned selection can authorise a recording run.
+            approval = flow.get("approval_id")
+            if (learned.get("origin") not in ("recording", "upload")
+                    or learned.get("target") != CLAIMS_ADAPTER or body.get("adapter") != CLAIMS_ADAPTER
+                    or flow.get("pending_walkthrough")
+                    or not learned.get("walkthrough_id") or body.get("walkthrough_id") != learned["walkthrough_id"]
+                    or not approval or body.get("approval_id") != approval
+                    or flow.get("execution_approval_id") != approval
+                    or body.get("approved_steps") != learned.get("steps")):
+                return {"ok": False, "error": "Review and approve the current Harbourline steps before running."}
+            if board.get("approval_id") == approval:
+                if board.get("reset_pending"):
+                    return {"ok": False, "pending": True, "error": "The desk reset is pending. Retry this approval shortly."}
+                if board.get("reset_error"):
+                    return {"ok": False, "error": board["reset_error"]}
+                return {"ok": True, "run": board["run"], "model": "live"}
+            from orkestra.planner import harbourline_constraints, harbourline_plan
+            plan = harbourline_plan(learned)
+            if not plan["eligible"] or not plan["actions"]:
+                return {"ok": False, "error": plan["reason"] or "Review the unsupported Harbourline steps."}
+            from orkestra import replay
+            try:
+                actions = [{**action, "expected": harbourline_constraints(learned["steps"][action["index"]])}
+                           for action in plan["actions"]]
+                batches = replay.batches(learned["steps"], actions)
+            except replay.Stopped as exc:
+                return {"ok": False, "error": str(exc)}
+        if board["running"]:
+            return {"ok": False, "error": "A run is already going."}
+        live = bool(_key()) and not body.get("scripted")
+        if approval and (PREVIEW or not live):
+            return {"ok": False, "error": "Recorded Harbourline steps need live agents. The queue is unchanged."}
         job = str(learned.get("job") or "").strip().rstrip(".").strip() or "the job"
         procedure = {"rules_url": _rules_url(body.get("rules_url")),
                      "job": job[0].upper() + job[1:], "company": "insurance_claims", "record": "ClaimPayment",
-                     "date": "issued_date", "steps": learned.get("steps", [])}
-        live = bool(_key()) and not body.get("scripted")
-        board.update(run=board["run"] + 1, entries=[], running=True)
+                     "date": "issued_date", "steps": list(learned["steps"])}
+        board.update(run=board["run"] + 1, entries=[], running=True,
+                     approval_id=approval, batches=batches, next_batch=0, assigned_claim=None, recorded_holds=[],
+                     approved_steps=tuple(learned["steps"]) if approval else None,
+                     reset_pending=True, reset_error=None)
         scope = activity.begin_run(learned.get("walkthrough_id"), board["run"])
         flow.update(question=None, answer=None, pending_walkthrough=None)
     try:
         if not runtime.desk("/api/reset", {}).get("ok"):
             raise RuntimeError("Reset declined")
     except Exception:
+        error = ("The desk reset was not confirmed. Check the desk and review a new walkthrough."
+                 if approval else "The demo desk could not reset. Check its URL and retry.")
         with lock:
-            board["running"] = False
-        return {"ok": False, "error": "The demo desk could not reset. Check its URL and retry."}
+            board.update(running=False, reset_pending=False, reset_error=error)
+        return {"ok": False, "error": error}
+    with lock:
+        board["reset_pending"] = False
+
     def investigate():
         with activity.bind(scope):
             _run_orchestra(procedure, live)
