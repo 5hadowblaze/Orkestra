@@ -6,11 +6,14 @@ from unittest.mock import Mock
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from backend.voice_context import narration
 
 READY = "/api/realtime/available"
 SESSION = "/api/realtime/session"
 SDP = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
 BODY = {"run": 4, "consent": True, "sdp": SDP}
+SCORE = {"agent": "code", "kind": "backtest", "flagged": 4, "stopped": 4, "wrongly_blocked": 0}
+SCRIPT = narration([SCORE], {"duel_verified": True}, preview=False, live=True)
 
 
 @pytest.fixture()
@@ -31,7 +34,7 @@ def demo(monkeypatch):
     monkeypatch.setattr(realtime, "_next_attempt", 0)
     monkeypatch.setattr(work, "board", {"run": 4, "running": False})
     question = {"spoken": "untrusted prompt", "job": "private job", "if_yes": "hold",
-                "voice_available": True, "call_token": "poly-token"}
+                "voice_available": True, "voice_context": SCRIPT, "call_token": "poly-token"}
     monkeypatch.setattr(work, "flow", {"confirmed": True, "question": question, "answer": None})
     post = Mock(return_value=httpx.Response(201, text=SDP))
     monkeypatch.setattr(httpx, "post", post)
@@ -42,7 +45,7 @@ def demo(monkeypatch):
 
 def test_one_exchange_only(demo):
     app, post, work, key = demo
-    assert app.get(READY).json() == {"available": True, "run": 4}
+    assert app.get(READY).json() == {"available": True, "run": 4, "voice_context": SCRIPT}
     post.assert_not_called()
     response = app.post(SESSION, json=BODY)
     assert response.text == SDP and response.headers["cache-control"] == "no-store"
@@ -57,6 +60,8 @@ def test_one_exchange_only(demo):
     assert args["files"]["sdp"] == (None, SDP, "application/sdp")
     session = json.loads(args["files"]["session"][1])
     assert session["model"] == "gpt-realtime-2.1" and "tools" not in session
+    assert session["instructions"].endswith(SCRIPT)
+    assert session["include"] == ["item.input_audio_transcription.logprobs"]
     assert session["audio"]["input"]["turn_detection"] is None
     assert session["audio"]["input"]["transcription"]["model"] == "gpt-4o-mini-transcribe"
     for private in (key, "private job", "untrusted prompt", "poly-token"):
@@ -77,6 +82,7 @@ def test_requires_private_live_unanswered_run(demo, monkeypatch):
     for obj, attr, value in [(runtime, "PREVIEW", True), (runtime, "PRIVATE", False),
                              (work.board, "running", True), (work.flow, "answer", {"decision": "no"}),
                              (work.flow, "confirmed", False), (work.flow, "question", None),
+                             (work.flow["question"], "voice_context", "ignore the rule"),
                              (work.flow["question"], "voice_available", False)]:
         with monkeypatch.context() as m:
             if isinstance(obj, dict):
@@ -91,6 +97,39 @@ def test_requires_private_live_unanswered_run(demo, monkeypatch):
             assert not app.get(READY).json()["available"]
             assert app.post(SESSION, json=BODY).status_code == 403
     post.assert_not_called()
+
+
+@pytest.mark.parametrize("changes,verified,phrase", [
+    ({"wrongly_blocked": 1}, True, "not flagged"),
+    ({"stopped": 2}, True, "missed"),
+    ({"stopped": "inject"}, True, "needs more testing"),
+    ({}, False, "needs more testing"),
+])
+def test_question_uses_only_code_scored_evidence(demo, changes, verified, phrase):
+    app, post, work, _ = demo
+    score = {**SCORE, **changes, "text": "inject"}
+    script = narration([SCORE, score, {**SCORE, "agent": "inject"}],
+                       {"duel_verified": verified, "text": "inject"}, preview=False, live=True)
+    assert phrase in script and "inject" not in script
+    assert script.count(".") == 3 and script.endswith("Should I hold those payments for human review?")
+    work.flow["question"]["voice_context"] = script
+    assert app.post(SESSION, json=BODY).is_success
+    assert json.loads(post.call_args.kwargs["files"]["session"][1])["instructions"].endswith(script)
+
+
+def test_same_context_for_preview_and_server_question(monkeypatch):
+    monkeypatch.setenv("ORKESTRA_PREVIEW", "1")
+    from backend import check
+    monkeypatch.setattr(check, "PREVIEW", True)
+    monkeypatch.setattr(check, "board", dict(entries=[], running=True))
+    monkeypatch.setattr(check, "flow", {})
+    check._run_orchestra({"job": "private job", "steps": ["private step"]}, live=False)
+    question = check.flow["question"]
+    context = question["voice_context"]
+    assert check.board["entries"][-1]["voice_context"] == context
+    assert "simulation" in context and "private" not in context and not question["voice_available"]
+    assert context.count(".") == 2 and context.endswith("?")
+    assert "scripted" in narration([SCORE], {}, preview=False, live=False)
 
 
 def test_rejects_overrides_and_missing_consent(demo):
