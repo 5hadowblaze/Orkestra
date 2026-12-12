@@ -9,19 +9,20 @@ const source = ["mode", "check"].map(name =>
 ).join("\n");
 
 function page(preview = false) {
-  const nodes = {};
+  const nodes = {}, timers = {};
   const status = {};
   status.promise = new Promise((resolve, reject) => Object.assign(status, {resolve, reject}));
   const context = vm.createContext({
-    preview, run: null, seen: 0, document: {}, ResizeObserver: class { observe() {} },
-    $: id => nodes[id] ??= {dataset: {}},
+    preview, run: null, seen: 0, S: {}, esc: String, cap: String,
+    document: {createElement: () => ({}), querySelectorAll: () => []}, ResizeObserver: class { observe() {} },
+    $: id => nodes[id] ??= {dataset: {}, appendChild() {}},
     getJSON: () => status.promise,
-    setInterval() {}, addEventListener() {}, go() {}, status() {}
+    setInterval(fn, ms) { timers[ms] = fn; }, addEventListener() {}, go() {}, status() {}
   });
   vm.runInContext(source, context);
   for (const fn of ["resetRun", "appear", "lit", "tell"]) context[fn] = () => {};
   return {
-    nodes, status,
+    nodes, status, context, tick: timers[900],
     async feed(entries, running = true, run = context.run) {
       context.getJSON = async () => ({entries, running, run});
       await context.poll();
@@ -107,4 +108,47 @@ test("a scripted or preview run cannot turn green", async () => {
     await feed([liveGuess]);
     assert.equal(nodes.modeBar.dataset.mode, preview ? "preview" : "scripted");
   }
+});
+
+test("a check without a decision can retry explicitly with scripted replies", async () => {
+  const {nodes, start, feed, tick, context} = page();
+  await start("live");
+  await feed([], true);
+  tick();
+  assert.equal(nodes.runBtn.disabled, true);
+  await feed([{agent:"conductor", kind:"decision", text:"No usable guess.", t:1}], false);
+  tick();
+  tick();
+  assert.equal(nodes.runBtn.disabled, false);
+  assert.match(nodes.storyAsk.innerHTML, /No usable guess/);
+  assert.equal(nodes.modeBar.dataset.mode, "unconfirmed");
+  let request;
+  context.post = async (_, body) => {
+    request = body;
+    return {ok:true, run:2, model:"scripted"};
+  };
+  await nodes.scriptedCheck.onclick();
+  assert.equal(request.scripted, true);
+  assert.equal(nodes.modeBar.dataset.mode, "scripted");
+  assert.equal(nodes.runBtn.disabled, true);
+  await feed([{agent:"conductor", kind:"error", text:"Graph unavailable.", t:1}], false);
+  tick();
+  tick();
+  assert.match(nodes.storyAsk.innerHTML, /Graph unavailable/);
+  request = null;
+  await nodes.retryCheck.onclick();
+  assert.equal(request.scripted, true);
+});
+
+test("a failed start or an empty final feed leaves a retry available", async () => {
+  const {nodes, start, feed, tick, context} = page();
+  context.post = async () => { throw Error("offline"); };
+  await context.startRun();
+  assert.equal(nodes.runBtn.disabled, false);
+  assert.match(nodes.runNote.innerHTML, /connection/);
+  await start("scripted");
+  await feed([], false);
+  tick();
+  assert.match(nodes.storyAsk.innerHTML, /Retry check/);
+  assert.doesNotMatch(nodes.storyAsk.innerHTML, /scriptedCheck/);
 });
