@@ -1,0 +1,114 @@
+"""One private, opt-in WebRTC exchange for the fictional hold question."""
+import json
+import os
+import time
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+
+from . import runtime, work
+from .check import lock
+
+router = APIRouter(prefix="/api/realtime", tags=["clarification"])
+# One shared presenter and one process, like the run board. Guarded by the run lock.
+_next_attempt = 0.0
+_LIMIT = 32768
+
+# Never interpolate the job, model output, client question or other walkthrough data.
+_SESSION = {
+    "type": "realtime",
+    "model": "gpt-realtime-2.1",
+    "instructions": (
+        "Ask only this question in English, then wait. "
+        "Should Orkestra hold payments for human review when an investigation is open? "
+        "Say yes or no, then confirm your choice on screen."
+    ),
+    "audio": {
+        "input": {
+            "transcription": {"model": "gpt-4o-mini-transcribe", "language": "en"},
+            "turn_detection": {"type": "server_vad", "create_response": False, "interrupt_response": False},
+        },
+        "output": {"voice": "marin"},
+    },
+    "max_output_tokens": 128,
+}
+
+
+def _enabled(request):
+    return (runtime.PRIVATE and not runtime.PREVIEW and "ORKESTRA_STAGING_WORKSPACE" not in os.environ
+            and getattr(request.state, "demo_authenticated", False)
+            and os.getenv("ORKESTRA_REALTIME_ENABLED") == "1"
+            and bool(os.getenv("OPENAI_API_KEY", "").strip()))
+
+
+def _waiting(run):
+    return (work.current_run({"run": run}) and work.flow["answer"] is None
+            and work.flow["question"].get("voice_available") is True)
+
+
+@router.get("/available")
+def available(request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    with lock:
+        run = work.board["run"]
+        ready = _enabled(request) and _waiting(run) and time.monotonic() >= _next_attempt
+        return {"available": ready, "run": run if ready else None}
+
+
+def _valid_sdp(value):
+    if not isinstance(value, str) or len(value) > _LIMIT or not value.startswith("v=0\r\n"):
+        return False
+    media = [line.split(" ", 1)[0] for line in value.splitlines() if line.startswith("m=")]
+    return sorted(media) == ["m=application", "m=audio"]
+
+
+async def _offer(request: Request):
+    if (not _enabled(request) or request.headers.get("origin") != "https://" + request.headers["host"]
+            or request.headers.get("content-type") != "application/json"):
+        raise HTTPException(403)
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > _LIMIT:
+            raise HTTPException(413)
+        raw.extend(chunk)
+    try:
+        body = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise HTTPException(400) from None
+    if (not isinstance(body, dict) or set(body) != {"run", "consent", "sdp"}
+            or body["consent"] is not True or not _valid_sdp(body["sdp"])):
+        raise HTTPException(400)
+    return body
+
+
+@router.post("/session")
+def session(body: dict = Depends(_offer)):
+    global _next_attempt
+    run = body["run"]
+    with lock:
+        if not _waiting(run):
+            raise HTTPException(409)
+        if time.monotonic() < _next_attempt:
+            raise HTTPException(429)
+        # Consume even on timeout. Release the lock before contacting the provider.
+        question = work.flow["question"]
+        question["voice_available"] = False
+        _next_attempt = time.monotonic() + 60
+
+    try:
+        result = httpx.post(
+            "https://api.openai.com/v1/realtime/calls",
+            headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"].strip()},
+            files={"sdp": (None, body["sdp"], "application/sdp"),
+                   "session": (None, json.dumps(_SESSION), "application/json")},
+            timeout=8, follow_redirects=False, trust_env=False,
+        )
+        if not result.is_success or not _valid_sdp(result.text):
+            raise HTTPException(502)
+    except (httpx.HTTPError, ValueError, KeyError):
+        raise HTTPException(502) from None
+
+    with lock:
+        if not work.current_run(body) or work.flow["question"] is not question or work.flow["answer"] is not None:
+            raise HTTPException(409)
+    return Response(result.text, media_type="application/sdp", headers={"Cache-Control": "no-store"})
