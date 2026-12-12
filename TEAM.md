@@ -70,8 +70,8 @@ Try the sample job → confirm → Run Orkestra → Approve the rule → Put it 
 | --- | ---: | ---: | ---: | ---: |
 | Preview, hold enabled | 17 | 5 | 2 | 0 |
 | Preview, original taught workflow | 19 | 5 | 0 | 2 |
-| Click copier, dry-run comparison | 24 | 0 | 0 | 7 |
+| Basic replay bot, dry-run comparison | 24 | 0 | 0 | 7 |
 
-These are the bundled queue's expected results. The click copier ignores approval status, unlike the taught workflow. The preview uses 100 simulated history records. Never present them as a live backtest.
+These are the bundled queue's expected results. The replay bot only repeats recorded clicks, so it ignores approval status, unlike the taught workflow. The preview uses 100 simulated history records. Never present them as a live backtest.
 
 **Historical evidence.** In the supplied [raw runs](bench/runs.jsonl) for the investigation rule, all five caught 144 of 144 flagged payments with zero false holds among 15,452 others. Four of five also passed the stress tests. One had two unresolved counterexamples. These are pre-event benchmarks, not a claim about the current build. Consult [the results](bench/RESULTS.md) and report any fresh run separately.
