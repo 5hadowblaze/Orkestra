@@ -340,9 +340,11 @@ def test_desk_approval_tracks_exact_selection_and_retries_without_reset(teach_ap
     monkeypatch.setattr(runtime, "desk", desk)
     planner = Mock()
     planner.harbourline_target.return_value = True
+    planner.harbourline_action.side_effect = ["open_claim", None, "decision"]
     planner.harbourline_plan.return_value = {"eligible": False, "actions": [], "reason": "First open a claim."}
     monkeypatch.setattr(teach_api, "planner", planner)
-    fake_vision(monkeypatch, {"system": "Harbourline Mutual", "steps": ["Open", "Skip me", "Review"],
+    fake_vision(monkeypatch, {"system": "Harbourline Mutual", "decision_inputs": ["Bank account"],
+                              "steps": ["Open claim", "Skip me", "Check decision"],
                               "step_frame_indices": [0, 1, 2]})
     published = teach_api.api_recording({"frames": [FRAME] * 3, "origin": origin,
                                          "frame_timestamps_ms": [0, 340, 660]})
@@ -356,10 +358,11 @@ def test_desk_approval_tracks_exact_selection_and_retries_without_reset(teach_ap
     assert mismatch["ok"] and mismatch["walkthrough_id"] == token
     assert mismatch["execution"] == {"supported": False, "adapter": None, "reason": "First open a claim."}
     assert mismatch == teach_api.api_confirm_steps(payload)
+    assert teach_api.flow["execution_approval_id"] is None
     assert "Skip me" not in repr(teach_api.flow)
 
     # The editor can re-select an omitted action and keep its original recording time.
-    planner.harbourline_plan.return_value = {"eligible": True, "actions": [{"index": 0, "action": "open"},
+    planner.harbourline_plan.return_value = {"eligible": True, "actions": [{"index": 0, "action": "open_claim"},
                                                                          {"index": 1, "action": "review"}],
                                             "reason": ""}
     payload.update(steps=["Open claim", "Review details"], step_indices=[0, 2])
@@ -368,6 +371,7 @@ def test_desk_approval_tracks_exact_selection_and_retries_without_reset(teach_ap
     result = replies[0]
     assert all(reply == result for reply in replies)
     assert result["approval_id"] == teach_api.flow["approval_id"]
+    assert result["approval_id"] == teach_api.flow["execution_approval_id"]
     assert result["approval_id"] not in ("forged", mismatch["approval_id"], None)
     assert result["execution"] == {"supported": True, "adapter": "harbourline_claims", "reason": ""}
     assert result["step_details"] == [{"text": "Open claim", "timestamp_ms": 0},
@@ -391,6 +395,7 @@ def test_desk_approval_tracks_exact_selection_and_retries_without_reset(teach_ap
     assert teach_api.flow["answer"] == {"decision": "no"}
     sample = teach_api.api_saved_recording()["learned"]
     assert "target" not in sample and teach_api.flow["approval_id"] is None
+    assert teach_api.flow["execution_approval_id"] is None
     assert not teach_api.api_confirm_steps(payload)["ok"]
     assert "execution" not in teach_api.api_confirm_steps({"steps": sample["steps"]})
     planner.harbourline_target.assert_called_once()
@@ -419,3 +424,46 @@ def test_editor_cannot_turn_unknown_target_into_a_desk_or_overtake_new_upload(te
     assert result["execution"]["adapter"] is None and result["execution"]["reason"]
     assert teach_api.flow["learned"]["system"] == "Warehouse"
     planner.harbourline_plan.assert_not_called()
+
+
+def _claim_steps(claim):
+    return [f"Open claim {claim}", "Check decision", "Check bank account",
+            "Enter the claim number as the payment reference", "Tick the confirmation checkbox", "Issue payment"]
+
+
+@pytest.mark.parametrize("keep", [0, 6])
+def test_confirmation_rejects_spliced_claims_but_allows_whole_claim_deletion(teach_api, monkeypatch, keep):
+    pytest.importorskip("orkestra.planner")
+    steps = _claim_steps("CM000869") + _claim_steps("CM008679")
+    fake_vision(monkeypatch, {"system": "Harbourline Mutual", "steps": steps})
+    learned = teach_api.api_recording({"frames": [FRAME], "origin": "upload"})["learned"]
+    assert learned["target"] == "harbourline_claims"
+
+    def confirm(indices):
+        return teach_api.api_confirm_steps({"learned": {"walkthrough_id": learned["walkthrough_id"]},
+                                           "steps": [steps[i] for i in indices], "step_indices": indices})
+
+    # These six actions look identical to a complete claim, except for their original indices.
+    mixed = confirm([0, 1, 8, 9, 10, 11])
+    assert mixed["ok"] and not mixed["execution"]["supported"]
+    assert "Step 3" in mixed["execution"]["reason"]
+    assert not teach_api.flow["confirmed"] and teach_api.flow["execution_approval_id"] is None
+    whole = confirm(list(range(keep, keep + 6)))
+    assert whole["execution"]["supported"] and whole["steps"] == steps[keep:keep + 6]
+    assert teach_api.flow["execution_approval_id"] == whole["approval_id"] != mixed["approval_id"]
+    invalid = confirm([keep, keep + 1])
+    assert not invalid["execution"]["supported"] and teach_api.flow["execution_approval_id"] is None
+
+
+def test_company_name_and_manual_steps_cannot_authorise_a_leave_recording(teach_api, monkeypatch):
+    pytest.importorskip("orkestra.planner")
+    fake_vision(monkeypatch, {"system": "Harbourline Mutual", "job": "approve leave requests",
+                              "steps": ["Open leave requests", "Approve leave"],
+                              "decision_inputs": [], "visible_but_never_opened": []})
+    learned = teach_api.api_recording({"frames": [FRAME]})["learned"]
+    assert learned["target"] is None
+    steps = ["Open the payment queue", *_claim_steps("CM000869")]
+    result = teach_api.api_confirm_steps({"learned": dict(learned, target="harbourline_claims"),
+                                          "steps": steps, "step_indices": [None] * len(steps)})
+    assert not result["execution"]["supported"] and teach_api.flow["execution_approval_id"] is None
+    assert teach_api.flow["learned"]["target"] is None

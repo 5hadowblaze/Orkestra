@@ -90,6 +90,23 @@ def _finish_walkthrough(token):
         activity.discard(token)
 
 
+def _claim_groups(steps):
+    """Remember only original opening indices, never discarded claim text."""
+    groups = {}
+    opening = None
+    for index, text in enumerate(steps):
+        action = planner.harbourline_action(text)
+        if action == "queue":
+            opening = None
+        if action == "open_claim":
+            opening = index
+        if opening is not None:
+            groups[index] = opening
+        if action in ("pay", "send_back"):
+            opening = None
+    return groups
+
+
 def _publish(learned, token, origin):
     steps = _steps(learned.get("steps"))
     if not steps:
@@ -103,14 +120,18 @@ def _publish(learned, token, origin):
         learned["job"] = "the job"
     for key in ("rules_said", "visible_but_never_opened", "decision_inputs"):
         learned[key] = _steps(learned.get(key))
+    groups = {}
     if origin in ("recording", "upload"):
         # Freeze target recognition before any user edits. A typed step cannot identify the desk.
         learned["target"] = CLAIMS_ADAPTER if planner and planner.harbourline_target(learned) else None
+        if learned["target"]:
+            groups = _claim_groups(steps)
     with run_lock:
         if board["running"] or flow.get("pending_walkthrough") != token:
             return {"ok": False, "error": _STALE}
         flow.update(learned=learned, step_indices=list(range(len(steps))), confirmed=False,
-                    approval_id=None, review_frames=None, question=None, answer=None, pending_walkthrough=None)
+                    approval_id=None, execution_approval_id=None, review_frames=None, claim_groups=groups,
+                    question=None, answer=None, pending_walkthrough=None)
         activity.publish(token)
     result = {"ok": True, "learned": deepcopy(learned)}
     if origin in ("recording", "upload"):
@@ -217,13 +238,26 @@ def _confirmed_details(steps, indices, evidence):
     return details
 
 
-def _execution(approved):
+def _execution(approved, indices, groups):
     if not planner or approved.get("target") != CLAIMS_ADAPTER:
         return {"supported": False, "adapter": None,
                 "reason": "Only a recognised Harbourline Payments recording can run on this desk."}
     plan = planner.harbourline_plan(approved)
-    supported = plan["eligible"] is True
-    return {"supported": supported, "adapter": CLAIMS_ADAPTER if supported else None, "reason": plan["reason"]}
+    if not plan["eligible"]:
+        return {"supported": False, "adapter": None, "reason": plan["reason"]}
+    # Manual edits can refine a claim, but cannot splice a different claim's rows into it.
+    opening = None
+    for row in plan["actions"]:
+        index, action = row["index"], row["action"]
+        source = indices[index]
+        if action == "queue":
+            continue
+        if action == "open_claim":
+            opening = source
+        if opening is None or (source is not None and groups.get(source) != opening):
+            return {"supported": False, "adapter": None,
+                    "reason": f"Step {index + 1} needs its own recorded claim opening. Select the matching claim steps."}
+    return {"supported": True, "adapter": CLAIMS_ADAPTER, "reason": plan["reason"]}
 
 
 @router.post("/api/confirm-steps")
@@ -262,7 +296,7 @@ def api_confirm_steps(body: dict):
             started = flow.get("approval_id") and board.get("approval_id") == flow["approval_id"]
             if not retry and (started or flow.get("question") is not None or flow.get("answer") is not None):
                 return {"ok": False, "error": _STALE}
-            execution = _execution(approved)
+            execution = _execution(approved, indices, flow.get("claim_groups", {}))
             result.update(walkthrough_id=learned["walkthrough_id"], execution=execution,
                           approval_id=flow["approval_id"] if retry else secrets.token_hex(16))
             if retry:
@@ -271,7 +305,9 @@ def api_confirm_steps(body: dict):
         if board["running"]:
             return {"ok": False, "error": _BUSY}
         # Keep only source offsets for a correctable plan. Never retain omitted actions.
-        flow.update(learned=approved, step_indices=indices.copy(), confirmed=True,
+        executable = recorded and result["execution"]["supported"]
+        flow.update(learned=approved, step_indices=indices.copy(), confirmed=not editable,
+                    execution_approval_id=result["approval_id"] if executable else None,
                     approval_id=result.get("approval_id"), review_frames=evidence if editable else None,
                     question=None, answer=None)
     return result
