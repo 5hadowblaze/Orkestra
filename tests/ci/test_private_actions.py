@@ -12,13 +12,12 @@ from scripts import ci_deploy_private as deploy
 @pytest.fixture
 def environment():
     values = {name: secrets.token_urlsafe(24) for name in
-              ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", "DEMO_PASSWORD", "FEATHERLESS_API_KEY")}
+              ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", "DEMO_PASSWORD")}
     with patch.dict(os.environ, values, clear=True):
         yield
 
 
-@pytest.mark.parametrize("name", ["MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", "DEMO_PASSWORD",
-                                  "FEATHERLESS_API_KEY"])
+@pytest.mark.parametrize("name", ["MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", "DEMO_PASSWORD"])
 @pytest.mark.parametrize("invalid", ["", "missing", " "])
 def test_required_secrets_fail_closed(environment, name, invalid):
     os.environ[name] = invalid
@@ -36,6 +35,35 @@ def test_invalid_optional_key_fails_closed(environment):
     os.environ["POLY_API_KEY"] = "missing"
     with pytest.raises(SystemExit, match="POLY_API_KEY"):
         deploy.runtime_keys()
+
+
+@pytest.mark.parametrize("setting", ["ORKESTRA_MODEL_URL", "ORKESTRA_MODEL_KEY"])
+def test_partial_model_configuration_is_rejected(environment, setting):
+    os.environ[setting] = "https://model.invalid/v1" if setting.endswith("_URL") else secrets.token_urlsafe()
+    with pytest.raises(SystemExit, match="together"):
+        deploy.runtime_keys()
+
+
+@pytest.mark.parametrize("url", [
+    "http://model.invalid", "https://", "https://user@model.invalid", "https://model.invalid:abc",
+    "https://model.invalid/v1?query", "https://model.invalid/#fragment", "https://[invalid",
+])
+def test_reject_invalid_model_base_url(environment, url):
+    os.environ.update(ORKESTRA_MODEL_KEY=secrets.token_urlsafe(), ORKESTRA_MODEL_URL=url)
+    with pytest.raises(SystemExit, match="HTTPS base URL") as error:
+        deploy.runtime_keys()
+    assert url not in str(error.value)
+
+
+@pytest.mark.parametrize("expected,reported", [("scripted", "live"), ("live", "scripted")])
+def test_status_requires_matching_model_mode(environment, expected, reported):
+    os.environ["DESK_URL"] = "https://desk.invalid"
+    client = Mock()
+    client.get.side_effect = [httpx.Response(401), httpx.Response(200, json={
+        "desk": os.environ["DESK_URL"], "model": reported, "db": "ready",
+    })]
+    with pytest.raises(SystemExit, match="configuration"):
+        deploy.check_access(client, "orkestra", secrets.token_urlsafe(), expected_model=expected)
 
 
 @pytest.mark.parametrize("url", [
@@ -64,7 +92,8 @@ def test_reject_public_or_redirected_services(anonymous):
 
 @pytest.mark.parametrize("existing", [False, True])
 @pytest.mark.parametrize("with_poly", [False, True])
-def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly):
+@pytest.mark.parametrize("with_model", [False, True])
+def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly, with_model):
     os.environ["GITHUB_SHA"] = "a" * 40
     os.environ["DESK_URL"] = "https://legacy.invalid"
     modal = Mock()
@@ -74,8 +103,15 @@ def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly)
     poly = secrets.token_urlsafe(24) if with_poly else ""
     if with_poly:
         os.environ["POLY_API_KEY"] = poly
+    model_key = secrets.token_urlsafe(24) if with_model else ""
+    model_url = "https://model.invalid/v1" if with_model else ""
+    if with_model:
+        os.environ.update(ORKESTRA_MODEL_KEY=model_key, ORKESTRA_MODEL_URL=model_url)
     keys = deploy.runtime_keys()
-    assert set(keys) == {"DEMO_PASSWORD", "FEATHERLESS_API_KEY", "FIRECRAWL_API_KEY", "FAL_KEY", "POLY_API_KEY"}
+    assert set(keys) == {"DEMO_PASSWORD", "ORKESTRA_MODEL_KEY", "ORKESTRA_MODEL_URL",
+                         "FIRECRAWL_API_KEY", "FAL_KEY", "POLY_API_KEY"}
+    assert (keys["ORKESTRA_MODEL_KEY"], keys["ORKESTRA_MODEL_URL"]) == (model_key, model_url)
+    assert not set(keys).intersection(os.environ)
     assert keys["POLY_API_KEY"] == poly
     assert "POLY_API_KEY" not in os.environ
     assert not keys["FIRECRAWL_API_KEY"] and not keys["FAL_KEY"]
@@ -96,7 +132,8 @@ def test_publish_only_uses_fresh_desk_metadata(environment, existing, with_poly)
         if "authorization" not in request.headers:
             return httpx.Response(401)
         assert request.headers["authorization"] == "Bearer " + keys["DEMO_PASSWORD"]
-        return httpx.Response(200, json={"desk": desk, "model": "live", "db": "starting"})
+        return httpx.Response(200, json={"desk": desk, "model": "live" if with_model else "scripted",
+                                         "db": "starting"})
 
     client = httpx.Client
 

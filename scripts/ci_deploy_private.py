@@ -3,6 +3,7 @@ from importlib import import_module
 import os
 from pathlib import Path
 import re
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -15,8 +16,9 @@ SERVICES = (
     ("deploy.modal_app", "orkestra_app", "orkestra"),
 )
 SECRET = "orkestra-keys"
-OPTIONAL_KEYS = ("FIRECRAWL_API_KEY", "FAL_KEY", "POLY_API_KEY")
-RUNTIME_KEYS = ("DEMO_PASSWORD", "FEATHERLESS_API_KEY", *OPTIONAL_KEYS)
+MODEL_SETTINGS = ("ORKESTRA_MODEL_KEY", "ORKESTRA_MODEL_URL")
+OPTIONAL_KEYS = (*MODEL_SETTINGS, "FIRECRAWL_API_KEY", "FAL_KEY", "POLY_API_KEY")
+RUNTIME_KEYS = ("DEMO_PASSWORD", *OPTIONAL_KEYS)
 
 
 def runtime_keys():
@@ -28,6 +30,17 @@ def runtime_keys():
             raise SystemExit(f"Missing or invalid private-demo secret {name}")
     if not 20 <= len(os.environ["DEMO_PASSWORD"]) <= 128:
         raise SystemExit("Invalid DEMO_PASSWORD length")
+    url = os.getenv("ORKESTRA_MODEL_URL", "")
+    if bool(os.getenv("ORKESTRA_MODEL_KEY")) != bool(url):
+        raise SystemExit("Configure ORKESTRA_MODEL_KEY and ORKESTRA_MODEL_URL together or leave both unset")
+    if url:
+        try:
+            endpoint = urlsplit(url)
+            if (endpoint.scheme != "https" or not endpoint.hostname or endpoint.port == 0
+                    or endpoint.username is not None or any(char in url for char in "?#\\")):
+                raise ValueError
+        except ValueError:
+            raise SystemExit("ORKESTRA_MODEL_URL must be an HTTPS base URL without credentials, query or fragment") from None
     # Keep provider keys out of the environment when importing deployment code.
     # Explicit blanks also clear stale optional values when updating a named secret.
     return {name: os.environ.pop(name, "") for name in RUNTIME_KEYS}
@@ -43,7 +56,7 @@ def modal_origin(url, label, workspace):
     return url.rstrip("/"), match[1]
 
 
-def check_access(client, label, password):
+def check_access(client, label, password, *, expected_model="scripted"):
     path = "/api/status" if label == "orkestra" else "/"
     if client.get(path).status_code != 401:
         raise SystemExit(f"{label} did not reject anonymous access")
@@ -57,7 +70,7 @@ def check_access(client, label, password):
         raise SystemExit(f"{label} failed its authenticated read")
     if label == "orkestra":
         status = response.json()
-        if (status.get("desk") != os.environ["DESK_URL"] or status.get("model") != "live"
+        if (status.get("desk") != os.environ["DESK_URL"] or status.get("model") != expected_model
                 or status.get("db") not in {"starting", "ready"}):
             raise SystemExit("Unexpected app configuration or database state")
 
@@ -77,7 +90,8 @@ def publish(modal, keys):
         url = getattr(service, function).get_web_url()
         origin, workspace = modal_origin(url, label, workspace)
         with httpx.Client(base_url=origin, timeout=120, trust_env=False, follow_redirects=False) as client:
-            check_access(client, label, keys["DEMO_PASSWORD"])
+            mode = "live" if keys["ORKESTRA_MODEL_KEY"] else "scripted"
+            check_access(client, label, keys["DEMO_PASSWORD"], expected_model=mode)
         if label == DESK:
             os.environ["DESK_URL"] = origin
         print(f"Verified private access for {label}", flush=True)

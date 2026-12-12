@@ -7,16 +7,17 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from .ci_deploy_private import SERVICES, check_access
+from .ci_deploy_private import MODEL_SETTINGS, SERVICES, check_access
 
 
 def main():
     if not Path("backend/demo_auth.py").is_file():
         raise SystemExit("Private demo authentication is missing")
     password = secrets.token_urlsafe(32)
+    for name in MODEL_SETTINGS:
+        os.environ.pop(name, None)
     os.environ.update(ORKESTRA_PRIVATE="1", ORKESTRA_PREVIEW="0", DEMO_PASSWORD=password,
-                      DESK_URL="https://offline--harbourline-payments.modal.run",
-                      FEATHERLESS_API_KEY=secrets.token_urlsafe(32))
+                      DESK_URL="https://offline--harbourline-payments.modal.run")
     for module, function, label in SERVICES:
         service = import_module(module)
         # Prevent the graph warm-up thread when importing backend.server.
