@@ -30,3 +30,26 @@ html[data-preview="1"] :is(#recBtn, #savedBtn, .rulelink) { display:none }
 #regulationResults { margin-top:12px }
 .regulations .regulationCopy { color:var(--soft) }
 .regulations .regulationCopy a { font-weight:600 }
+
+#learnedBody { overflow-wrap:anywhere }
+.stepTools,.stepHead,.stepHead label { display:flex; align-items:center; gap:8px }
+.stepTools { flex-wrap:wrap; justify-content:space-between; margin-bottom:12px; font-size:14px; font-weight:500 }
+.stepTools button { padding:7px 14px }
+#stepList { grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr)); gap:14px }
+#stepList li.stepCard { padding:10px 12px 12px; background:white; border-color:#d7dce4; min-width:0 }
+#stepList li.stepCard::before { content:none }
+#stepList li.stepCard:focus-within { border-color:var(--play) }
+#stepList li.excluded { background:var(--canvas); border-style:dashed }
+.excluded .stepHead label::after { content:"Excluded"; font-weight:400; color:var(--soft) }
+.stepHead { font-size:14px; font-weight:550; margin-bottom:8px; min-height:32px; gap:4px }
+.stepHead label { margin-right:auto; min-height:34px; cursor:pointer; flex-wrap:wrap }
+.stepHead input { width:18px; height:18px; margin:0; accent-color:var(--play) }
+.stepHead button { padding:0; width:34px; height:34px; font-size:18px; line-height:1 }
+.stepCard textarea,.stepCard p { display:block; margin:0; width:100%; font:inherit; letter-spacing:inherit; color:inherit; white-space:pre-wrap }
+.stepCard textarea { border:1px solid var(--line); background:var(--paper); border-radius:8px; padding:9px; resize:vertical; field-sizing:content; min-height:5.6em; scroll-margin-block:160px }
+.stepCard textarea:focus { outline:2px solid var(--play); background:white }
+@media(max-width:540px){
+  .stepCard textarea { font-size:16px }
+  .stepHead button,.stepHead label { min-height:40px }
+  .stepHead button { width:40px }
+}

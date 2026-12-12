@@ -165,14 +165,14 @@ def test_recording_review(browser):
         step = f"Check {colour} inventory"
         route.fulfill(json={"ok": True, "learned": {"steps": [step], "job": "Review inventory", "origin": "recording"}})
         page.wait_for_selector("#stepList li")
-        assert page.inner_text("#stepList li") == step
+        assert page.input_value("#stepList textarea") == step
         assert page.evaluate("revoked.length") == index+1
         if not index:
             page.click("#againBtn")
-    page.locator("#stepList li").fill("Check stock levels")
+    page.locator("#stepList textarea").fill("Check stock levels")
     page.click("#okBtn")
     page.wait_for_selector(".banner.yes")
-    assert page.inner_text("#stepList li") == "Check stock levels"
+    assert page.inner_text("#stepList li p") == "Check stock levels"
     assert requests == ["/api/recording"]*4 + ["/api/confirm-steps"]
     assert "Your screen recording" in page.inner_text(".stepOrigin")
     assert "Edited by you" in page.inner_text("#editSummary")

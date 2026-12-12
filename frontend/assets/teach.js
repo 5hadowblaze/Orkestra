@@ -1,10 +1,11 @@
 /* A capture or upload stays local until Analyse. Only the sample button loads saved steps. */
-let clip=null;
+let clip=null,walkthroughRevision=0;
 function note(html,warn){
   $("teachNote").innerHTML=html?`<div class="note${warn?" warn":""}">${html}</div>`:"";
 }
 
-function beginClip(){
+function clearWalkthrough(){
+  walkthroughRevision++;
   // Don't let navigation revive the last walkthrough while this one is being reviewed.
   for(const page of ["learned","check","work"]){
     reached.delete(page);
@@ -15,8 +16,12 @@ function beginClip(){
   window.jobName="";
   $("crumb").textContent="Show the job";
   $("learnedBody").replaceChildren();
-  $("captureSetup").hidden=true;
   renderMode(configuredMode);
+}
+
+function beginClip(){
+  clearWalkthrough();
+  $("captureSetup").hidden=true;
   note("");
   clip={tracks:[],chunks:[],cancel:new AbortController()};
   return clip;
@@ -212,7 +217,8 @@ async function sampleFrames(video,c){
   const duration=Math.min(c.duration,600),count=Math.min(150,Math.ceil(duration*1.5));
   let last="",frames=[];
   for(let i=0;i<count;i++){
-    await seek(video,(i+.5)*duration/count,c.cancel.signal);
+    const timestamp_ms=Math.floor((i+.5)*duration*1000/count);
+    await seek(video,timestamp_ms/1000,c.cancel.signal);
     if(clip!==c)throw Error();
     thumb.drawImage(video,0,0,32,18);
     const pixels=thumb.getImageData(0,0,32,18).data;
@@ -223,7 +229,7 @@ async function sampleFrames(video,c){
     if(signature!==last){
       last=signature;
       ctx.drawImage(video,0,0,canvas.width,canvas.height);
-      frames.push(canvas.toDataURL("image/jpeg",.7));
+      frames.push({jpeg:canvas.toDataURL("image/jpeg",.7),timestamp_ms});
     }
   }
   if(!frames.length)throw Error();
@@ -263,13 +269,15 @@ $("analyseClip").onclick=async()=>{
   player.pause();
   note("Reading your clip…");
   try{
-    const frames=await readFrames(c);
+    const samples=await readFrames(c);
+    const frames=samples.map(frame=>frame.jpeg);
+    const frame_timestamps_ms=samples.map(frame=>frame.timestamp_ms);
     if(clip!==c)return;
     let audio="";
     if(c.mic||!c.recorder)audio=await c.video.arrayBuffer().then(wavFrom).catch(()=>"");
     if(clip!==c)return;
     note(`Analysing ${frames.length} screens${audio?" with audio":" without audio"}…`);
-    await loadWalkthrough({frames,audio,narration:"",origin:c.recorder?"recording":"upload"},c);
+    await loadWalkthrough({frames,frame_timestamps_ms,audio,narration:"",origin:c.recorder?"recording":"upload"},c);
   }catch{
     if(clip===c)note("Could not read this clip. Try again or record a new walkthrough.",true);
   }finally{
@@ -277,15 +285,21 @@ $("analyseClip").onclick=async()=>{
   }
 };
 
-window.sample=()=>{if(!clip)return loadWalkthrough()};
+window.sample=()=>{
+  if(clip||$("sampleBtn").disabled)return;
+  clearWalkthrough();
+  $("sampleBtn").disabled=true;
+  return loadWalkthrough().finally(()=>{$("sampleBtn").disabled=false});
+};
 
 async function loadWalkthrough(recording,owner){
+  const revision=walkthroughRevision;
   $("teachActions").style.display="none";
   if(!recording)note("Loading the sample walkthrough…");
   const retry=recording?"The recording could not be sent.":"The sample could not be loaded.";
   if(recording)globalThis.activityView?.navigate("analysis");
   const r=await post(recording?"/api/recording":"/api/saved-recording",recording).catch(()=>null);
-  if(owner&&owner!==clip)return;
+  if(revision!==walkthroughRevision||owner&&owner!==clip)return;
   if(recording)globalThis.activityView?.stop();
   $("teachActions").style.display="flex";
   if(!r?.ok)return note(esc(r?.error||retry+" Check the connection and try again."),true);
@@ -317,7 +331,7 @@ function approvedActions(walkthrough,sample){
       <label><input type="checkbox" id="useClaimsDemo"> Use the fixed Harbourline claims demo for this walkthrough</label>
       <button id="runBtn" disabled>Test with Harbourline</button>
     </div>`;
-  $("teachAnother").onclick=()=>go("teach");
+  $("teachAnother").onclick=teachAgain;
   const choice=$("useClaimsDemo"),runButton=$("runBtn");
   choice.onchange=()=>{
     runButton.disabled=!choice.checked;
@@ -336,7 +350,6 @@ function show(l,origin){
   note("");
   const sample=origin==="sample";
   const label=sample?"Built-in Harbourline claims sample":origin==="upload"?"Your uploaded video":"Your screen recording";
-  const originals=[...l.steps];
   $("learnedBody").classList?.toggle("reviewOnly",!sample);
   renderMode(!sample && l.watched_by ? "recording" : configuredMode);
   const never=l.visible_but_never_opened||[];
@@ -344,7 +357,8 @@ function show(l,origin){
   $("crumb").textContent=window.jobName;
   $("learnedBody").innerHTML=`<p class="stepOrigin">${label} · ${sample?"Prewritten steps and narration":"Steps inferred from this clip"}</p>
     <h2>${esc(window.jobName)}</h2>
-    <ol class="steps" id="stepList">${originals.map(s=>`<li contenteditable="plaintext-only" spellcheck="false">${esc(s)}</li>`).join("")}</ol>`
+    <div class="stepTools"><span id="stepCount" role="status"></span><button id="addStep">+ Add step</button></div>
+    <ol class="steps" id="stepList"></ol>`
     +(l.transcribed_by && l.narration ? `<details class="transcript"><summary>Transcript · ${esc(l.transcribed_by)}</summary><p>${esc(l.narration)}</p></details>` : "")
     +((l.rules_said||[]).length?`<div class="rule"><b>${sample?"Rules from the sample narration":"Rules from your narration"}</b>${l.rules_said.map(x=>`<p>${esc(x)}</p>`).join("")}</div>`:"")
     +(never.length?`<p class="sublabel">On screen, but you never opened</p><div class="chips">${never.map(x=>`<span>${esc(x)}</span>`).join("")}</div>`:"")
@@ -359,37 +373,99 @@ function show(l,origin){
        </div>
        <div id="regulationResults" role="status"></div>
      </details>
-     <div class="actions" id="learnedActions"><button class="primary" id="okBtn">Yes, these steps are right</button><button id="againBtn">${preview?"Back to sample":"Record again"}</button></div><div id="runNote" role="alert"></div>`;
+     <div class="actions" id="learnedActions"><button class="primary" id="okBtn">Approve selected steps</button><button id="againBtn">${preview?"Back to sample":"Record again"}</button></div><div id="runNote" role="alert"></div>`;
   setupRegulations(l.walkthrough_id);
-  $("againBtn").onclick=()=>go("teach");
-  const rows=[...document.querySelectorAll("#stepList li")];
-  const edits=()=>{
-    const changes=rows.flatMap((row,i)=>row.textContent.trim()===originals[i]?[]:[i+1]);
-    const label=changes.length===1?"step":"steps";
-    $("editSummary").textContent=changes.length?"Edited by you · "+label+" "+changes.join(", "):"";
+  $("againBtn").onclick=teachAgain;
+  reviewSteps(l,sample);
+  go("learned");
+}
+
+function teachAgain(){
+  clearWalkthrough();
+  go("teach");
+}
+
+function reviewSteps(l,sample){
+  const list=$("stepList"),approve=$("okBtn"),add=$("addStep");
+  // Keep each original index attached to its own card, even for identical actions.
+  let cards=l.steps.map((text,index)=>({text,index,included:true}));
+  let saving=false,confirmed=false;
+  const selected=()=>cards.filter(card=>card.included);
+  const valid=card=>/[\p{L}\p{N}]/u.test(card.text);
+  function update(){
+    const picked=selected();
+    const invalid=picked.some(card=>!valid(card));
+    approve.disabled=saving||!picked.length||invalid;
+    $("stepCount").textContent=confirmed?`${cards.length} approved`:
+      `${picked.length} of ${cards.length} selected`+(!picked.length?" · Select at least one step.":invalid?" · Enter text for each selected step.":"");
+    const changes=cards.flatMap((card,i)=>card.included&&card.text.trim()!==l.steps[card.index]?[i+1]:[]);
+    $("editSummary").textContent=changes.length?"Edited by you · "+(changes.length===1?"step ":"steps ")+changes.join(", "):"";
+  }
+
+  function move(i,delta){
+    const target=i+delta;
+    [cards[i],cards[target]]=[cards[target],cards[i]];
+    render();
+    const button=$((delta<0?"earlier":"later")+target);
+    (button.disabled?$("stepText"+target):button).focus();
+  }
+
+  function render(){
+    list.innerHTML=cards.map((card,i)=>`
+      <li class="stepCard${card.included?"":" excluded"}">
+        <div class="stepHead">
+          ${confirmed?`Step ${i+1}`:`<label><input type="checkbox" id="include${i}" ${card.included?"checked":""} aria-label="Include step ${i+1}">Step ${i+1}</label>
+          <button id="earlier${i}" aria-label="Move step ${i+1} earlier" title="Move earlier" ${i===0?"disabled":""}>↑</button>
+          <button id="later${i}" aria-label="Move step ${i+1} later" title="Move later" ${i===cards.length-1?"disabled":""}>↓</button>`}
+        </div>
+        ${confirmed?`<p>${esc(card.text)}</p>`:`<textarea id="stepText${i}" aria-label="Step ${i+1} description" rows="3" placeholder="Describe this step"></textarea>`}
+      </li>`).join("");
+    if(!confirmed)cards.forEach((card,i)=>{
+      const field=$("stepText"+i),box=$("include"+i);
+      field.value=card.text;
+      field.oninput=()=>{card.text=field.value;update()};
+      box.onchange=()=>{
+        card.included=box.checked;
+        box.closest("li").classList.toggle("excluded",!card.included);
+        update();
+      };
+      $("earlier"+i).onclick=()=>move(i,-1);
+      $("later"+i).onclick=()=>move(i,1);
+    });
+    update();
+  }
+
+  add.onclick=()=>{
+    cards.push({text:"",index:null,included:true});
+    render();
+    $("stepText"+(cards.length-1)).focus();
   };
-  rows.forEach(row=>row.oninput=edits);
-  $("okBtn").onclick=async()=>{
-    if(learned!==l)return;
-    const steps=rows.map(li=>li.textContent.trim()).filter(Boolean);
-    const warn=message=>{$("runNote").innerHTML=`<div class="note warn">${esc(message)}</div>`};
+  approve.onclick=async()=>{
+    if(saving||confirmed||learned!==l)return;
+    const picked=selected();
+    if(!picked.length||!picked.every(valid))return;
+    const steps=picked.map(card=>card.text.trim());
+    const step_indices=picked.map(card=>card.index);
     $("runNote").innerHTML="";
-    if(!steps.length)return warn("Enter at least one step before approving.");
-    $("okBtn").disabled=$("againBtn").disabled=true;
-    rows.forEach(li=>li.contentEditable="false");
-    const r=await post("/api/confirm-steps",{steps,learned}).catch(()=>null);
+    saving=approve.disabled=$("againBtn").disabled=add.disabled=list.inert=true;
+    const r=await post("/api/confirm-steps",{steps,step_indices,learned:{walkthrough_id:l.walkthrough_id}}).catch(()=>null);
     if(learned!==l)return;
-    if(!r?.ok||!Array.isArray(r.steps)||!r.steps.length){
-      $("okBtn").disabled=$("againBtn").disabled=false;
-      rows.forEach(li=>li.contentEditable="true");
-      return warn(r?.error||"Could not confirm the steps. Check your connection and try again.");
+    saving=$("againBtn").disabled=add.disabled=list.inert=false;
+    if(!r?.ok||!Array.isArray(r.steps)||r.steps.length!==steps.length||steps.some((text,i)=>text!==r.steps[i])){
+      update();
+      $("runNote").innerHTML=`<div class="note warn">${esc(r?.error||"Could not confirm the steps. Check your connection and try again.")}</div>`;
+      return;
     }
-    edits();
-    learned.steps=r.steps;
-    $("stepList").innerHTML=r.steps.map(step=>`<li>${esc(step)}</li>`).join("");
+    confirmed=add.hidden=true;
+    cards=picked;
+    cards.forEach((card,i)=>card.text=steps[i]);
+    render();
+    l.steps=steps;
+    delete l.step_details;
     approvedActions(l,sample);
   };
-  go("learned")}
+  render();
+}
 
 // The API checks the complete provision against the official page. A second
 // site can only be linked as a copy of that exact passage, never as authority.
@@ -492,6 +568,6 @@ if (preview) {
   document.querySelector("#p-teach .lede").textContent = "Follow a fictional claims clerk through the payment queue. You can edit the steps before you approve them.";
   document.querySelector("#p-teach .steps").hidden = true;
   for(const id of ["recBtn","recordMic","upFile","savedBtn","analyseClip"])$(id).disabled=true;
-  document.querySelector("#p-learned .lede").textContent = "These are saved sample steps. Edit them before you approve the walkthrough.";
+  document.querySelector("#p-learned .lede").textContent = "Edit or reorder the sample steps. Uncheck any you want to leave out.";
   $("upHint").textContent = "This preview uses saved steps and simulated events. Recording, upload, live analysis and browser control are disabled.";
 }
