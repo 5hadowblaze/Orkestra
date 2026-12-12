@@ -11,6 +11,12 @@ ORIGIN = "https://offline.invalid"
 
 INSTRUMENT = """
 window.notes = [];
+window.fades = [];
+const ramp = AudioParam.prototype.linearRampToValueAtTime;
+AudioParam.prototype.linearRampToValueAtTime = function(value, time) {
+  if (value === 0) fades.push(time);
+  return ramp.call(this, value, time);
+};
 const make = AudioContext.prototype.createOscillator;
 AudioContext.prototype.createOscillator = function() {
   const osc = make.call(this);
@@ -104,6 +110,7 @@ def test_pickup_and_explicit_choice(desk, choice):
     pw.expect(page.locator("#clarificationToast")).to_contain_text(question)
     page.get_by_role("button", name="Pick up").press("Enter")
     page.wait_for_function("notes.every(n=>n.finished)")
+    assert page.evaluate("fades.length") == 1
     assert page.evaluate("spoken") == [question]
     pw.expect(card.locator("p")).to_have_text(question)
     assert not posts

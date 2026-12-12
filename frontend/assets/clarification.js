@@ -2,7 +2,7 @@
 window.OrkestraClarification = (() => {
   const muteKey = "orkestra.muted";
   const seenKey = "orkestra.lastClarification";
-  let audio, speech, active, seen, muted = false;
+  let audio, output, speech, active, seen, muted = false;
   const tones = new Set();
   try { muted = localStorage.getItem(muteKey) === "true"; } catch {}
 
@@ -21,8 +21,15 @@ window.OrkestraClarification = (() => {
   }
 
   function quiet() {
-    for (const tone of tones) tone.stop();
-    tones.clear();
+    if (output) {
+      // Fade the whole cue before stopping its oscillators to avoid a mid-wave click.
+      const now = audio.currentTime, end = now + .010;
+      output.gain.setValueAtTime(1, now);
+      output.gain.linearRampToValueAtTime(0, end);
+      for (const tone of tones) tone.stop(end);
+      tones.clear();
+      output = null;
+    }
     if (speech) {
       speech = null;
       speechSynthesis.cancel();
@@ -31,6 +38,8 @@ window.OrkestraClarification = (() => {
   function ring() {
     if (muted || audio?.state !== "running") return;
     const start = audio.currentTime;
+    output = audio.createGain();
+    output.connect(audio.destination);
     function note(offset, hz, duration, volume) {
       const tone = audio.createOscillator(), gain = audio.createGain();
       const t = start + offset;
@@ -38,7 +47,7 @@ window.OrkestraClarification = (() => {
       gain.gain.setValueAtTime(0, t);
       gain.gain.linearRampToValueAtTime(volume, t + .018);
       gain.gain.exponentialRampToValueAtTime(.0001, t + duration);
-      tone.connect(gain).connect(audio.destination);
+      tone.connect(gain).connect(output);
       tones.add(tone);
       tone.onended = () => tones.delete(tone);
       tone.start(t);
