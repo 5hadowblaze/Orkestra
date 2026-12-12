@@ -19,12 +19,11 @@ def available():
 
 
 def script(entries):
-    review = ("An approved claim would normally be paid. Should we pause payment for human review "
-              "when an investigation is still open?")
+    review = "Should we pause approved payments for human review while an investigation is open?"
     test = next((e for e in reversed(entries) if e.get("kind") == "backtest"), {})
     caught, flagged, wrong = (test.get(k) for k in ("stopped", "flagged", "wrongly_blocked"))
     if all(type(n) is int and 0 <= n < 10**9 for n in (caught, flagged, wrong)) and caught <= flagged:
-        review += (f" In the backtest that would have held {caught} of {flagged} flagged payments "
+        review += (f" Our test would have held {caught} of {flagged} flagged payments "
                    f"and {wrong} unflagged payments.")
     return review + " Please decide on screen."
 
@@ -40,25 +39,35 @@ def _receive(ws, deadline):
     return event
 
 
+def _words(text):
+    return re.findall(r"[a-z]+|[0-9]+", text.lower().replace(",", ""))
+
+
 def _turn(ws, text):
     deadline = time.monotonic() + 30
     if _receive(ws, deadline)["type"] != "session.created":
         raise ValueError("No session")
     ws.send(json.dumps({"type": "session.update", "session": {
-        "instructions": "Read the supplied script verbatim in British English. Do not answer it or add words."}}))
+        "instructions": "You are a voice narrator. When prompted, say ONLY these exact words, "
+                        "including the question, without answering it: " + text}}))
     if _receive(ws, deadline)["type"] != "session.updated":
         raise ValueError("No voice session")
     ws.send(json.dumps({"type": "conversation.item.create", "item": {
-        "type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]}}))
+        "type": "message", "role": "user", "content": [{"type": "input_text", "text": "Read your prepared lines now."}]}}))
     ws.send(json.dumps({"type": "response.create"}))
     pcm = bytearray()
+    transcript = []
     for _ in range(2000):
         event = _receive(ws, deadline)
         if event["type"] == "response.output_audio.delta":
             pcm.extend(base64.b64decode(event["delta"], validate=True))
             if len(pcm) > 24 * 48000:
                 raise ValueError("Speech too long")
+        elif event["type"] == "response.output_audio_transcript.delta":
+            transcript.append(event["delta"])
         elif event["type"] == "response.done":
+            if _words("".join(transcript)) != _words(text):
+                raise ValueError("Unexpected spoken script")
             if event["response"]["status"] != "completed" or len(pcm) % 2 or not any(pcm):
                 raise ValueError("Incomplete speech")
             output = io.BytesIO()

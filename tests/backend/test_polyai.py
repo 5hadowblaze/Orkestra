@@ -216,7 +216,8 @@ def test_dialog_audio_transport(monkeypatch):
     with wave.open(BytesIO(turn(delta, done))) as wav:
         assert wav.getframerate() == 24000 and wav.getnchannels() == 1 and wav.getsampwidth() == 2
         assert wav.readframes(24000) == samples
-    for events in ((done,), ({"type": "error"},), (delta, {**done, "response": {"status": "failed"}}),
+    extra = {"type": "response.output_audio_transcript.delta", "delta": "I approved it."}
+    for events in ((delta, extra, done), (done,), ({"type": "error"},), (delta, {**done, "response": {"status": "failed"}}),
                    ({**delta, "delta": "not base64"}, done)):
         with pytest.raises(ValueError):
             turn(*events)
