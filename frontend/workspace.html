@@ -1,11 +1,12 @@
     <section class="page" id="p-agents">
       <h1 class="t">Agents</h1>
-      <p class="lede">These roles are fixed for the claims demo. Events show activity. Logos show possible integrations.</p>
+      <p class="lede">Recent requests and local operations for this walkthrough. Board messages are counted separately.</p>
       <div class="ws-stats" id="agentStats"></div>
-      <div class="note" id="agentNote" hidden></div>
+      <div class="note" id="agentPreview" hidden>Preview. Events are simulated. No live agent services are called.</div>
+      <div class="note" id="agentNote" role="status">Loading activity…</div>
       <div class="panel ws-panel">
-        <table class="ws-table" id="agentTable">
-          <thead><tr><th>Agent</th><th>Integration</th><th>State</th><th>Latest activity</th><th class="num">Messages</th></tr></thead>
+        <table class="ws-table" id="agentTable" hidden>
+          <thead><tr><th>Agent and task</th><th>State</th><th>Service</th><th class="num">Attempt</th><th class="num">Duration</th></tr></thead>
           <tbody id="agentRows"></tbody>
         </table>
       </div>
