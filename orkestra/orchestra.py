@@ -272,12 +272,13 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
     rule = to_rule(top, record, date, rep.control)
     say("fixer", "rule", f"Hold the {plain(record)} when {top.spoken()}.", code=rule.code)
     duel = {"rounds": 0, "attacks": 0, "attacker_wins": 0, "repairs": 0}
+    duel_verified = False
     if top.clean and attack.supported(top):
-        tried_cases, calm = [], 0
-        while calm < 1 and duel["rounds"] < 3:
+        tried_cases, failures = [], []
+        while duel["rounds"] < 3:
             duel["rounds"] += 1
             say("conductor", "decision", f"Duel round {duel['rounds']}: {SEATS} attackers design cases to beat the rule.")
-            jobs = {i: pool.submit(model.ask, "attacker", attack.ROLE,
+            jobs = {i: pool.submit(model.ask, "attacker", attack.role(top),
                                    {"round": duel["rounds"], "seat": i, "rule": f"Hold the {plain(record)} when {top.spoken()}",
                                     "tried_so_far": tried_cases[-20:]}) for i in range(SEATS)}
             wait(list(jobs.values()), timeout=ROUND_SECONDS + 2)
@@ -287,7 +288,7 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
                     say(f"attacker {i + 1}", "late", "Too slow: no attack this round.")
                     continue
                 try:
-                    mine = attack.clean_cases(fut.result())
+                    mine = attack.clean_cases(fut.result(), top)
                 except Exception as exc:  # noqa: BLE001
                     say(f"attacker {i + 1}", "rejected", f"Attack rejected: {exc}")
                     continue
@@ -306,23 +307,27 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
                 wins += bool(won)
                 show = won[0] if won else mine[0]
                 verdict = ("the rule let it through" if show["should_hold"] else "the rule held a good record") if won else "the rule got every case right"
+                expected = {"should_hold": show["should_hold"]} if isinstance(show.get("should_hold"), bool) else {}
                 say(f"attacker {i + 1}", "attack", f"{show['story'] or 'case'}: {verdict} ({len(mine)} case(s) planted on a safe copy)",
-                    won=bool(won), cases=len(mine), story=show["story"])
+                    won=bool(won), cases=len(mine), story=show["story"], **expected)
             duel["attacks"] += len(judged)
-            duel["attacker_wins"] += wins
+            # Each new repair needs fresh evidence for every earlier counterexample.
+            failures.extend((seat, c["linked"]) for seat, c in zip(owner, judged) if c["won"])
+            passed = [c["linked"] for c in judged if not c["won"]]
+            unresolved = {seat for seat, linked in failures if linked not in passed}
+            duel["attacker_wins"] = len(unresolved)
             tried_cases += [{"story": c["story"], "linked": c["linked"], "beat_the_rule": c["won"]} for c in judged]
             say("conductor", "decision", f"Duel round {duel['rounds']}: {wins} of {SEATS} attackers beat the rule.")
             if not wins:
-                calm += 1
-                continue
-            calm = 0
+                duel_verified = len(set(owner)) == SEATS and len(judged) == len(cases) and not unresolved
+                break
             beaten = [{"story": c["story"], "linked": c["linked"], "rule_held_it": c["held"], "should_hold": c["should_hold"]}
                       for c in judged if c["won"]][:6]
             pick, fixed = {}, None
             for _ in range(2):          # the fixer gets a second try if its first answer cannot be used
                 try:
                     pick = model.ask("fixer", attack.REPAIR_ROLE, {"seat": 0, "rule": f"Hold the {plain(record)} when {top.spoken()}",
-                                                                   "beaten_by": beaten, "menu": attack.REPAIRS})
+                                                                   "beaten_by": beaten, "menu": attack.menu(top)})
                     fixed = attack.repair(rule, top, [str(x) for x in (pick.get("repairs") or [])])
                 except Exception:  # noqa: BLE001
                     fixed = None
@@ -337,8 +342,8 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
                 break
             rule = fixed
             duel["repairs"] += 1
-            duel["attacker_wins"] -= wins       # those wins were answered by the repair
-            say("fixer", "rule", f"Repaired the rule: {attack.REPAIRS['blank_end_is_open']}. {str(pick.get('why', '')).strip()}",
+            duel["attacker_wins"] = len({seat for seat, _ in failures})
+            say("fixer", "rule", f"Repaired the rule: {attack.applied(fixed)}. {str(pick.get('why', '')).strip()}",
                 code=rule.code, repaired=True)
     else:
         say("conductor", "decision", "No duel: " + ("attackers cannot yet design cases for this kind of rule."
@@ -396,11 +401,11 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
         spoken += (f" Of those {bt.wrongly_blocked} unflagged ones, {alike['same_place']} involve the same {alike['places']} "
                    f"{alike['place_kind']} records as the flagged ones. That does not prove anything about them, so a person should look.")
     question = spoken
+    clean = bool(bt.passes and duel_verified)
     if desk:
         _post(desk, "/api/question", {"job": procedure["job"], "spoken": spoken, "if_yes": rule.description,
-                                      "rule": rule.code, "clean": bool(bt.passes)})
+                                      "rule": rule.code, "clean": clean})
         say("questioner", "posted", f"Question posted to the desk at {desk}. The expert can call in to answer.")
-    clean = bt.passes and duel["attacker_wins"] == 0
     plain_q = {}
     try:
         got = pool.submit(model.ask, "questioner", ROLES["questioner"],
@@ -411,7 +416,8 @@ def run(procedure: dict, finding: str, model=None, board: Board | None = None, d
                        "if_no": str(got.get("if_no", "")).strip()[:200]}
     except Exception:  # noqa: BLE001  no plain wording: the page shows the rule's own words
         plain_q = {}
-    say("questioner", "question", question, **plain_q)
+    # Zero unresolved seats can also mean no cases were tested.
+    say("questioner", "question", question, duel_verified=duel_verified, attacker_wins=duel["attacker_wins"], **plain_q)
     say("conductor", "decision", "Waiting for the expert's answer." if clean else
         "No clean answer. Waiting for the expert, with the trade-off shown.")
     return {"status": "ready to ask" if clean else "ask, with the trade-off", "model": model.name,
