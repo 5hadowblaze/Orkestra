@@ -1,6 +1,6 @@
 """Approval, worker actions, payment decisions and audit."""
 import threading
-import time
+import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Request
@@ -155,35 +155,74 @@ def api_work_screen(body: dict):
         return {"ok": False, "error": "Answer the current run’s question before starting work."}
     if not _key():
         return {"ok": False, "error": "Configure Gemini or a custom model before running the browser agent."}
-    claim = body.get("claim") or next((c["claim"] for c in runtime.desk("/api/queue") if c["status"] == "in queue"), None)
-    if not claim:
-        return {"ok": False, "error": "Nothing is left in the queue."}
-    learned = flow["learned"] or body.get("learned") or {}
-    rid = f"s{int(time.time() * 1000)}"
-    run = screens[rid] = {"frames": [], "done": False, "claim": claim, "result": None, "error": None}
+    with run_lock:
+        if not can_work(body):
+            return {"ok": False, "error": "The run changed. Check the current queue."}
+        if any(s["parent"] == body["run"] and not s["done"] for s in screens.values()):
+            return {"ok": False, "error": "The browser is still working. Check the payment log before retrying."}
+        waiting = [c["claim"] for c in runtime.desk("/api/queue") if c["status"] == "in queue"]
+        if not waiting:
+            return {"ok": False, "error": "Nothing is left in the queue."}
+        claim = body.get("claim", waiting[0])
+        if claim not in waiting:
+            return {"ok": False, "error": "This claim is not waiting in the queue."}
+        learned = flow["learned"] or {}
+        rid = uuid.uuid4().hex
+        run = screens[rid] = {"parent": body["run"], "frames": [], "done": False, "claim": claim,
+                              "result": None, "error": None}
 
     def go():
         try:
             from orkestra import screen
             from orkestra.model import LiveModel
+            operator = "Orkestra browser agent"
+            entry = None
+
+            def submit(click):
+                # Never lock during model deliberation. Serialise the final form submission
+                # and its receipt with ordinary work and the start of a new desk run.
+                nonlocal entry
+                with run_lock:
+                    if not can_work(body):
+                        raise screen.Stopped("The run changed. Check the current queue.")
+                    try:
+                        if runtime.desk(f"/api/claim/{claim}")["status"] != "in queue":
+                            raise screen.Stopped("Another worker handled this claim. Check the payment log.")
+                        click()
+                        entry = next(e for e in runtime.desk("/api/log")
+                                     if e["claim"] == claim and e["by"] == operator)
+                    except screen.Stopped:
+                        raise
+                    except Exception:
+                        raise screen.Stopped("Could not confirm submission. Check the payment log before retrying.") from None
+
             model = LiveModel(role="WORKER")
             out = screen.run(DESK_URL, claim, learned, model,
                              lambda img, caption, kind: run["frames"].append({"img": img, "caption": caption, "kind": kind}),
                              http_credentials=runtime.desk_credentials(DESK_URL) if runtime.PRIVATE else None,
-                             finished=lambda: any(c["claim"] == claim and c["status"] != "in queue" for c in runtime.desk("/api/queue")))
-            status = next((c["status"] for c in runtime.desk("/api/queue") if c["claim"] == claim), "in queue")
-            entry = next((e for e in reversed(runtime.desk("/api/log")) if e["claim"] == claim), {}) if status != "in queue" else {}
+                             operator=operator, submit=submit, active=lambda: can_work(body))
+            if not can_work(body):
+                raise screen.Stopped("The run changed. Check the current queue.")
+            if entry is None:
+                if runtime.desk(f"/api/claim/{claim}")["status"] != "in queue":
+                    raise screen.Stopped("Another worker handled this claim. Check the payment log.")
+                run["result"] = {**out, "status": "in queue", "reason": ""}
+                return
+            status = entry["result"]
             run["result"] = {**out, "status": status, "reason": entry.get("reason", "")}
             try:        # a second agent looks at the final picture, and code compares what it read with the payment system
                 from orkestra.watcher import look
                 last = next(f["img"] for f in reversed(run["frames"]) if f["img"])
                 seen = look(last, claim)
                 run["sight"] = {**seen, "agrees": seen["outcome"] == status}
-            except Exception as exc:  # noqa: BLE001
-                run["sight"] = {"error": str(exc)[:100]}
-        except Exception as exc:  # noqa: BLE001
-            run["error"] = str(exc)[:200]
-        run["done"] = True
+            except Exception:
+                run["sight"] = {"error": "Visual check unavailable."}
+        except screen.Stopped as exc:
+            run["error"] = str(exc)
+        except Exception:
+            run["error"] = "Browser unavailable. Check the payment log before retrying."
+        finally:
+            run["done"] = True
 
     threading.Thread(target=go, daemon=True).start()
     return {"ok": True, "run": rid, "claim": claim}
@@ -192,8 +231,8 @@ def api_work_screen(body: dict):
 @router.get("/api/work/screen/{rid}")
 def api_work_screen_frames(rid: str, since: int = 0):
     run = screens.get(rid)
-    if not run:
-        return {"ok": False, "error": "No such run."}
+    if not run or not can_work({"run": run["parent"]}):
+        return {"ok": False, "error": "No such active run."}
     return {"ok": True, "frames": run["frames"][since:], "done": run["done"], "result": run["result"], "sight": run.get("sight"), "error": run["error"], "claim": run["claim"]}
 
 
