@@ -115,16 +115,14 @@
   #clarification {animation:call-in 370ms var(--glide) both;transform-origin:bottom right}
   #clarification .call-orb i {animation:voice-bar .8s ease-in-out 9 alternate}
   #clarification .call-live {animation:arrive 220ms var(--glide)}
-  #clarification .pickup svg {animation:phone-ring 2.6s .72s 3}
+  #clarification .pickup:not(.with-mic) svg {animation:phone-ring 2.6s .72s 3}
 }
 @keyframes message-in {from {opacity:0;translate:0 -30px;scale:.97}}
 @keyframes call-in {from {opacity:0;translate:0 14px;scale:.94}}
 @keyframes voice-bar {to {transform:scaleY(.42)}}
 @keyframes phone-ring {4%,12%,20% {rotate:13deg} 8%,16% {rotate:-13deg} 24% {rotate:0deg}}
-#clarification .call-opt-in, #clarification .call-transcript:not(:empty) {margin-top:12px;color:#ddd8ef;font-size:13px}
-#clarification .call-opt-in button {width:100%;margin-top:10px}
-#clarification .call-opt-in b {display:block;color:white;margin-bottom:4px}
-#clarification:has(.call-opt-in:not([hidden])) {width:min(416px,calc(100% - 24px))}
+#clarification #micNotice, #clarification .call-transcript:not(:empty) {margin-top:12px;color:#e2def1;font-size:13px;line-height:1.4}
+#clarification .call-retry {width:100%;margin-top:12px;color:#8df1bf}
 #clarification .call-live p {font-size:16px;line-height:1.4}
 #clarification .call-transcript {max-height:7em;overflow:auto;overflow-wrap:anywhere}
 @media (max-width:360px) {

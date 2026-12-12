@@ -5,25 +5,21 @@ const path = require("node:path");
 const vm = require("node:vm");
 const source = fs.readFileSync(path.join(__dirname, "../../frontend/assets/work.js"), "utf8");
 
-test("call requires confirmation, cannot repeat and never submits an answer", async () => {
+test("a phone token never adds an alternate voice provider to the clarification", async () => {
   const requests = [];
-  const box = {isConnected: true, appendChild(button) {this.button = button}};
-  let confirmed = false;
+  let offered;
+  const box = {isConnected:true, querySelector:()=>({textContent:"Hold?"}), classList:{contains:()=>true}};
   const ctx = vm.createContext({
-    setInterval() {}, $: () => box, document: {createElement: () => ({})}, run: 1, answerState: null,
-    getJSON: async () => ({run: 1, waiting: true, call_token: "current"}),
-    post: async (path, body) => {requests.push([path, body]); return {message: "Queued"}},
-    window: {confirm: () => confirmed}
+    setInterval() {}, $: () => box, run: 1, answerState: null, status(){}, S:{question:"Hold?"},
+    getJSON: async () => ({run: 1, waiting: true, question:"Hold?", call_token: "current"}),
+    post: async (path, body) => requests.push([path, body]),
+    OrkestraClarification:{show:options=>offered=options}
   });
   vm.runInContext(source, ctx);
   await ctx.offerCall(1);
-  await box.button.onclick();
-  assert.equal(requests.length, 0);
-  confirmed = true;
-  await Promise.all([box.button.onclick(), box.button.onclick()]);
-  assert.equal(requests.length, 1);
-  assert.equal(requests[0][0], "/api/question/call");
-  assert.equal(requests[0][1].consent, true);
-  assert.equal(box.textContent, "Queued");
+  assert.ok(offered.isCurrent());
+  assert.equal(offered.verifyWaiting, null);
+  assert.equal(box.textContent, "");
+  assert.deepEqual(requests, []);
   assert.equal(ctx.answerState, null);
 });

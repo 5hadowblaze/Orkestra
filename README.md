@@ -73,7 +73,7 @@ The job verifies private reads, the desk's form policy, the displayed mode and t
 
 ## Optional PolyAI question call
 
-The live decision page can request one explanatory call to a fixed team phone. The [Agents API](https://docs.poly.ai/api-reference/agents/endpoint/outbound-calls/trigger-outbound-call) must be enabled for your agent. Confirm outbound access, an assigned caller number, recipient consent and available credits with the team before enabling this. Use a workspace key with access to the chosen agent. A Model API key alone is insufficient.
+The separate phone API supports one explanatory call to a fixed team phone. The decision page never invokes this API. Its only voice provider is OpenAI. The [Agents API](https://docs.poly.ai/api-reference/agents/endpoint/outbound-calls/trigger-outbound-call) must be enabled for your agent. Confirm outbound access, an assigned caller number, recipient consent and available credits with the team before enabling this. Use a workspace key with access to the chosen agent. A Model API key alone is insufficient.
 
 | Server setting | Purpose |
 | --- | --- |
@@ -92,17 +92,19 @@ Configure the agent to read `orkestra_question` from the call metadata for `orke
 
 ### Optional OpenAI voice clarification
 
-Voice is off by default. The private HTTPS app needs a live investigation provider, a server-only `OPENAI_API_KEY` with access to `gpt-realtime-2.1` and `gpt-4o-mini-transcribe`, and `ORKESTRA_REALTIME_ENABLED=1`. Leave the flag unset to disable it. Preview, staging and scripted runs use the on-screen explanation and a local English voice when available. They never capture a spoken decision.
+Voice is off by default. The private HTTPS app needs a live investigation provider, a server-only `OPENAI_API_KEY` with access to `gpt-realtime-2.1` and `gpt-4o-mini-transcribe`, and `ORKESTRA_REALTIME_ENABLED=1`. Leave the flag unset to disable it. Preview, staging and scripted runs show a simulated text-only call. They never request microphone access for the decision.
 
 Set both as GitHub **environment secrets** in `private-demo`, then run the confirmed [main deployment](.github/workflows/deploy.yml). Only the Orkestra app receives them through `orkestra-keys`. Staging, payments, the handbook and browser assets receive neither.
 
 To disable voice, remove the flag or set it to `0` and redeploy. The [deployment script](scripts/ci_deploy_private.py) clears both app settings even if the key remains in GitHub. An invalid flag or an enabled flag with a missing or malformed key stops deployment before Modal changes. The previous deployment remains unchanged.
 
-**Pick up** explains what Orkestra checked, the risk of paying during an open investigation and any caution from the current test, then asks whether to hold those payments for human review. The browser can read this locally without opening a microphone.
+On an eligible incoming call, **Pick up · Mic** starts one OpenAI [WebRTC exchange](https://developers.openai.com/api/docs/guides/voice-webrtc?voice-api=realtime). Allow microphone access if the browser asks. **Show call** reopens the card silently. Only a deliberate pickup or eligible retry starts voice. Muted calls stay text-only.
 
-**Use microphone with OpenAI** authorises one [WebRTC exchange](https://developers.openai.com/api/docs/guides/voice-webrtc?voice-api=realtime) and lets a spoken answer apply immediately. The server selects a short script from fixed sentences. It sends no claim details, recording, walkthrough text or handbook content to the voice model. Reply audio goes directly from the browser to OpenAI and may cost credits. Use a quiet room and a single consenting presenter. After the question, you have five seconds to say only **yes** to enable the hold or **no** to leave it off.
+OpenAI reads a short server-selected script about the check, payment risk and proposed hold. No claim details, recording, walkthrough text or handbook content goes to the voice model. The microphone track stays muted through the question. When **Listening** appears, the browser sends reply audio directly to OpenAI for five seconds. Say only **yes** to enable the hold or **no** to leave it off.
 
-A verified reply applies to the current waiting question without another click. The browser announces the result after the server confirms it. If the prompt, reply or run cannot be verified, choose on screen. Starting the queue always requires a separate action. Orkestra records the decision and its source without storing reply audio or the transcript on its server. The browser closes the connection on completion, cancellation or a 30-second timeout. The server permits one attempt per question and one per minute per instance, including failures.
+A verified reply applies immediately to the current waiting question. A chime and receipt confirm the result after the server accepts it. Starting work remains separate. The app records the decision and source without storing reply audio or the transcript on its server.
+
+If the question or reply cannot be verified, choose on screen. **Retry OpenAI mic** appears only if voice remains available, for example after you denied browser permission and before the server attempted a session. Completion, cancellation and timeouts close the connection. The server permits one session attempt per question and one per minute per instance, including failures.
 
 ## Checks
 
