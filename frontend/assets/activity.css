@@ -84,7 +84,7 @@
 @media (prefers-reduced-motion:no-preference) {
   .activity [data-state="running"] .state::before { animation:pulse 1.2s ease-in-out infinite }
 }
-@media (max-width:600px) {
+@media (max-width:760px) {
   .activity { padding:12px }
   .activity .branches {
     display:grid;
@@ -94,4 +94,9 @@
   .activity .branches li { padding:8px }
   .activity .branches li::before { right:auto; border-top:0 }
   .activity .branches li:nth-child(odd):not(:last-child)::before { right:-30px; border-top:1px solid #b9c6d8 }
+  /* Keep the outcome visible above a call. Provider and timing remain in All attempts. */
+  #p-check .activity { margin:10px 0; padding:9px 12px }
+  #p-check .activity .branches { grid-template-columns:repeat(2,minmax(0,1fr)); padding-bottom:0 }
+  #p-check .activity .branches li { padding:4px 8px }
+  #p-check .activity .branches small { display:none }
 }

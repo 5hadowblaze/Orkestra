@@ -175,7 +175,9 @@ globalThis.activityView = (() => {
     if(!pending && !id)return stop();
     const scope={id,run:(checking || S?.walkthrough===learned) ? run : 0,pending};
     if(checking && S?.walkthrough!==learned)return stop();
-    const host=pending ? $("teachNote") : checking ? $("nowLine") : $("learnedActions");
+    // Keep the phone summary above the floating question and the sticky action.
+    const host=pending ? $("teachNote") : !checking ? $("learnedActions")
+      : matchMedia("(max-width:760px)").matches ? $("p-check").querySelector(".lede") : $("nowLine");
     if(!host)return stop();
     if(!pending && view?.root.parentNode===host.parentNode && target?.id===id && target.run===scope.run)return;
     stop();
