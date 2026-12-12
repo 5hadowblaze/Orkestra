@@ -45,3 +45,8 @@
 #welcome .top .links a:hover{text-decoration:underline;text-underline-offset:5px}
 .ws-built{display:flex;gap:26px;align-items:center;flex-wrap:wrap;margin-top:34px;color:var(--soft);font-size:14px}
 @media(max-width:760px){#welcome .top .links{display:none}.ws-stats .ws-host{margin-left:0}}
+
+#agentTable .ws-state.failed{background:var(--badbg,#fff1ef);color:var(--bad,#a83420)}
+#agentTable .ws-state.fallback{background:#fff5de;color:#895310}
+#agentTable :is(.failed,.fallback) .ws-state i{background:currentColor}
+@media(prefers-reduced-motion:reduce){#agentTable .ws-state.working i{animation:none}}

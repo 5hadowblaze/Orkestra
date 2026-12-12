@@ -1,50 +1,91 @@
-// Two pages beside the four steps: the agent tracker and the company's claims system.
-// Both only read. The tracker reads the orchestra's board, and the claims page reads the payment desk through
-// Orkestra's own work routes, so nothing here can start a run, answer the question or move a payment.
+// Read-only views. The activity feed reports operations and the board reports messages.
 (function(){
-  // Which company's technology each seat runs on in the live demo. Marks are simplified: see assets/logos.
-  const P={gemini:["Gemini","gemini"],turingdb:["TuringDB","turingdb"],firecrawl:["Firecrawl","firecrawl"],polyai:["PolyAI","polyai"],modal:["Modal","modal"]};
-  const seat=(key,name,role,partners,uses)=>({key,name,role,partners,uses});
-  const five=(word,role,partners,uses)=>[1,2,3,4,5].map(i=>seat(`${word} ${i}`,`${cap(word)} ${i}`,role,partners,uses));
-  const AGENTS=[
-    seat("watcher","Watcher","Uses the confirmed walkthrough",["gemini"],"Can analyse a video"),
-    seat("conductor","Conductor","Decides who works next",["gemini"],"Plans each round"),
-    seat("explorer","Explorer","Checks Harbourline payments",["turingdb"],"Queries the claims graph"),
-    seat("reader","Reader","Reads the written rules",["firecrawl"],"Fetches the handbook"),
-    ...five("detective","Guesses what went wrong before",["gemini"],"Proposes a rule"),
-    seat("code","Scoring code","Scores proposals on fictional claims",["turingdb"],"Runs the rule on history"),
-    seat("fixer","Fixer","Turns the best guess into a rule",["gemini"],"Repairs the rule"),
-    ...five("attacker","Tries to beat the rule",["gemini","turingdb"],"Plants cases on a draft copy"),
-    seat("questioner","Questioner","Asks you to decide",["polyai"],"Can ask by phone"),
-    seat("worker","Worker","Works the demo claims queue",["gemini"],"Works the claims screens"),
-  ];
-  const logo=k=>`<span class="ws-logo" title="${P[k][0]}"><img src="/assets/logos/${P[k][1]}.svg" alt="" width="22" height="22"><b>${P[k][0]}</b></span>`;
   const on=id=>{const p=$(id);return p&&p.classList.contains("on")&&$("app").classList.contains("on")};
   const money=n=>"$"+Number(n).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
   // Rewrite a block only when its content changed, so the page does not flicker on every refresh.
   const html=new Map(),put=(id,v)=>{if(html.get(id)!==v){html.set(id,v);$(id).innerHTML=v}};
   const stat=(n,label,cls)=>`<div><strong class="${cls||""}">${n}</strong><span>${label}</span></div>`;
 
+  // Only fixed activity labels and numeric fields are suitable for this view.
+  // Board prose, identifiers, errors and private input must never reach the DOM.
+  const roles=new Set(["watcher","reader","explorer","conductor","code","fixer","questioner",
+    "worker","detective","attacker","reviewer","browser","regulations","transcriber"]);
+  const services=new Set(["Firecrawl","Direct","Bundled","Gemini","Custom","TuringDB","PolyAI",
+    "fal","Whisper","Browser","Local","Playwright","Desk","Scripted","Preview"]);
+  const actions={
+    search:"Search sources",scrape:"Read source",handbook:"Read handbook",verify:"Verify passage",
+    transcribe:"Transcribe audio",vision:"Read screens",model:"Model request",propose:"Propose rule",
+    score:"Score proposal",query:"Query records",repair:"Repair rule",attack:"Test rule",
+    question:"Prepare question",call:"Request call",review:"Review",work:"Process queue",
+    browser:"Browser task",payment:"Payment check",decide:"Decide",submit:"Submit",
+    lookup:"Look up rules",regulations:"Regulations",check:"Check"
+  };
+  const states={running:"Running",succeeded:"Succeeded",failed:"Failed",skipped:"Skipped",fallback:"Fallback"};
+  function snapshot(feed){
+    if(!Number.isSafeInteger(feed?.run)||feed.run<0||!Array.isArray(feed.entries))return null;
+    const rows=new Map();
+    for(const e of feed.entries){
+      if(!Number.isSafeInteger(e?.id)||e.id<1)continue;
+      const agent=typeof e.agent==="string"&&(roles.has(e.agent)||/^(detective|attacker) [1-5]$/.test(e.agent))?cap(e.agent):"Other";
+      const action=typeof e.action==="string"&&Object.hasOwn(actions,e.action)?actions[e.action]:"Operation";
+      const provider=services.has(e.provider)?e.provider:"Other";
+      const state=typeof e.status==="string"&&Object.hasOwn(states,e.status)?e.status:"unknown";
+      const attempt=Number.isInteger(e.attempt)&&e.attempt>0&&e.attempt<=100?e.attempt:"—";
+      const duration=Number.isSafeInteger(e.duration_ms)&&e.duration_ms>=0&&state!=="running"?e.duration_ms+" ms":"—";
+      rows.set(e.id,{agent,action,provider,state,attempt,duration,fallback:e.fallback===true});
+    }
+    return {run:feed.run,rows:[...rows.values()].reverse()};
+  }
+  function render(activity,board,notice=""){
+    const rows=activity?.rows||[];
+    const count=state=>rows.filter(r=>r.state===state).length;
+    const messages=activity?.run>0&&activity.run===board?.run?board.count:"—";
+    const stats=activity?stat(rows.length-count("skipped"),"recorded attempts")+
+      stat(count("running"),"running")+stat(count("failed"),"failed")+stat(count("skipped"),"skipped")+
+      stat(messages,"board messages"):"";
+    put("agentStats",stats);
+    put("agentRows",rows.map(r=>{
+      const cls=r.state==="running"?"working":r.state==="succeeded"?"done":r.state;
+      return `<tr class="${cls}"><td><b>${r.agent}</b><small>${r.action}</small></td>
+        <td><span class="ws-state ${cls}"><i></i>${states[r.state]||"Unknown"}</span></td>
+        <td>${r.provider}${r.fallback&&r.state!=="fallback"?"<small>Fallback</small>":""}</td>
+        <td class="num">${r.attempt}</td><td class="num">${r.duration}</td></tr>`;
+    }).join(""));
+    $("agentTable").hidden=!rows.length;
+    const note=$("agentNote");
+    const message=notice||(!rows.length?"No operations reported for this walkthrough yet.":
+      activity.run>0&&messages==="—"?"Board messages unavailable for this run.":"");
+    if(note.textContent!==message)note.textContent=message;
+    note.hidden=!message;
+  }
+
+  let generation=0, pending=null;
+  function stopAgents(){
+    generation++;
+    pending?.abort();
+    pending=null;
+    render(null,null,"Loading activity…");
+  }
   async function agents(){
-    let feed={entries:[],running:false},log=[];
-    try{feed=await getJSON("/api/board?since=0")}catch{}
-    try{const l=await getJSON("/api/work/log");if(Array.isArray(l))log=l}catch{}
-    const by={};
-    for(const e of feed.entries||[]){const k=String(e.agent||"").toLowerCase();(by[k]=by[k]||{n:0}).n++;by[k].text=eventSummary(e,feed.run===run?undefined:"Confirmed walkthrough");by[k].t=e.t}
-    const worked=log.filter(e=>/orkestra/i.test(e.by||""));
-    if(worked.length)by.worker={n:worked.length,text:`Recorded ${worked.length} action${worked.length===1?"":"s"} on the demo desk.`};
-    const last=(feed.entries||[]).at(-1),active=feed.running&&last?String(last.agent).toLowerCase():"";
-    let busy=0,done=0,total=0;
-    put("agentRows",AGENTS.map(a=>{const s=by[a.key],state=a.key===active?"working":s?"done":"idle";
-      if(state==="working")busy++;if(state==="done")done++;total+=s?s.n:0;
-      return `<tr class="${state}"><td><b>${a.name}</b><small>${a.role}</small></td>
-        <td><div class="ws-logos">${a.partners.map(logo).join("")}</div><small>${a.uses}</small></td>
-        <td><span class="ws-state ${state}"><i></i>${state==="working"?"Latest event":state==="done"?"Reported":"No events"}</span></td>
-        <td class="ws-last">${s&&s.text?esc(s.text):"<span>Nothing yet</span>"}</td><td class="num">${s?s.n:0}</td></tr>`}).join(""));
-    put("agentStats",stat(AGENTS.length,"demo roles")+stat(Number(!!feed.running),"active checks",feed.running?"good":"")+stat(busy+done,"roles with activity")+stat(total,"recorded events")
-      +`<div class="ws-host"><span>Hosting option</span>${logo("modal")}</div>`);
-    const note=$("agentNote");note.hidden=!preview;
-    if(preview)note.textContent="Local preview. Events are simulated. No partner services are called.";
+    if(pending||document.hidden)return;
+    const request=pending=new AbortController(), current=generation;
+    const timeout=setTimeout(()=>request.abort(),4500);
+    async function read(path){
+      const response=await fetch(path,{cache:"no-store",signal:request.signal});
+      if(!response.ok)return null;
+      return response.json();
+    }
+    try{
+      const [operations,messages]=await Promise.allSettled([read("/api/activity"),read("/api/board?since=0")]);
+      if(current!==generation||!on("p-agents"))return;
+      const activity=snapshot(operations.value);
+      const board=messages.value;
+      const counts=Array.isArray(board?.entries)?{run:board.run,count:board.entries.length}:null;
+      render(activity,counts,activity?"":"Activity unavailable. Retrying…");
+    }finally{
+      clearTimeout(timeout);
+      if(current===generation)pending=null;
+    }
   }
 
   let tab="queue";
@@ -74,7 +115,12 @@
   document.querySelectorAll('.side a.nav[data-page="agents"],.side a.nav[data-page="claims"]').forEach(a=>a.classList.add("reached"));
   document.querySelectorAll("[data-open]").forEach(a=>a.onclick=e=>{e.preventDefault();go(a.dataset.open);scrollTo(0,0)});
   let was="";
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden)stopAgents();
+    else if(on("p-agents"))agents();
+  });
   const tick=()=>{const now=on("p-agents")?"agents":on("p-claims")?"claims":"";
+    if(was==="agents"&&now!=="agents")stopAgents();
     if(now==="agents")agents();if(now==="claims")claims();was=now};
   new MutationObserver(()=>{const now=on("p-agents")?"agents":on("p-claims")?"claims":"";if(now&&now!==was)tick()})
     .observe(document.querySelector("main"),{subtree:true,attributes:true,attributeFilter:["class"]});
