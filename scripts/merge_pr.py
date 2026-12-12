@@ -84,7 +84,7 @@ def combine(base, head):
 
 
 def read_pr(number):
-    fields = ("author,state,isDraft,isCrossRepository,baseRefName,baseRefOid,headRefName,"
+    fields = ("author,state,isDraft,isCrossRepository,baseRefName,headRefName,"
               "headRefOid,labels,latestReviews,reviewDecision")
     pr = json.loads(subprocess.check_output(["gh", "pr", "view", str(number), "--json", fields]))
     if (pr["state"] != "OPEN" or pr["isDraft"] or pr["isCrossRepository"] is not False
@@ -99,6 +99,11 @@ def read_pr(number):
     ]).strip()
     if permission not in (b"admin", b"write", b"maintain"):
         raise SystemExit("Only PRs opened by repository writers can merge automatically")
+    # A PR's baseRefOid can still point at the previous commit after a
+    # queued merge. Read the actual branch tip both before and after tests.
+    pr["baseTip"] = subprocess.check_output([
+        "gh", "api", "repos/{owner}/{repo}/git/ref/heads/staging", "--jq", ".object.sha",
+    ]).decode().strip()
     return pr
 
 
@@ -126,7 +131,7 @@ def main(publish):
     if publish:
         wait_for_checks(number)
     pr = read_pr(number)
-    base, head = pr["baseRefOid"], pr["headRefOid"]
+    base, head = pr["baseTip"], pr["headRefOid"]
     if git("rev-parse", "HEAD").decode().strip() != base:
         raise SystemExit("staging moved. Queue the PR again.")
     tree, repaired = combine(base, head)
@@ -155,7 +160,7 @@ def main(publish):
             if read_pr(number)["headRefOid"] == head:
                 break
     current = read_pr(number)
-    if (current["baseRefOid"], current["headRefOid"]) != (base, head):
+    if (current["baseTip"], current["headRefOid"]) != (base, head):
         raise SystemExit("PR or staging moved. Queue the PR again.")
     result = json.loads(subprocess.check_output([
         "gh", "api", "--method", "PUT", f"repos/{{owner}}/{{repo}}/pulls/{number}/merge",
