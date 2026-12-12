@@ -17,7 +17,8 @@ def observed(**changes):
 
 @pytest.mark.parametrize("origin", ["recording", "upload"])
 @pytest.mark.parametrize("system", ["Harbourline Mutual", "Claims payments", "Payment queue", "",
-                                    "Claims management system", "Harbourline Mutual – Claims payment portal"])
+                                    "Claims management system", "Harbourline Mutual – Claims payment portal",
+                                    "Payments and returns", "Harbourline", "Adjuster's console, work area 4"])
 def test_original_nav_pair_recognises_saved_example_only(origin, system):
     learned = observed(origin=origin, system=system)
     before = deepcopy(learned)
@@ -44,6 +45,9 @@ def test_navigation_order_whitespace_and_capitalisation_are_not_significant():
     {"origin": "sample"}, {"origin": "unknown"}, {"origin": None}, {"demo_target": None},
     {"system": "Other insurer"}, {"system": "Harbourline Mutual Payroll"},
     {"system": "Claims payments", "job": "Approve leave requests"},
+    {"system": "Payments and returns", "job": "Process payroll payments"},
+    {"system": "Harbourline", "job": "Approve paid leave claims"},
+    {"system": "Unspecified portal", "job": "Onboard suppliers"},
     {"visible_but_never_opened": PAGES[:1]}, {"visible_but_never_opened": PAGES[1:]},
     {"visible_but_never_opened": ["Payments and returns", "No special investigations"]},
     {"visible_but_never_opened": "Payments and returns, Special investigations"},
