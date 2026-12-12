@@ -22,7 +22,7 @@ globalThis.deskMotion = (() => {
 
   // Let bursts share one emphasis. A count is always the actual value.
   function highlight(element) {
-    if (element.getAnimations().length) return;
+    if (reduced.matches || element.getAnimations?.().length) return;
     play(element, [{scale:"1.09", opacity:.72}, {scale:1, opacity:1}], 210);
   }
 
@@ -58,6 +58,22 @@ globalThis.deskMotion = (() => {
       }
     });
     document.querySelectorAll("#welcome .hc").forEach(card => cards.observe(card));
+  }
+  // Optional workspace pages replace whole groups. Compare semantic values
+  // inside each group so unchanged neighbours stay still after a refresh.
+  if ("MutationObserver" in window) {
+    for (const group of document.querySelectorAll(".ws-stats, #agentRows, #claimRows")) {
+      const previous = new Map();
+      new MutationObserver(() => {
+        for (const row of group.children) {
+          const badge = row.querySelector(".ws-state, .ws-tag, strong, .ws-rule");
+          if (!badge) continue;
+          const key = row.cells ? row.cells[0].textContent : row.querySelector("span")?.textContent;
+          if (previous.has(key) && previous.get(key) !== badge.textContent) highlight(badge);
+          previous.set(key, badge.textContent);
+        }
+      }).observe(group, {childList:true});
+    }
   }
   return {enter, page, reduced, highlight};
 })();

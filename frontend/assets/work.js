@@ -115,8 +115,15 @@ async function audit(){
   const rows=$("auditRows");
   try {
     const r=await getJSON("/api/audit");
-    rows.innerHTML=r.map(x=>`<tr><td>${esc(x.when)}</td><td>${esc(x.stage)}</td><td>${esc(x.who)}</td><td style="white-space:normal">${esc(x.what)}</td></tr>`).join("");
+    const html=r.map(x=>`<tr><td>${esc(x.when)}</td><td>${esc(x.stage)}</td><td>${esc(x.who)}</td><td style="white-space:normal">${esc(x.what)}</td></tr>`).join("");
+    if(rows.rendered===html)return;
+    const start=rows.rendered ? rows.childElementCount : 0;
+    rows.innerHTML=rows.rendered=html;
+    for(let i=start;i<Math.min(start+5,rows.childElementCount);i++){
+      globalThis.deskMotion?.enter(rows.children[i],(i-start)*24,5,190);
+    }
   } catch {
+    rows.rendered=null;
     rows.innerHTML='<tr><td colspan="4">Audit unavailable. Reopen to retry.</td></tr>';
   }
 }
@@ -266,6 +273,7 @@ function renderWork(log, busy=false) {
       if(held) tr.dataset.held="1";
       else delete tr.dataset.held;
       tr.innerHTML=tr.rendered=html;
+      if(pending && !busy) globalThis.deskMotion?.enter(tr.querySelector(".heldbtns"),0,5,180);
     }
     if(body.children?.[index]!==tr){
       if(body.children?.[index]) body.insertBefore(tr,body.children[index]);

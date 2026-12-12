@@ -10,7 +10,7 @@ function desk() {
   const ctx = vm.createContext({
     $:id=>nodes[id], run:1, S:{}, esc:String, deskURL:"", answerState:null,
     setInterval(){}, appear(){}, lit(){}, status(){},
-    document:{createElement:()=>({dataset:{}})}
+    document:{createElement:()=>({dataset:{},querySelector:()=>null})}
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname,"../../frontend/assets/work.js"),"utf8"), ctx);
   ctx.copyAgent = async()=>{};

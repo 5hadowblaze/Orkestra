@@ -22,6 +22,7 @@
   #welcome .win { animation: unfold 460ms 105ms var(--glide) backwards; transform-origin: center bottom }
   #heroStage .lead { animation: settle 310ms 225ms var(--glide) backwards }
   #heroCap b { animation: arrive 210ms var(--glide) }
+  .ws-logo img, .ws-stats > div { transition: transform 180ms var(--glide) }
   #welcome .links a { transition: translate 160ms var(--glide) }
 
   #app.on > .bar, #app.on > .side, #app.on > .facts,
@@ -31,6 +32,7 @@
   #app.on > .bar { --lift: -6px }
   #app.on > .facts { animation-delay: 80ms }
   #nextBar { --lift: 12px }
+  .ws-stats strong { transform-origin: left center }
   .side .nav, .side .nav i, #stepList li, #status {
     transition: background-color 180ms, border-color 180ms, box-shadow 180ms, color 160ms;
   }
@@ -45,10 +47,13 @@
       box-shadow: 0 5px 12px rgb(31 49 78 / 12%);
     }
     #welcome .links a:hover { translate: 0 -1px }
+    .ws-logo:hover img { transform: rotate(-5deg) scale(1.06) }
+    .ws-stats > div:hover { transform: translateY(-2px) }
     .side .nav.reached:not(.on):hover { background-color: var(--playbg) }
   }
   button:enabled:active, a.btn:active { scale: .97; transition-duration: 80ms }
 
+  #clipReview:not([hidden]) > :is(h2, .actions),
   #recbar.on, #teachNote:not(:empty), #runNote:not(:empty), #learnedActions .banner,
   details[open] > :not(summary), #regulationResults:not(:empty) {
     animation: arrive 200ms var(--glide);

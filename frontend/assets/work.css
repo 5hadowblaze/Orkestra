@@ -7,5 +7,4 @@ html[data-preview="1"] :is(#screenBtn, #voiceBtn) { display:none }
   #workNote:not(:empty), #scResult:not(:empty), #screenBox:not(:empty) {
     animation:arrive 200ms var(--glide);
   }
-  #workRows .heldbtns { animation:arrive 180ms var(--glide) }
 }
