@@ -207,8 +207,8 @@ def api_work_screen(body: dict):
             actions = board["batches"][board["next_batch"]]
             try:
                 claim = replay.assigned_claim(actions, waiting)
-            except replay.Stopped as exc:
-                return {"ok": False, "error": str(exc)}
+            except replay.Stopped:
+                return {"ok": False, "error": "Check that the approved claim is waiting and its reference matches the plan."}
             if body.get("claim", claim) != claim or board.get("assigned_claim") not in (None, claim):
                 return {"ok": False, "error": "Only the approved claim can run. Check the payment log."}
             # Pin even an unnamed queue row across a timeout or lost receipt.

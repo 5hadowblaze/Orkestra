@@ -15,9 +15,10 @@ import json
 import os
 import threading
 from datetime import datetime, timezone
+from html import escape
 from pathlib import Path
 
-from fastapi import FastAPI, Form, Request
+from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 DATA = json.loads((Path(__file__).parent / "desk_data.json").read_text())
@@ -64,11 +65,19 @@ def page(title: str, nav: str, body: str, crumb: str = "") -> HTMLResponse:
     prefix = "Staging · " if "ORKESTRA_STAGING_WORKSPACE" in os.environ else ""
     link = lambda k, n, u: f'<a id="nav-{k}" class="{"on" if k == nav else ""}" href="{u}">{n}</a>'  # noqa: E731
     return HTMLResponse(
-        f"<!doctype html><meta charset=utf-8><title>{prefix}{title} · Harbourline Mutual</title><style>{CSS}</style>"
+        f"<!doctype html><meta charset=utf-8><title>{prefix}{escape(title)} · Harbourline Mutual</title><style>{CSS}</style>"
         f"<div class=top><b>Harbourline Mutual</b><span class=sys>{prefix}Claims payments</span><span class=user style='display:inline-flex;align-items:center;gap:9px'>Your account<i style='width:28px;height:28px;border-radius:7px;background:#3B5B80;color:#fff;display:inline-grid;place-items:center;font-style:normal;font-size:12px;font-weight:600'>PC</i></span></div>"
         f"<div class=shell><nav class=nav><div>Payments</div>{''.join(link(*x) for x in NAV)}<div>Other teams</div>"
         f"{link('siu', 'Special investigations', '/investigations')}</nav>"
-        f"<div class=main><div class=crumb>{crumb}</div><h1>{title}</h1>{body}</div></div>")
+        f"<div class=main><div class=crumb>{crumb}</div><h1>{escape(title)}</h1>{body}</div></div>")
+
+
+def known_claim(value: str) -> str:
+    """Only use canonical identifiers from the desk data in links and redirects."""
+    row = CLAIMS.get(value)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Unknown claim")
+    return row["claim"]
 
 
 def status_of(claim: str) -> str | None:
@@ -145,6 +154,7 @@ def decision_html(c: dict) -> str:
 
 @site.get("/claim/{claim}", response_class=HTMLResponse)
 def claim_page(claim: str, tab: str = "summary"):
+    claim = known_claim(claim)
     c, s = CLAIMS[claim], status_of(claim)
     tabs = "".join(f'<a id="tab-{k}" class="{"on" if k == tab else ""}" href="/claim/{claim}?tab={k}">{n}</a>'
                    for k, n in (("summary", "Summary"), ("decision", "Decision"), ("policy", "Policy"), ("documents", "Documents"), ("bank", "Bank account")))
@@ -167,7 +177,7 @@ def claim_page(claim: str, tab: str = "summary"):
     if s == "held":
         e = next(x for x in reversed(state["log"]) if x["claim"] == claim)
         decided = e.get("by_person")
-        panel = (f'<div class=pay><h2>Payment on hold</h2><p>{e["reason"]}.</p>'
+        panel = (f'<div class=pay><h2>Payment on hold</h2><p>{escape(e["reason"])}.</p>'
                  + ('<p>A person has decided to keep it on hold.</p>' if decided else
                     f'<form method=post action="/held" style="padding:0"><input type=hidden name=claim value="{claim}">'
                     f'<button name=decision value=keep class=alt style="margin-bottom:8px">Keep on hold</button>'
@@ -192,32 +202,38 @@ def claim_page(claim: str, tab: str = "summary"):
 
 @site.post("/pay")
 def pay_form(request: Request, claim: str = Form(...), reference: str = Form("")):
+    claim = known_claim(claim)
     pay(claim, request.headers.get("x-operator", "Payments clerk")[:40], "Bank transfer", reference)
     return RedirectResponse(f"/result/{claim}", status_code=303)
 
 
 @site.post("/held")
 def held_form(request: Request, claim: str = Form(...), decision: str = Form("keep")):
+    claim = known_claim(claim)
     api_held_decision({"claim": claim, "decision": decision, "by": request.headers.get("x-operator", "Payments clerk")[:40]})
     return RedirectResponse(f"/claim/{claim}?tab=decision", status_code=303)
 
 
 @site.post("/send-back")
 def send_back_form(request: Request, claim: str = Form(...), reason: str = Form("Other")):
+    claim = known_claim(claim)
     send_back(claim, request.headers.get("x-operator", "Payments clerk")[:40], reason)
     return RedirectResponse(f"/result/{claim}", status_code=303)
 
 
 @site.get("/result/{claim}", response_class=HTMLResponse)
 def result(claim: str):
-    e = next(x for x in reversed(state["log"]) if x["claim"] == claim)
+    claim = known_claim(claim)
+    e = next((x for x in reversed(state["log"]) if x["claim"] == claim), None)
+    if e is None:
+        raise HTTPException(status_code=404, detail="No result for this claim")
     if e["result"] == "sent back":
-        body = f'<div id="result" class="msg held"><b>Sent back to the claims team.</b> Reason: {e["reason"]}. Nothing was paid.</div>'
+        body = f'<div id="result" class="msg held"><b>Sent back to the claims team.</b> Reason: {escape(e["reason"])}. Nothing was paid.</div>'
     elif e["result"] == "held":
-        body = f'<div id="result" class="msg held"><b>Payment held.</b> {e["reason"]}. A person has been asked to decide.</div>'
+        body = f'<div id="result" class="msg held"><b>Payment held.</b> {escape(e["reason"])}. A person has been asked to decide.</div>'
     else:
         body = (f'<div id="result" class="msg ok"><b>Payment made.</b> ${e["amount"]:,.2f} sent to {e["payee"]} by bank transfer'
-                f'{", reference " + e["reference"] if e["reference"] else ""}.</div>')
+                f'{", reference " + escape(e["reference"]) if e["reference"] else ""}.</div>')
     return page(f"Claim {claim}", "queue", body + '<a id="back" href="/">Back to the payment queue</a>', f'<a href="/">Payment queue</a> / {claim}')
 
 
@@ -233,8 +249,8 @@ def investigations():
 
 @site.get("/log", response_class=HTMLResponse)
 def log_page():
-    rows = "".join(f'<tr><td>{e["at"]}</td><td><a href="/claim/{e["claim"]}?tab=decision">{e["claim"]}</a></td><td>{e["payee"]}</td><td class=amt>${e["amount"]:,.2f}</td><td>{e["by"]}</td>'
-                   f'<td><span class="tag {"sent" if e["result"] == "sent back" else e["result"]}">{e["result"]}</span></td><td>{e["reason"]}</td></tr>'
+    rows = "".join(f'<tr><td>{e["at"]}</td><td><a href="/claim/{e["claim"]}?tab=decision">{e["claim"]}</a></td><td>{e["payee"]}</td><td class=amt>${e["amount"]:,.2f}</td><td>{escape(e["by"])}</td>'
+                   f'<td><span class="tag {"sent" if e["result"] == "sent back" else e["result"]}">{e["result"]}</span></td><td>{escape(e["reason"])}</td></tr>'
                    for e in reversed(state["log"]))
     table = (f"<div class=card><table><tr><th>Time</th><th>Claim</th><th>Claimant</th><th class=amt>Amount</th><th>By</th>"
              f"<th>Result</th><th>Reason</th></tr>{rows}</table></div>") if rows else "<div class=sub>Nothing yet today.</div>"
