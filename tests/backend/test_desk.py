@@ -216,3 +216,23 @@ def test_release_preserves_the_initial_hold_in_the_audit():
     assert "SIU-" in log[0]["reason"]
     summary = client.get("/api/summary").json()
     assert (summary["paid"], summary["held"], summary["paid_under_investigation"]) == (1, 0, 0)
+
+
+@pytest.mark.parametrize("route", ["/pay", "/held", "/send-back"])
+def test_forms_require_a_known_claim_before_changing_the_desk(route):
+    response = client.post(route, data={"claim": "unknown"}, follow_redirects=False)
+    assert response.status_code == 404
+    assert "location" not in response.headers
+    assert not state["log"]
+
+
+def test_display_escapes_clerk_text_without_changing_the_receipt():
+    claim = GOOD[0]
+    assert client.get(f"/result/{claim}").status_code == 404
+    response = client.post("/pay", data={"claim": claim, "reference": "A & B"},
+                           headers={"x-operator": "J & K"}, follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/result/{claim}"
+    assert "A &amp; B" in client.get(response.headers["location"]).text
+    assert "J &amp; K" in client.get("/log").text
+    assert state["log"][-1]["reference"] == "A & B"

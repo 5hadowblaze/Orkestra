@@ -189,8 +189,8 @@ def api_run(body: dict | None = None):
                 actions = [{**action, "expected": harbourline_constraints(learned["steps"][action["index"]])}
                            for action in plan["actions"]]
                 batches = replay.batches(learned["steps"], actions)
-            except replay.Stopped as exc:
-                return {"ok": False, "error": str(exc)}
+            except replay.Stopped:
+                return {"ok": False, "error": "Review the approved desk steps and their order before running the check."}
         if board["running"]:
             return {"ok": False, "error": "A run is already going."}
         live = bool(_key()) and not body.get("scripted")
